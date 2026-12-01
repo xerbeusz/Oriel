@@ -90,7 +90,7 @@ Rectangle {
         privateTab: !!tabState.private,
         pinned: !!tabState.pinned,
         error: !!loadError || !!certificateIssue,
-        sensitiveOperation: !!loginOffer.candidate || loginOffer.fillBusy || loginOffer.saving || loginOffer.busy,
+        sensitiveOperation: !!loginOffer.candidate || loginOffer.fillBusy || loginOffer.saving || loginOffer.busy || !!webAuth.request,
         webPage: acceptingPageEvents && /^https?:\/\//i.test(webView.url.toString()),
         frozenSince: frozenSince
     })
@@ -279,6 +279,11 @@ Rectangle {
         app: surface.app
         pageSurface: surface
     }
+    WebAuthDialog {
+        id: webAuth
+        app: surface.app
+        surface: surface
+    }
 
     Rectangle {
         id: paneBar
@@ -404,6 +409,7 @@ Rectangle {
                         id: surface.tabId
                     })
                 onUrlChanged: {
+                    webAuth.cancel();
                     ++surface.permissionEpoch;
                     loginOffer.urlChanged();
                     surface.closeReader();
@@ -424,6 +430,7 @@ Rectangle {
                     if (!surface.acceptingPageEvents)
                         return;
                     if (info.status === WebEngineView.LoadStartedStatus) {
+                        webAuth.cancel();
                         ++surface.permissionEpoch;
                         loginOffer.loadingStarted();
                         surface.closeReader();
@@ -460,8 +467,10 @@ Rectangle {
                     }
                 }
                 onNavigationRequested: function (request) {
-                    if (request.isMainFrame)
+                    if (request.isMainFrame) {
+                        webAuth.cancel();
                         ++surface.permissionEpoch;
+                    }
                     loginOffer.beforeNavigation(request);
                     var address = request.url.toString();
                     var unsupportedMainBlob = request.isMainFrame && /^blob:/i.test(address);
@@ -472,9 +481,13 @@ Rectangle {
                     }
                 }
                 onCertificateError: function (error) {
+                    webAuth.cancel();
                     loginOffer.clear();
                     surface.certificateIssue = error.description;
                     error.rejectCertificate();
+                }
+                onWebAuthUxRequested: function (request) {
+                    webAuth.begin(request);
                 }
                 onPermissionRequested: function (permission) {
                     if (surface.inPictureInPicture) {
@@ -505,6 +518,7 @@ Rectangle {
                     surface.findPosition = result.activeMatch;
                 }
                 onRenderProcessTerminated: function (status, exitCode) {
+                    webAuth.cancel();
                     loginOffer.clear();
                     surface.closeReader();
                     if (surface.inPictureInPicture || surface.app.pipPendingTabId === surface.tabId)
