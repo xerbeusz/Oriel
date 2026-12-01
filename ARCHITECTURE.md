@@ -43,7 +43,11 @@ schema, native bridge signatures, and resource URLs are unchanged by this split.
 ## Verification
 
 Run `python3 scripts/ui_localization.py`, `python3 -m unittest discover -s scripts -p 'test_*.py'`,
-`node scripts/test_ui_text.js`, and `node scripts/test_snapshot_policy.js`.
+`node scripts/test_ui_text.js`, `node scripts/test_snapshot_policy.js`, and
+`node --test scripts/test_password_agent.js` (isolated-agent unit tests).
+For the optional real Chromium fixture tests, run
+`python3 scripts/password_agent_browser_test.py` with Playwright and Chromium
+installed; native Qt and authenticator checks still require macOS.
 On macOS, with the existing supported Qt SDK and Rust toolchain, run
 `cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop`,
 `cargo test --locked --release -p oriel-vault`,

@@ -282,7 +282,7 @@ Rectangle {
     WebAuthDialog {
         id: webAuth
         app: surface.app
-        surface: surface
+        pageSurface: surface
     }
 
     Rectangle {

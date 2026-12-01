@@ -7,7 +7,7 @@ import QtWebEngine
 Item {
     id: controller
     required property var app
-    required property var surface
+    required property var pageSurface
     property WebEngineWebAuthUxRequest request: null
     property var boundView: null
     property string boundAddress: ""
@@ -16,18 +16,18 @@ Item {
     property bool boundPrivate: false
     property bool responding: false
     readonly property int requestState: request ? request.state : -1
-    readonly property bool contextAllowed: !!surface.webView && surface.visible && surface.selected &&
-        app.state.route === "browser" && app.state.active_id === surface.tabId &&
-        app.state.active_profile === surface.tabState.profile_id && !surface.homeShown &&
-        !surface.readerActive && !surface.inPictureInPicture && !app.pageFullscreen &&
-        !surface.loadError && !surface.certificateIssue
+    readonly property bool contextAllowed: !!pageSurface.webView && pageSurface.visible && pageSurface.selected &&
+        app.state.route === "browser" && app.state.active_id === pageSurface.tabId &&
+        app.state.active_profile === pageSurface.tabState.profile_id && !pageSurface.homeShown &&
+        !pageSurface.readerActive && !pageSurface.inPictureInPicture && !app.pageFullscreen &&
+        !pageSurface.loadError && !pageSurface.certificateIssue
 
     function current() {
-        return !!request && contextAllowed && surface.webView === boundView &&
-            surface.webView.url.toString() === boundAddress &&
-            surface.tabState.profile_id === boundProfile &&
-            surface.tabState.container_id === boundContainer &&
-            !!surface.tabState.private === boundPrivate
+        return !!request && contextAllowed && pageSurface.webView === boundView &&
+            pageSurface.webView.url.toString() === boundAddress &&
+            pageSurface.tabState.profile_id === boundProfile &&
+            pageSurface.tabState.container_id === boundContainer &&
+            !!pageSurface.tabState.private === boundPrivate
     }
     function terminal(value) {
         return value === WebEngineWebAuthUxRequest.WebAuthUxState.Completed ||
@@ -37,31 +37,32 @@ Item {
         if (!value) return
         if (value === request) return
         if (request || !contextAllowed || !app.active ||
-            !app.originForUrl(surface.webView.url.toString()).startsWith("https://")) {
+            !app.originForUrl(pageSurface.webView.url.toString()).startsWith("https://")) {
             value.cancel()
             return
         }
         if (terminal(value.state)) return
-        boundView = surface.webView
+        boundView = pageSurface.webView
         boundAddress = boundView.url.toString()
-        boundProfile = surface.tabState.profile_id
-        boundContainer = surface.tabState.container_id
-        boundPrivate = !!surface.tabState.private
+        boundProfile = pageSurface.tabState.profile_id
+        boundContainer = pageSurface.tabState.container_id
+        boundPrivate = !!pageSurface.tabState.private
         request = value
         refresh()
     }
     function finish() {
-        request = null
         boundView = null
         boundAddress = ""
         boundProfile = ""
         boundContainer = ""
         boundPrivate = false
+        request = null
         responding = false
         pin.text = ""
         if (dialog.visible) dialog.close()
     }
     function cancel() {
+        if (!request && !boundView) return
         const previous = request
         finish()
         if (previous && !terminal(previous.state)) previous.cancel()
@@ -97,14 +98,20 @@ Item {
         responding = true
         request.retry()
     }
+    readonly property string contextKey: String(pageSurface.tabState.profile_id) + ":" +
+        String(pageSurface.tabState.container_id) + ":" + String(!!pageSurface.tabState.private)
     onContextAllowedChanged: if (!contextAllowed && request) cancel()
+    onContextKeyChanged: if (request && !current()) cancel()
+    onRequestChanged: if (!request && boundView) finish()
     Connections {
         target: controller.request
         function onStateChanged(state) { controller.refresh() }
-        function onDestroyed() { controller.finish() }
     }
     Component.onDestruction: {
-        if (request && !terminal(request.state)) request.cancel()
+        const previous = request
+        boundView = null
+        request = null
+        if (previous && !terminal(previous.state)) previous.cancel()
     }
     OrielDialog {
         id: dialog
