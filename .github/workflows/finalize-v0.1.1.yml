@@ -1,0 +1,29 @@
+name: Finalize v0.1.1 distribution materials
+on:
+  push:
+    branches:
+      - release/v0.1.1-evidence
+    paths:
+      - .github/workflows/finalize-v0.1.1.yml
+concurrency:
+  group: prepare-private-v0.1.1
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  finalize:
+    if: github.repository == 'xerbeusz/Oriel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release staging script
+        run: python3 -m py_compile scripts/finalize_release_materials.py
+      - name: Attach source and notice material and update private draft notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/finalize_release_materials.py
