@@ -1,0 +1,28 @@
+[package]
+name = "oriel-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "oriel-browser"
+path = "src/main.rs"
+
+[dependencies]
+oriel-core = { path = "../oriel-core" }
+oriel-vault = { path = "../oriel-vault" }
+oriel-translation = { path = "../oriel-translation" }
+cxx = "1.0"
+cxx-qt = "=0.10.0"
+cxx-qt-lib = { version = "=0.10.0", features = ["qt_full"] }
+serde_json = "1.0"
+directories = "6.0"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+zeroize = "1"
+
+[build-dependencies]
+qt-build-utils = "=0.10.0"
+cxx-qt-build = { version = "=0.10.0", features = ["link_qt_object_files"] }

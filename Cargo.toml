@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/oriel-core", "crates/oriel-desktop", "crates/oriel-vault", "crates/oriel-translation"]
+default-members = ["crates/oriel-desktop"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "debuginfo"

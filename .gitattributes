@@ -1,0 +1,4 @@
+# Preserve original upstream whitespace.
+assets/translation/vendor/bergamot/translator.js whitespace=-blank-at-eol
+assets/translation/vendor/bergamot/worker/translator-worker.js whitespace=-blank-at-eol
+legal/MPL-2.0.txt whitespace=-blank-at-eol

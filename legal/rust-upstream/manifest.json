@@ -1,0 +1,342 @@
+{
+  "files": {
+    "codespan/LICENSE": {
+      "commit": "fd389a13f5bb6d625b71e2e4694b26e127f393f9",
+      "git_blob_sha1": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "path": "LICENSE",
+      "repository": "brendanzab/codespan",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "url": "https://github.com/brendanzab/codespan/blob/fd389a13f5bb6d625b71e2e4694b26e127f393f9/LICENSE"
+    },
+    "cxx-qt/LICENSES/Apache-2.0.txt": {
+      "commit": "61562797ba25558a7c7dba8017deca038f3ee9e4",
+      "git_blob_sha1": "137069b823873b8bcf42979bcf8e9371052d26a2",
+      "path": "LICENSES/Apache-2.0.txt",
+      "repository": "KDAB/cxx-qt",
+      "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "url": "https://github.com/KDAB/cxx-qt/blob/61562797ba25558a7c7dba8017deca038f3ee9e4/LICENSES/Apache-2.0.txt"
+    },
+    "cxx-qt/LICENSES/MIT.txt": {
+      "commit": "61562797ba25558a7c7dba8017deca038f3ee9e4",
+      "git_blob_sha1": "2071b23b0e08594ea6bc99ac71129ef992abf498",
+      "path": "LICENSES/MIT.txt",
+      "repository": "KDAB/cxx-qt",
+      "sha256": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0",
+      "url": "https://github.com/KDAB/cxx-qt/blob/61562797ba25558a7c7dba8017deca038f3ee9e4/LICENSES/MIT.txt"
+    },
+    "cxx-qt/README.md": {
+      "commit": "61562797ba25558a7c7dba8017deca038f3ee9e4",
+      "git_blob_sha1": "0d492ace0528801385cb3bb12e48c1382186ce4c",
+      "path": "README.md",
+      "repository": "KDAB/cxx-qt",
+      "url": "https://github.com/KDAB/cxx-qt/blob/61562797ba25558a7c7dba8017deca038f3ee9e4/README.md"
+    },
+    "include_dir/LICENSE": {
+      "commit": "d742c6fffce99ee89da91b934e7ce6fb2a82680c",
+      "git_blob_sha1": "be6d221e1d05e22a3daf07e3d073f4d55c88e7af",
+      "path": "LICENSE",
+      "repository": "Michael-F-Bryan/include_dir",
+      "sha256": "9369f62987b3a116111f2edfdc4cc72633e44ddc94d5d0c68659cf537b76a31f",
+      "url": "https://github.com/Michael-F-Bryan/include_dir/blob/d742c6fffce99ee89da91b934e7ce6fb2a82680c/LICENSE"
+    },
+    "r-efi/AUTHORS": {
+      "commit": "7e1b0322d31d625f81a5656096330934f9cd835d",
+      "git_blob_sha1": "79c8b7c4a1dabcfbc718b7fe6d43b1892f9850cd",
+      "path": "AUTHORS",
+      "repository": "r-efi/r-efi",
+      "url": "https://github.com/r-efi/r-efi/blob/7e1b0322d31d625f81a5656096330934f9cd835d/AUTHORS"
+    },
+    "winapi-rs/LICENSE-APACHE": {
+      "commit": "796a8e6c2971dc2ff1bcff166e6671284f9b5b6b",
+      "git_blob_sha1": "8dada3edaf50dbc082c9a125058f25def75e625a",
+      "path": "LICENSE-APACHE",
+      "repository": "retep998/winapi-rs",
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+      "url": "https://github.com/retep998/winapi-rs/blob/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/LICENSE-APACHE"
+    },
+    "winapi-rs/LICENSE-MIT": {
+      "commit": "796a8e6c2971dc2ff1bcff166e6671284f9b5b6b",
+      "git_blob_sha1": "6f1b4c850cd2bd0d165f122c0274afc95e10a851",
+      "path": "LICENSE-MIT",
+      "repository": "retep998/winapi-rs",
+      "sha256": "ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b",
+      "url": "https://github.com/retep998/winapi-rs/blob/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/LICENSE-MIT"
+    },
+    "winapi-rs/i686/Cargo.toml": {
+      "commit": "796a8e6c2971dc2ff1bcff166e6671284f9b5b6b",
+      "git_blob_sha1": "3e2b1f83b9f93b22dd0cf69e1c7e08ce2ba5846d",
+      "path": "i686/Cargo.toml",
+      "repository": "retep998/winapi-rs",
+      "sha256": "2b366e86c69e5c0ca208cb244ad2aaf9c97a7f9310b711dd722f8db827b64c9f",
+      "url": "https://github.com/retep998/winapi-rs/blob/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/i686/Cargo.toml"
+    },
+    "winapi-rs/x86_64/Cargo.toml": {
+      "commit": "796a8e6c2971dc2ff1bcff166e6671284f9b5b6b",
+      "git_blob_sha1": "a5723cf5d9e8f9c59b469d748bf9753307f605ec",
+      "path": "x86_64/Cargo.toml",
+      "repository": "retep998/winapi-rs",
+      "sha256": "bfae0ed252a110efdc81caa66355772db19cf2a3619d591118e7bc271a661d26",
+      "url": "https://github.com/retep998/winapi-rs/blob/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/x86_64/Cargo.toml"
+    }
+  },
+  "packages": {
+    "codespan-reporting-0.11.1": {
+      "candidate_license_choice": null,
+      "checksum": "3538270d33cc669650c4b093848450d380def10c331d38c768e34cac80576e6e",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "fd389a13f5bb6d625b71e2e4694b26e127f393f9"
+        }
+      },
+      "files": [
+        "codespan/LICENSE"
+      ],
+      "license": "Apache-2.0",
+      "license_file": null,
+      "name": "codespan-reporting",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/brendanzab/codespan",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.11.1"
+    },
+    "cxx-qt-0.10.0": {
+      "candidate_license_choice": null,
+      "checksum": "af6a52cbe33f8a23c6cc7dafb628819b89af6536102c3976f5efc33a038d4a82",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "61562797ba25558a7c7dba8017deca038f3ee9e4"
+        },
+        "path_in_vcs": "crates/cxx-qt"
+      },
+      "files": [
+        "cxx-qt/LICENSES/MIT.txt",
+        "cxx-qt/LICENSES/Apache-2.0.txt",
+        "cxx-qt/README.md"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "name": "cxx-qt",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/KDAB/cxx-qt/",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.10.0"
+    },
+    "cxx-qt-build-0.10.0": {
+      "candidate_license_choice": null,
+      "checksum": "7bb2bb9e19b427e79ec5db1d88cde2f44f2d4190e5a0177e2d599ceb9277b670",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "61562797ba25558a7c7dba8017deca038f3ee9e4"
+        },
+        "path_in_vcs": "crates/cxx-qt-build"
+      },
+      "files": [
+        "cxx-qt/LICENSES/MIT.txt",
+        "cxx-qt/LICENSES/Apache-2.0.txt",
+        "cxx-qt/README.md"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "name": "cxx-qt-build",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/KDAB/cxx-qt/",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.10.0"
+    },
+    "cxx-qt-gen-0.10.0": {
+      "candidate_license_choice": null,
+      "checksum": "a6de19cacc58672a9fb70fad66e3d62b6aeb4b2f323b6251aeb99b50c6b6aa0c",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "61562797ba25558a7c7dba8017deca038f3ee9e4"
+        },
+        "path_in_vcs": "crates/cxx-qt-gen"
+      },
+      "files": [
+        "cxx-qt/LICENSES/MIT.txt",
+        "cxx-qt/LICENSES/Apache-2.0.txt",
+        "cxx-qt/README.md"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "name": "cxx-qt-gen",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/KDAB/cxx-qt/",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.10.0"
+    },
+    "cxx-qt-lib-0.10.0": {
+      "candidate_license_choice": null,
+      "checksum": "1e3c9fea8106d4bbe438d15c1242acd38f4869ca4f6d2a0b19e1f0dbbf23a50e",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "61562797ba25558a7c7dba8017deca038f3ee9e4"
+        },
+        "path_in_vcs": "crates/cxx-qt-lib"
+      },
+      "files": [
+        "cxx-qt/LICENSES/MIT.txt",
+        "cxx-qt/LICENSES/Apache-2.0.txt",
+        "cxx-qt/README.md"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "name": "cxx-qt-lib",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/KDAB/cxx-qt/",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.10.0"
+    },
+    "cxx-qt-macro-0.10.0": {
+      "candidate_license_choice": null,
+      "checksum": "cb794f10a4d27bfbd810eb8bf7fd7d9a0b0b5cefcd86a4c7b13ae3f8d4fa0169",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "61562797ba25558a7c7dba8017deca038f3ee9e4"
+        },
+        "path_in_vcs": "crates/cxx-qt-macro"
+      },
+      "files": [
+        "cxx-qt/LICENSES/MIT.txt",
+        "cxx-qt/LICENSES/Apache-2.0.txt",
+        "cxx-qt/README.md"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "name": "cxx-qt-macro",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/KDAB/cxx-qt/",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.10.0"
+    },
+    "include_dir-0.7.4": {
+      "candidate_license_choice": null,
+      "checksum": "923d117408f1e49d914f1a379a309cffe4f18c05cf4e3d12e613a15fc81bd0dd",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "d742c6fffce99ee89da91b934e7ce6fb2a82680c"
+        },
+        "path_in_vcs": "include_dir"
+      },
+      "files": [
+        "include_dir/LICENSE"
+      ],
+      "license": "MIT",
+      "license_file": null,
+      "name": "include_dir",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/Michael-F-Bryan/include_dir",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.7.4"
+    },
+    "include_dir_macros-0.7.4": {
+      "candidate_license_choice": null,
+      "checksum": "7cab85a7ed0bd5f0e76d93846e0147172bed2e2d3f859bcc33a8d9699cad1a75",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "d742c6fffce99ee89da91b934e7ce6fb2a82680c"
+        },
+        "path_in_vcs": "macros"
+      },
+      "files": [
+        "include_dir/LICENSE"
+      ],
+      "license": "MIT",
+      "license_file": null,
+      "name": "include_dir_macros",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/Michael-F-Bryan/include_dir",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.7.4"
+    },
+    "qt-build-utils-0.10.0": {
+      "candidate_license_choice": null,
+      "checksum": "7c97911f105c362cbc035f631be7b43e44d9bca3a3aed2434260ba896f23d6b4",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "61562797ba25558a7c7dba8017deca038f3ee9e4"
+        },
+        "path_in_vcs": "crates/qt-build-utils"
+      },
+      "files": [
+        "cxx-qt/LICENSES/MIT.txt",
+        "cxx-qt/LICENSES/Apache-2.0.txt",
+        "cxx-qt/README.md"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "name": "qt-build-utils",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/KDAB/cxx-qt/",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "0.10.0"
+    },
+    "r-efi-6.0.0": {
+      "candidate_license_choice": "MIT",
+      "checksum": "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf",
+      "crate_vcs_info_unverified": {
+        "git": {
+          "sha1": "7e1b0322d31d625f81a5656096330934f9cd835d"
+        },
+        "path_in_vcs": ""
+      },
+      "files": [
+        "r-efi/AUTHORS"
+      ],
+      "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+      "license_file": null,
+      "name": "r-efi",
+      "provenance": "commit_recorded_in_checksum_verified_crate",
+      "repository": "https://github.com/r-efi/r-efi",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": null,
+      "version": "6.0.0"
+    },
+    "winapi-i686-pc-windows-gnu-0.4.0": {
+      "candidate_license_choice": null,
+      "checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+      "crate_vcs_info_unverified": null,
+      "files": [
+        "winapi-rs/LICENSE-APACHE",
+        "winapi-rs/LICENSE-MIT",
+        "winapi-rs/i686/Cargo.toml"
+      ],
+      "license": "MIT/Apache-2.0",
+      "license_file": null,
+      "name": "winapi-i686-pc-windows-gnu",
+      "provenance": "same_version_upstream_manifest_published_commit_unknown",
+      "repository": "https://github.com/retep998/winapi-rs",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": "winapi-rs/i686/Cargo.toml",
+      "version": "0.4.0"
+    },
+    "winapi-x86_64-pc-windows-gnu-0.4.0": {
+      "candidate_license_choice": null,
+      "checksum": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
+      "crate_vcs_info_unverified": null,
+      "files": [
+        "winapi-rs/LICENSE-APACHE",
+        "winapi-rs/LICENSE-MIT",
+        "winapi-rs/x86_64/Cargo.toml"
+      ],
+      "license": "MIT/Apache-2.0",
+      "license_file": null,
+      "name": "winapi-x86_64-pc-windows-gnu",
+      "provenance": "same_version_upstream_manifest_published_commit_unknown",
+      "repository": "https://github.com/retep998/winapi-rs",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_manifest": "winapi-rs/x86_64/Cargo.toml",
+      "version": "0.4.0"
+    }
+  },
+  "schema": 1
+}

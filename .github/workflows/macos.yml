@@ -1,0 +1,63 @@
+name: Build macOS application
+
+# This workflow is deliberately manual. Adding the sources to a repository does
+# not publish an application or consume macOS runner minutes automatically.
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Architecture of the Mac that will run the application
+        required: true
+        default: arm64
+        type: choice
+        options:
+          - arm64
+          - x86_64
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      MACOSX_DEPLOYMENT_TARGET: '14.4'
+      ORIEL_SIGN_IDENTITY: '-'
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Install the base Qt SDK
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: 'qtwebchannel qtpositioning qtshadertools qtserialport'
+          cache: true
+      - name: Install the independently versioned Qt WebEngine extension
+        run: |
+          python3 -m venv "$RUNNER_TEMP/oriel-qt-installer"
+          "$RUNNER_TEMP/oriel-qt-installer/bin/python" -m pip install 'aqtinstall==3.3.0' 'py7zr==1.1.4'
+          "$RUNNER_TEMP/oriel-qt-installer/bin/python" scripts/install-webengine.py --qt-root "$QT_ROOT_DIR" --qt-version 6.12.1 --webengine-version 6.140.0
+      - name: Check the Rust core and offline translator
+        run: |
+          cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
+          cargo test --locked --release -p oriel-vault
+          node --test crates/oriel-translation/tests/engine.test.mjs
+      - name: Build, deploy Qt, sign locally, and verify the native bundle
+        run: bash scripts/build-macos.sh
+      - name: Upload the actual macOS application and build record
+        uses: actions/upload-artifact@v4
+        with:
+          name: Oriel-Browser-macOS-${{ inputs.architecture }}
+          path: |
+            dist/Oriel-Browser-macOS-*.zip
+            dist/Oriel-Browser-macOS-*.build.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

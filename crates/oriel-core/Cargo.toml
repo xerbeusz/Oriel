@@ -1,0 +1,14 @@
+[package]
+name = "oriel-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+description = "Platform-neutral state and durable storage for Oriel Browser"
+
+[dependencies]
+fs2 = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+url = "2"

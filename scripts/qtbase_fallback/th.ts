@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TS version="2.1" language="th" sourcelanguage="en">
+  <context>
+    <name>QPlatformTheme</name>
+    <message>
+      <source>OK</source>
+      <translation>ตกลง</translation>
+    </message>
+    <message>
+      <source>Save</source>
+      <translation>บันทึก</translation>
+    </message>
+    <message>
+      <source>Save All</source>
+      <translation>บันทึกทั้งหมด</translation>
+    </message>
+    <message>
+      <source>Open</source>
+      <translation>เปิด</translation>
+    </message>
+    <message>
+      <source>&amp;Yes</source>
+      <translation>ใช่</translation>
+    </message>
+    <message>
+      <source>Yes to &amp;All</source>
+      <translation>ใช่ทั้งหมด</translation>
+    </message>
+    <message>
+      <source>&amp;No</source>
+      <translation>ไม่</translation>
+    </message>
+    <message>
+      <source>N&amp;o to All</source>
+      <translation>ไม่ทั้งหมด</translation>
+    </message>
+    <message>
+      <source>Abort</source>
+      <translation>ยุติ</translation>
+    </message>
+    <message>
+      <source>Retry</source>
+      <translation>ลองอีกครั้ง</translation>
+    </message>
+    <message>
+      <source>Ignore</source>
+      <translation>ละเว้น</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>ปิด</translation>
+    </message>
+    <message>
+      <source>Cancel</source>
+      <translation>ยกเลิก</translation>
+    </message>
+    <message>
+      <source>Discard</source>
+      <translation>ละทิ้ง</translation>
+    </message>
+    <message>
+      <source>Help</source>
+      <translation>วิธีใช้</translation>
+    </message>
+    <message>
+      <source>Apply</source>
+      <translation>นำไปใช้</translation>
+    </message>
+    <message>
+      <source>Reset</source>
+      <translation>รีเซ็ต</translation>
+    </message>
+    <message>
+      <source>Restore Defaults</source>
+      <translation>คืนค่าเริ่มต้น</translation>
+    </message>
+  </context>
+</TS>

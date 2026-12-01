@@ -1,0 +1,611 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtWebEngine
+import QtWebChannel
+import "PasswordAgent.js" as Agent
+
+Item {
+    id: offer
+    required property var app
+    required property var pageSurface
+    readonly property var view: pageSurface.webView
+    readonly property bool captureEnabled: !!app.offerPasswordsEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
+    readonly property bool fillEnabled: !!app.autoFillEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
+    readonly property bool contextAllowed: (captureEnabled || fillEnabled) && !!view && pageSurface.visible && pageSurface.selected &&
+        app.state.route === "browser" && app.state.active_id === pageSurface.tabId &&
+        app.state.active_profile === pageSurface.tabState.profile_id && app.active &&
+        !pageSurface.homeShown && !pageSurface.readerActive && !pageSurface.inPictureInPicture &&
+        !app.pageFullscreen && !pageSurface.certificateIssue && !pageSurface.loadError
+    readonly property string contextKey: String(pageSurface.tabState.profile_id || "") + ":" +
+        String(pageSurface.tabState.container_id || "") + ":" + pageSurface.tabId
+    readonly property bool vaultUnlocked: !!app.vaultStatus.unlocked && app.vaultStatus.profile_id === app.state.active_profile
+    readonly property bool vaultExists: !!app.vaultStatus.exists && app.vaultStatus.profile_id === app.state.active_profile
+    property bool initialized: false
+    property var configuredView: null
+    property string scopeToken: ""
+    property string topOrigin: ""
+    property int serial: 0
+    property int scanSerial: 0
+    property bool scanning: false
+    property int outstanding: 0
+    property var round: []
+    property bool roundComplete: false
+    property var documents: ({})
+    property var accounts: ({})
+    property var choice: null
+    property bool fillBusy: false
+    property int fillSerial: 0
+    property var candidate: null
+    property bool formNavigation: false
+    property bool fullLoadStarted: false
+    property bool successfulLoad: false
+    property double positiveSince: 0
+    property int positiveProbes: 0
+    property string classification: ""
+    property string revision: ""
+    property bool busy: false
+    property string message: ""
+    property bool saving: false
+    property bool clearing: false
+
+    // Only the optional main-frame fast path is registered. No vault/backend
+    // object is exposed to page content. The native frame scan is authoritative.
+    QtObject {
+        id: receiver
+        WebChannel.id: "orielLoginCandidate"
+        function submitFrameCandidate(ticket: string, documentId: string, origin: string, username: string, password: string): void {
+            var known = offer.documents[documentId]
+            if (!known || !known.main || ticket !== offer.scopeToken || known.origin !== origin || known.top !== origin) return
+            offer.receive(known, {documentId:documentId, origin:origin, username:username, password:password, submitted:Date.now()})
+        }
+    }
+    WebChannel { id: channel; registeredObjects: [receiver] }
+
+    function currentOrigin() { return view ? app.originForUrl(view.url.toString()) : "" }
+    function frameOrigin(frame) {
+        try { return frame && frame.isValid ? app.originForUrl(frame.url.toString()) : "" }
+        catch (_) { return "" }
+    }
+    function configure(target) {
+        if (!target || target !== view || (!captureEnabled && !fillEnabled) || target === configuredView) return
+        // Agent is injected into every document, but only a native frame scan
+        // can arm it. A short lease prevents capture on inactive/closed tabs.
+        var agent = WebEngine.script()
+        agent.name = "oriel-password-agent-v2"
+        agent.sourceCode = Agent.source
+        agent.worldId = WebEngineScript.UserWorld
+        agent.injectionPoint = WebEngineScript.DocumentReady
+        agent.runsOnSubFrames = true
+        target.userScripts.insert(agent)
+        // WebChannel transport availability must not block native-frame mode.
+        target.webChannelWorld = WebEngineScript.UserWorld
+        if (target.webChannelWorld === WebEngineScript.UserWorld) {
+            var library = WebEngine.script()
+            library.name = "oriel-password-channel-v2"
+            library.sourceUrl = "qrc:/qtwebchannel/qwebchannel.js"
+            library.worldId = WebEngineScript.UserWorld
+            library.injectionPoint = WebEngineScript.DocumentCreation
+            library.runsOnSubFrames = false
+            target.userScripts.insert(library)
+            target.webChannel = channel
+        }
+        configuredView = target
+    }
+    function detach() {
+        var target = configuredView
+        configuredView = null
+        if (!target || target !== view) return
+        target.webChannel = null
+        for (var name of ["oriel-password-agent-v2", "oriel-password-channel-v2"]) {
+            var scripts = target.userScripts.find(name)
+            for (var script of scripts) target.userScripts.remove(script)
+        }
+    }
+    function wipeCandidate() {
+        if (candidate) { candidate.password = ""; candidate.username = "" }
+        candidate = null
+    }
+    function cancelScan() {
+        ++scanSerial; scanning = false; outstanding = 0; round = []; scanTimeout.stop()
+    }
+    function clear() {
+        if (!initialized || clearing) return
+        clearing = true
+        ++serial; cancelScan(); scopeToken = ""; topOrigin = ""
+        // Best effort immediate disarm; the isolated agent also enforces a
+        // short lease independently if the frame vanished or is suspended.
+        for (var key of Object.keys(documents)) {
+            var item = documents[key]
+            try {
+                if (frameOrigin(item.frame) === item.origin)
+                    item.frame.runJavaScript("globalThis.__orielPasswordAgent?.disarm()", WebEngineScript.UserWorld)
+            } catch (_) {}
+        }
+        documents = ({}); accounts = ({}); choice = null; fillBusy = false; ++fillSerial; fillTimeout.stop()
+        if (chooser.visible) chooser.close()
+        wipeCandidate()
+        formNavigation = false; fullLoadStarted = false; successfulLoad = false
+        positiveSince = 0; positiveProbes = 0; classification = ""; revision = ""
+        busy = false; saving = false; message = ""; expiry.stop(); master.text = ""
+        if (prompt.visible) prompt.close()
+        clearing = false
+    }
+    function arm() {
+        if (!initialized || !contextAllowed || !view || view.loading) return
+        if (configuredView !== view) configure(view)
+        var origin = currentOrigin()
+        if (!origin.startsWith("https://")) { if (scopeToken) clear(); return }
+        if (scopeToken && topOrigin !== origin) clear()
+        if (!scopeToken) {
+            topOrigin = origin
+            scopeToken = pageSurface.tabId + ":" + (++serial) + ":" + Date.now()
+        }
+        if (!scanning && !fillBusy && !prompt.visible) scan()
+    }
+    function collectFrames() {
+        var list = [], queue = [], complete = true, visited = 0
+        try { queue.push({frame:view.mainFrame, depth:0, sameChain:true}) } catch (_) { return {frames:[],complete:false} }
+        while (queue.length) {
+            if (++visited > 24) { complete = false; break }
+            var node = queue.shift(), frame = node.frame
+            if (!frame || !frame.isValid) continue
+            var origin = frameOrigin(frame)
+            // Require a genuine HTTPS top document and native frame URL. Empty
+            // / opaque / about:blank / HTTP frames are never given credentials.
+            if (origin && (frame.isMainFrame || (frame.size.width > 0 && frame.size.height > 0)))
+                list.push({frame:frame,origin:origin,top:topOrigin,main:!!frame.isMainFrame,autoAllowed:node.sameChain && origin === topOrigin})
+            try {
+                var children = frame.children
+                if (children && node.depth < 5) {
+                    for (var i = 0; i < children.length; ++i) {
+                        if (queue.length + visited >= 24) { complete = false; break }
+                        queue.push({frame:children[i],depth:node.depth+1,sameChain:node.sameChain && origin === topOrigin})
+                    }
+                } else if (children && children.length) complete = false
+            } catch (_) { complete = false }
+        }
+        return {frames:list,complete:complete}
+    }
+    function stillCurrent(item) {
+        return contextAllowed && !!scopeToken && !!view && !view.loading && currentOrigin() === topOrigin &&
+            item.top === topOrigin && item.origin === frameOrigin(item.frame) && item.token === scopeToken
+    }
+    function scan() {
+        if (!contextAllowed || !scopeToken || scanning || !view || view.loading || fillBusy || prompt.visible) return
+        var collection = collectFrames()
+        if (!collection.frames.length) return
+        var batch = ++scanSerial
+        var token = scopeToken
+        scanning = true; outstanding = collection.frames.length; round = []; roundComplete = collection.complete
+        scanTimeout.restart()
+        for (var entry of collection.frames) {
+            // Bind each asynchronous result to a native frame, its actual URL,
+            // and the tab activation token. Never trust a DOM-reported origin.
+            dispatchScan(entry, batch, token)
+        }
+    }
+    function dispatchScan(item, batch, token) {
+        item.token = token
+        var expression = "JSON.stringify(globalThis.__orielPasswordAgent ? globalThis.__orielPasswordAgent.scan(" +
+            JSON.stringify(token) + "," + JSON.stringify(item.origin) + "," + JSON.stringify(captureEnabled) + "," +
+            JSON.stringify(fillEnabled && vaultUnlocked) + "," + JSON.stringify(!!candidate) + ") : null)"
+        // Normal polling sends a short call, not the entire script. Lazy
+        // bootstrap is needed only for a document loaded before configuration.
+        function complete(raw, retry) {
+            if (batch !== offer.scanSerial || token !== offer.scopeToken || !offer.scanning) return
+            var result = null
+            try { result = JSON.parse(raw || "null") } catch (_) {}
+            if (!result && retry && offer.stillCurrent(item)) {
+                try {
+                    item.frame.runJavaScript(Agent.source + ";" + expression, WebEngineScript.UserWorld,
+                        function(value) { complete(value, false) })
+                    return
+                } catch (_) {}
+            }
+            if (offer.stillCurrent(item) && result && result.origin === item.origin && typeof result.documentId === "string") {
+                item.documentId = result.documentId; item.login = result.login; item.state = result.state
+                offer.round.push(item)
+                offer.documents[item.documentId] = item
+                if (result.candidate && offer.captureEnabled) offer.receive(item, result.candidate)
+                if (result.candidate) { result.candidate.password = ""; result.candidate.username = "" }
+            } else offer.roundComplete = false
+            if (--offer.outstanding === 0) offer.finishScan()
+        }
+        try {
+            item.frame.runJavaScript(expression, WebEngineScript.UserWorld, function(raw) { complete(raw, true) })
+        } catch (_) { complete(null, false) }
+    }
+    function finishScan() {
+        scanTimeout.stop(); scanning = false
+        var found = round.slice(); round = []
+        // Retain only live documents, except the submitted identity itself
+        // (its candidate holds the origin, not a dereferenced stale frame).
+        var next = ({}), nextAccounts = ({})
+        for (var item of found) {
+            next[item.documentId] = item
+            if (accounts[item.documentId]) nextAccounts[item.documentId] = accounts[item.documentId]
+        }
+        documents = next; accounts = nextAccounts
+        if (candidate) {
+            if (chooser.visible) chooser.close()
+            choice = null; checkSuccess(found, roundComplete); return
+        }
+        if (!fillEnabled || !vaultUnlocked || app.vaultStatus.busy || fillBusy || !contextAllowed) return
+        // Prefer a deliberately interacted-with input over a background form.
+        found.sort(function(a,b) { return Number(!!(b.login && b.login.focused)) - Number(!!(a.login && a.login.focused)) || Number(b.main)-Number(a.main) })
+        for (var item of found) {
+            if (item.login && stillCurrent(item)) { considerFill(item); break }
+        }
+    }
+    function receive(item, value) {
+        if (!captureEnabled || !contextAllowed || candidate || !scopeToken || item.token !== scopeToken ||
+            item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin ||
+            value.documentId !== item.documentId || (!item.main && frameOrigin(item.frame) !== item.origin) ||
+            typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 ||
+            typeof value.password !== "string" || !value.password || value.password.length > 8192 ||
+            !Number.isFinite(value.submitted) || Date.now()-value.submitted > 10000) return
+        candidate = {origin:item.origin, top:topOrigin, documentId:item.documentId, main:item.main,
+            username:value.username, password:value.password, profile:pageSurface.tabState.profile_id,
+            container:pageSurface.tabState.container_id, tab:pageSurface.tabId, submitted:Date.now(), expires:Date.now()+120000}
+        positiveSince = 0; positiveProbes = 0; expiry.restart()
+        if (chooser.visible) chooser.close()
+        choice = null
+    }
+    function matches() {
+        return !!candidate && captureEnabled && contextAllowed && candidate.expires > Date.now() &&
+            candidate.profile === app.state.active_profile && candidate.profile === pageSurface.tabState.profile_id &&
+            candidate.container === pageSurface.tabState.container_id && candidate.tab === pageSurface.tabId &&
+            candidate.top === currentOrigin()
+    }
+    function beforeNavigation(request) {
+        if (!request.isMainFrame) return
+        var next = app.originForUrl(request.url.toString())
+        if (!scopeToken || !contextAllowed || next !== topOrigin || prompt.visible) { clear(); return }
+        var type = request.navigationType
+        // Retain a same-origin form submission during native navigation, but
+        // never mistake ordinary link/back/reload/typed navigation for login.
+        if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true ||
+            (formNavigation && type === WebEngineNavigationRequest.RedirectNavigation) ||
+            (candidate && Date.now()-candidate.submitted < 2500 && type === WebEngineNavigationRequest.OtherNavigation)) {
+            formNavigation = true; successfulLoad = false; positiveSince = 0; positiveProbes = 0; return
+        }
+        if (!candidate && type === WebEngineNavigationRequest.OtherNavigation) return
+        clear()
+    }
+    function urlChanged() {
+        if (scopeToken && currentOrigin() !== topOrigin) clear()
+    }
+    function loadingStarted() {
+        fullLoadStarted = true; successfulLoad = false; cancelScan(); positiveSince = 0; positiveProbes = 0
+        if (chooser.visible) chooser.close()
+        choice = null; accounts = ({})
+    }
+    function loadingSucceeded(info) {
+        if (info.isErrorPage || info.errorCode >= 400) { clear(); return }
+        if (formNavigation && candidate) successfulLoad = true
+        else if (fullLoadStarted) clear()
+        fullLoadStarted = false
+        Qt.callLater(arm)
+    }
+    function checkSuccess(found, complete) {
+        if (!matches()) { clear(); return }
+        if (busy || prompt.visible || view.loading || Date.now()-candidate.submitted < 1000) return
+        if (formNavigation && !successfulLoad) return
+        var sameDocument = found.find(function(d) { return d.documentId === candidate.documentId })
+        var matching = found.filter(function(d) { return d.origin === candidate.origin })
+        // A live password/OTP/validation error blocks the offer. If an iframe
+        // has detached, require a complete scan of the current native tree.
+        // A vanished form is still only a heuristic, so consent UI is explicit.
+        var positive = sameDocument ? sameDocument.state === "gone" :
+            complete && (candidate.main ? successfulLoad : true) && matching.every(function(d) { return d.state === "gone" })
+        if (!positive) { positiveSince = 0; positiveProbes = 0; return }
+        if (!positiveSince) positiveSince = Date.now()
+        if (++positiveProbes >= 3 && Date.now()-positiveSince >= 1500) classify()
+    }
+    function record() {
+        return {origin:candidate.origin, container_id:candidate.container,
+                username:candidate.username, password:candidate.password}
+    }
+    function classify() {
+        if (!matches()) { clear(); return }
+        if (!vaultUnlocked) {
+            classification = "locked"
+            if (!prompt.visible) prompt.open()
+            return
+        }
+        busy = true; classification = "checking"
+        var ticket = serial
+        app.vaultCall("frame_login_inspect", {tab_id:candidate.tab,top_origin:candidate.top,record:record()}, function(result) {
+            if (ticket !== offer.serial || !offer.matches()) return
+            offer.busy = false
+            if (!result.ok) {
+                if (!offer.vaultUnlocked) { offer.classification = "locked"; if (!prompt.visible) prompt.open(); return }
+                offer.clear(); offer.app.toast(qsTranslate("OrielUI", "Nie udało się sprawdzić wpisu w sejfie.")); return
+            }
+            if (result.kind === "same") { offer.clear(); return }
+            if ((result.kind !== "new" && result.kind !== "update") || typeof result.revision !== "string") { offer.clear(); return }
+            offer.classification = result.kind; offer.revision = result.revision
+            if (!prompt.visible) prompt.open()
+        })
+    }
+    function unlock() {
+        if (!matches() || busy || !vaultExists || !master.text) return
+        var ticket = serial
+        busy = true; message = ""
+        var entered = master.text; master.text = ""
+        app.vaultCall("unlock", {password:entered,remember_keychain:false}, function(result) {
+            if (ticket !== offer.serial || !offer.matches()) return
+            offer.busy = false
+            if (!result.ok) { offer.message = qsTranslate("OrielUI", "Nie udało się odblokować sejfu."); return }
+            offer.classify()
+        })
+        entered = ""
+    }
+    function save() {
+        if (!matches() || busy || !vaultUnlocked || (classification !== "new" && classification !== "update")) return
+        var ticket = serial
+        busy = true; saving = true
+        app.vaultCall("frame_login_save", {tab_id:candidate.tab,top_origin:candidate.top,record:record(),kind:classification,revision:revision}, function(result) {
+            if (ticket !== offer.serial) return
+            offer.busy = false; offer.saving = false
+            if (result.ok) { offer.clear(); offer.app.toast(qsTranslate("OrielUI", "Zapisano dane logowania w sejfie.")); return }
+            if (offer.matches()) { offer.message = qsTranslate("OrielUI", "Sejf lub strona uległy zmianie. Sprawdź dane ponownie."); offer.classify() }
+            else offer.clear()
+        })
+    }
+    function fillArgs(item) {
+        return {tab_id:pageSurface.tabId,top_origin:topOrigin,origin:item.origin,container_id:pageSurface.tabState.container_id,
+            token:scopeToken,document_id:item.documentId,form_key:item.login.key}
+    }
+    function considerFill(item) {
+        var doc = item.documentId, key = item.login.key, cache = accounts[doc]
+        if (!cache || cache.key !== key) {
+            cache = {key:key, loading:true, records:[], attempted:false, interaction:0}
+            accounts[doc] = cache
+            var ticket = serial
+            app.vaultCall("frame_accounts", fillArgs(item), function(result) {
+                if (ticket !== offer.serial || !offer.contextAllowed || !offer.vaultUnlocked || offer.accounts[doc] !== cache) return
+                cache.loading = false
+                cache.records = result.ok && Array.isArray(result.records) ? result.records : []
+                var live = offer.documents[doc]
+                if (live && live.login && live.login.key === key && offer.stillCurrent(live) && !offer.candidate) offer.presentAccounts(live, cache)
+            })
+            return
+        }
+        if (!cache.loading) presentAccounts(item,cache)
+    }
+    function presentAccounts(item, cache) {
+        if (!cache.records.length || fillBusy || !fillEnabled || !vaultUnlocked || !stillCurrent(item)) return
+        if (!cache.attempted && cache.records.length === 1 && item.autoAllowed && !chooser.visible) {
+            cache.attempted = true
+            fillAccount(item, cache.records[0].id, true)
+            return
+        }
+        // Cross-origin and multi-account fills always require deliberate native
+        // selection. Never fill merely because a foreign iframe was embedded.
+        if (!chooser.visible && item.login.focused && item.login.interaction > cache.interaction) {
+            cache.interaction = item.login.interaction
+            choice = {item:item, records:cache.records, top:topOrigin}
+            chooser.open()
+        }
+    }
+    function fillAccount(item, id, automatic) {
+        if (fillBusy || !fillEnabled || !vaultUnlocked || !stillCurrent(item) || !item.login || candidate ||
+            (automatic && (!item.autoAllowed || item.origin !== topOrigin))) return
+        var args = fillArgs(item); args.id = id
+        var ticket = serial
+        var fillTicket = ++fillSerial
+        fillBusy = true; fillTimeout.restart()
+        if (chooser.visible) chooser.close()
+        choice = null
+        app.vaultCall(automatic ? "frame_autofill" : "frame_fill", args, function(result) {
+            if (ticket !== offer.serial || fillTicket !== offer.fillSerial) { if (result.script) result.script = ""; return }
+            if (!result.ok || !result.script || !offer.fillEnabled || !offer.vaultUnlocked || !offer.stillCurrent(item) || offer.candidate) {
+                if (result.script) result.script = ""
+                offer.fillBusy = false; fillTimeout.stop(); return
+            }
+            try {
+                item.frame.runJavaScript(result.script, WebEngineScript.UserWorld, function(value) {
+                    if (ticket !== offer.serial || fillTicket !== offer.fillSerial) return
+                    offer.fillBusy = false; fillTimeout.stop()
+                    if (!automatic && (!value || value.ok !== true)) offer.app.toast(qsTranslate("OrielUI", "Formularz zmienił się. Kliknij pole logowania ponownie."))
+                })
+            } catch (_) { offer.fillBusy = false; fillTimeout.stop() }
+            result.script = ""
+        })
+    }
+    onCaptureEnabledChanged: if (initialized) { clear(); if (captureEnabled || fillEnabled) Qt.callLater(arm); else detach() }
+    onFillEnabledChanged: if (initialized) { clear(); if (captureEnabled || fillEnabled) Qt.callLater(arm); else detach() }
+    onContextAllowedChanged: if (initialized) { if (!contextAllowed) clear(); else Qt.callLater(arm) }
+    onContextKeyChanged: if (initialized) clear()
+    onViewChanged: if (initialized && configuredView !== view) { clear(); configuredView = null; if (view) configure(view) }
+    onVaultUnlockedChanged: if (initialized) {
+        accounts = ({})
+        if (!vaultUnlocked) {
+            if (chooser.visible) chooser.close()
+            choice = null
+            if (candidate && classification !== "locked" && !saving) clear()
+        } else Qt.callLater(arm)
+    }
+    Component.onCompleted: { initialized = true; if (view) configure(view); Qt.callLater(arm) }
+    Component.onDestruction: wipeCandidate()
+    Timer { id: scanner; interval: 800; repeat: true; running: offer.contextAllowed && !prompt.visible; onTriggered: offer.arm() }
+    Timer { id: scanTimeout; interval: 3000; repeat: false; onTriggered: offer.cancelScan() }
+    Timer { id: fillTimeout; interval: 5000; repeat: false; onTriggered: { ++offer.fillSerial; offer.fillBusy = false } }
+    Timer { id: expiry; interval: 120000; repeat: false; onTriggered: offer.clear() }
+
+    Popup {
+        id: chooser
+        parent: offer.pageSurface
+        width: Math.min(390 * offer.app.uiScale, Math.max(1,parent.width-18))
+        x: Math.max(0,parent.width-width-9); y: offer.pageSurface.inPane ? 42*offer.app.uiScale : 9
+        padding: 16*offer.app.uiScale; focus: false; modal: false
+        popupType: Popup.Item
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: offer.choice = null
+        enter: PopupFade { motionTheme: offer.app.theme; zooming: true }
+        // Clear account data immediately on dismissal. Do not retain a closing
+        // credential popup for the sake of an animation.
+        exit: Transition {}
+        background: Rectangle {
+            radius: 15 * offer.app.uiScale; color: offer.app.theme.card
+            border.width: 1; border.color: offer.app.theme.border
+            Rectangle { anchors.fill: parent; anchors.margins: -3; radius: parent.radius + 3; color: "#18000000"; z: -1 }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10*offer.app.uiScale
+            RowLayout {
+                Layout.fillWidth: true; spacing: 10*offer.app.uiScale
+                Rectangle {
+                    Layout.preferredWidth: 36*offer.app.uiScale; Layout.preferredHeight: Layout.preferredWidth
+                    radius: 11*offer.app.uiScale; color: offer.app.theme.iconTile
+                    Icon { anchors.centerIn: parent; width: 21*offer.app.uiScale; height: width; name: "key"; tint: offer.app.theme.accent }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 3
+                    Text { text: qsTranslate("OrielUI", "SEJF HASEŁ"); color: offer.app.theme.muted; font.pixelSize: 9*offer.app.uiScale; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                    Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Wybierz zapisane konto"); color: offer.app.theme.ink; font.weight: Font.DemiBold; font.pixelSize: 16*offer.app.uiScale; wrapMode: Text.WordWrap }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: chooserOrigin.implicitHeight + 20*offer.app.uiScale
+                radius: 9*offer.app.uiScale; color: offer.app.theme.field; border.color: offer.app.theme.border
+                ColumnLayout {
+                    id: chooserOrigin
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10*offer.app.uiScale
+                    spacing: 5*offer.app.uiScale
+                    Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Witryna logowania"); color: offer.app.theme.muted; font.pixelSize: 10*offer.app.uiScale }
+                    Text { Layout.fillWidth: true; text: offer.choice ? offer.choice.item.origin : ""; color: offer.app.theme.ink; font.weight: Font.Medium; font.pixelSize: 13*offer.app.uiScale; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                    Text { Layout.fillWidth: true; visible: !!offer.choice && offer.choice.top !== offer.choice.item.origin; text: offer.choice ? qsTranslate("OrielUI", "Formularz osadzony na: ") + offer.choice.top : ""; color: offer.app.theme.muted; font.pixelSize: 11*offer.app.uiScale; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                }
+            }
+            ScrollView {
+                id: accountList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(224, Math.max(44,(offer.choice ? offer.choice.records.length : 0)*50))*offer.app.uiScale
+                contentWidth: availableWidth
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                Column {
+                    width: accountList.availableWidth
+                    spacing: 5*offer.app.uiScale
+                    Repeater {
+                        model: offer.choice ? offer.choice.records : []
+                        Button {
+                            id: accountButton
+                            required property var modelData
+                            width: accountList.availableWidth; height: 45*offer.app.uiScale
+                            text: String(modelData.username || qsTranslate("OrielUI", "Konto bez loginu")).slice(0,100)
+                            Accessible.name: qsTranslate("OrielUI", "Uzupełnij: ") + text
+                            hoverEnabled: true; leftPadding: 9*offer.app.uiScale; rightPadding: 10*offer.app.uiScale
+                            enabled: !!offer.choice && !offer.fillBusy
+                            onClicked: if (offer.choice) offer.fillAccount(offer.choice.item,modelData.id,false)
+                            contentItem: RowLayout {
+                                spacing: 9*offer.app.uiScale
+                                Rectangle {
+                                    Layout.preferredWidth: 28*offer.app.uiScale; Layout.preferredHeight: Layout.preferredWidth
+                                    radius: 8*offer.app.uiScale; color: offer.app.theme.iconTile
+                                    Icon { anchors.centerIn: parent; width: 16*offer.app.uiScale; height: width; name: "key"; tint: offer.app.theme.accent }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                                    Text { Layout.fillWidth: true; text: accountButton.text; textFormat: Text.PlainText; elide: Text.ElideRight; color: offer.app.theme.ink; font.pixelSize: 12*offer.app.uiScale; font.weight: Font.DemiBold }
+                                    Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Uzupełnij dane logowania"); color: offer.app.theme.muted; font.pixelSize: 10*offer.app.uiScale; elide: Text.ElideRight }
+                                }
+                                Icon { name: "chevron"; tint: offer.app.theme.muted; Layout.preferredWidth: 13*offer.app.uiScale; Layout.preferredHeight: Layout.preferredWidth }
+                            }
+                            background: Rectangle {
+                                radius: 9*offer.app.uiScale
+                                color: accountButton.down ? offer.app.theme.listPressed : accountButton.hovered || accountButton.visualFocus ? offer.app.theme.listHover : offer.app.theme.subtle
+                                border.width: accountButton.visualFocus ? 2 : 1
+                                border.color: accountButton.visualFocus ? offer.app.theme.accent : offer.app.theme.border
+                                Behavior on color { enabled: offer.app.theme.motionEnabled; ColorAnimation { duration: offer.app.theme.interactionDuration } }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: offer.app.theme.divider }
+            RowLayout {
+                Layout.fillWidth: true
+                Icon { name: "shield"; tint: offer.app.theme.muted; Layout.preferredWidth: 14*offer.app.uiScale; Layout.preferredHeight: Layout.preferredWidth }
+                Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Dane z lokalnego sejfu"); color: offer.app.theme.muted; font.pixelSize: 10*offer.app.uiScale; wrapMode: Text.WordWrap }
+                OrielAction { motionTheme: offer.app.theme; text: qsTranslate("OrielUI", "Anuluj"); onClicked: chooser.close() }
+            }
+        }
+    }
+
+    Popup {
+        id: prompt
+        parent: offer.pageSurface
+        width: Math.min(390 * offer.app.uiScale, Math.max(1, parent.width - 18))
+        x: Math.max(0, parent.width - width - 9)
+        y: offer.pageSurface.inPane ? 42 * offer.app.uiScale : 9
+        padding: 16 * offer.app.uiScale
+        focus: true
+        modal: false
+        popupType: Popup.Item
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: if (offer.candidate) offer.clear()
+        enter: PopupFade { motionTheme: offer.app.theme; zooming: true }
+        // Keep the original synchronous cleanup on close.
+        exit: Transition {}
+        background: Rectangle {
+            radius: 15 * offer.app.uiScale; color: offer.app.theme.card
+            border.width: 1; border.color: offer.app.theme.border
+            Rectangle { anchors.fill: parent; anchors.margins: -3; radius: parent.radius + 3; color: "#18000000"; z: -1 }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10 * offer.app.uiScale
+            RowLayout {
+                Layout.fillWidth: true; spacing: 10*offer.app.uiScale
+                Rectangle {
+                    Layout.preferredWidth: 36*offer.app.uiScale; Layout.preferredHeight: Layout.preferredWidth
+                    radius: 11*offer.app.uiScale; color: offer.app.theme.iconTile
+                    Icon { anchors.centerIn: parent; width: 21*offer.app.uiScale; height: width; name: "key"; tint: offer.app.theme.accent }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 3
+                    Text { text: qsTranslate("OrielUI", "SEJF HASEŁ"); color: offer.app.theme.muted; font.pixelSize: 9*offer.app.uiScale; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                    Text { Layout.fillWidth: true; text: offer.classification === "update" ? qsTranslate("OrielUI", "Zaktualizować hasło?") : qsTranslate("OrielUI", "Zapisać dane logowania?"); color: offer.app.theme.ink; font.weight: Font.DemiBold; font.pixelSize: 16*offer.app.uiScale; wrapMode: Text.WordWrap }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: candidateDetails.implicitHeight + 20*offer.app.uiScale
+                radius: 9*offer.app.uiScale; color: offer.app.theme.field; border.color: offer.app.theme.border
+                ColumnLayout {
+                    id: candidateDetails
+                    anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 10*offer.app.uiScale
+                    spacing: 5*offer.app.uiScale
+                    Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Witryna logowania"); color: offer.app.theme.muted; font.pixelSize: 10*offer.app.uiScale }
+                    Text { Layout.fillWidth: true; text: offer.candidate ? offer.candidate.origin : ""; color: offer.app.theme.ink; font.weight: Font.Medium; font.pixelSize: 13*offer.app.uiScale; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                    Text { Layout.fillWidth: true; visible: !!offer.candidate && offer.candidate.origin !== offer.candidate.top; text: offer.candidate ? qsTranslate("OrielUI", "Formularz osadzony na: ") + offer.candidate.top : ""; color: offer.app.theme.muted; font.pixelSize: 11*offer.app.uiScale; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: offer.app.theme.divider }
+                    Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Login"); color: offer.app.theme.muted; font.pixelSize: 10*offer.app.uiScale }
+                    Text { Layout.fillWidth: true; text: offer.candidate ? offer.candidate.username : ""; color: offer.app.theme.ink; font.pixelSize: 13*offer.app.uiScale; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 7*offer.app.uiScale
+                Icon { name: "shield"; tint: offer.app.theme.muted; Layout.preferredWidth: 15*offer.app.uiScale; Layout.preferredHeight: Layout.preferredWidth }
+                Text { Layout.fillWidth: true; text: qsTranslate("OrielUI", "Zapisz tylko, jeśli logowanie się powiodło."); color: offer.app.theme.muted; font.pixelSize: 11*offer.app.uiScale; wrapMode: Text.WordWrap }
+            }
+            Text { Layout.fillWidth: true; visible: offer.classification === "locked"; text: offer.vaultExists ? qsTranslate("OrielUI", "Odblokuj sejf, aby sprawdzić, czy to nowe konto.") : qsTranslate("OrielUI", "Najpierw skonfiguruj sejf haseł. Potem zaloguj się ponownie."); color: offer.app.theme.muted; font.pixelSize: 12*offer.app.uiScale; wrapMode: Text.WordWrap }
+            OrielField { id: master; motionTheme: offer.app.theme; Layout.fillWidth: true; visible: offer.classification === "locked" && offer.vaultExists; enabled: !offer.busy; echoMode: TextInput.Password; placeholderText: qsTranslate("OrielUI", "Hasło główne"); Accessible.name: placeholderText; onAccepted: offer.unlock() }
+            Text { Layout.fillWidth: true; visible: offer.message !== ""; text: offer.message; textFormat: Text.PlainText; color: offer.app.theme.danger; wrapMode: Text.WordWrap }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: offer.app.theme.divider }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: prompt.availableWidth < 220*offer.app.uiScale ? 1 : 2
+                columnSpacing: 8*offer.app.uiScale; rowSpacing: 6*offer.app.uiScale
+                OrielAction { motionTheme: offer.app.theme; Layout.fillWidth: true; text: qsTranslate("OrielUI", "Nie teraz"); enabled: !offer.saving; onClicked: offer.clear() }
+                OrielAction { motionTheme: offer.app.theme; Layout.fillWidth: true; primary: true; visible: offer.classification === "locked" && !offer.vaultExists; text: qsTranslate("OrielUI", "Sejf haseł"); onClicked: { offer.clear(); offer.app.act("route", {route:"vault"}) } }
+                OrielAction { motionTheme: offer.app.theme; Layout.fillWidth: true; primary: true; visible: offer.classification === "locked" && offer.vaultExists; text: qsTranslate("OrielUI", "Odblokuj"); enabled: !offer.busy && !!master.text; onClicked: offer.unlock() }
+                OrielAction { motionTheme: offer.app.theme; Layout.fillWidth: true; primary: true; visible: offer.classification === "new" || offer.classification === "update"; text: offer.classification === "update" ? qsTranslate("OrielUI", "Aktualizuj") : qsTranslate("OrielUI", "Zapisz"); enabled: !offer.busy && offer.vaultUnlocked; onClicked: offer.save() }
+            }
+            BusyIndicator { running: offer.busy; visible: running; Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+        }
+    }
+}

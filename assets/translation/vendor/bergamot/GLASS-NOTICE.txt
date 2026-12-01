@@ -1,0 +1,8 @@
+Bergamot Translator, @browsermt/bergamot-translator 0.4.9
+https://github.com/browsermt/bergamot-translator
+Mozilla Public License 2.0. See LICENSE.
+GLASS adds worker/package.json to select CommonJS for the bundled Node worker.
+GLASS also uses native Node file URLs so local workers can load WASM from application paths containing spaces or Unicode.
+Language model registry is a selected snapshot of Mozilla Firefox Translations:
+https://storage.googleapis.com/bergamot-models-sandbox/0.3.4/registry.json
+Models download only when a language pair is used, with SHA-256 verification.
