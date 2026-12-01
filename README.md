@@ -1,42 +1,36 @@
 # Oriel
 
-**A customizable desktop browser from Oriel OS.**
+**My first app. A browser for macOS.**
 
-Oriel brings together a Rust application core, a Qt Quick interface and the
-Chromium engine provided by Qt WebEngine. Casement is Oriel's visual design:
-a unified window frame, asymmetric tabs and a customizable four-color palette.
+Hey! I've been working on my own little web browser, and this is Oriel.
 
-**v0.1.1 — Public Preview candidate.** Apple Silicon macOS is the first target.
-This repository is prepared for review; a downloadable binary is not yet
-approved for redistribution. Oriel has been used on an M1 Mac, but the exact
-clean source candidate still requires native build and release verification.
+I wanted to make a browser that feels like something I'd actually enjoy using every day — with a bit more personality, a customizable interface and room to make it my own. Along the way, it turned into a much bigger project than I originally expected.
 
-## Features
+It's built with Rust, Qt Quick and Qt WebEngine (Chromium). I call the interface **Casement**.
 
-- Casement themes and visual appearance customization, including separate
-  frame, accent, tab and wallpaper controls.
-- Tabs, profiles, workspaces, bookmarks, local history and downloads.
+This is my first app, so there will probably be rough edges, bugs and things I haven't thought of yet. I'm still learning, and I'd love to hear what you think.
+
+## What it can do
+
+- **Casement:** asymmetric tabs, customizable colors, themes and wallpapers.
+- Tabs, profiles, workspaces, bookmarks, history and downloads.
 - Pane View, Reading Mode and Focus Mode.
-- Private browsing with off-the-record WebEngine profiles.
+- Private browsing with separate, off-the-record browser profiles.
 - Intelligent Tab Sleeping, optional Deep Sleep and adaptive memory management.
-- A local encrypted password and TOTP vault, with optional macOS Keychain
-  integration.
+- A local encrypted password and TOTP vault, with optional macOS Keychain integration.
 - Offline page translation using separately downloaded Bergamot models.
-- System-language UI localization: 59 locale identifiers including regional
-  variants. Some translations are machine-generated; native Qt coverage varies.
-- Built-in PDF viewing via Qt WebEngine.
+- Interface localization across 59 language and regional identifiers (some translations are machine-generated).
+- Built-in PDF viewing.
 
-## Build from source
+## Trying Oriel
 
-The current build configuration targets macOS 14.4 or newer. The minimum
-version and Intel support still need native testing. Windows builds are not
-available yet.
+**v0.1.1 — Public Preview candidate**
 
-Requirements: Apple command-line developer tools, Rust via rustup (pinned by
-`rust-toolchain.toml`), Python 3.11+ for the release checks, and Node.js for the
-JavaScript tests. The Qt setup script can acquire Qt 6.12.1 and Qt WebEngine
-6.140.0, or use a compatible installed SDK. See the
-[macOS build guide](packaging/README-macOS.md) for details.
+I'm starting with Apple Silicon Macs. The first Apple Silicon build on GitHub Actions has passed, but I'm still reviewing the package before making a public download available. The project targets macOS 14.4 and newer; the minimum supported version and Intel Macs still need testing. Windows builds aren't available yet.
+
+### Build it yourself
+
+You'll need the Apple command-line developer tools, Rust (via rustup), Python 3.11+ and Node.js for the JavaScript tests.
 
 From the repository root:
 
@@ -44,89 +38,49 @@ From the repository root:
 bash scripts/setup-macos.sh --build
 ```
 
-For subsequent builds with the SDK installed:
+Once the Qt SDK is installed, you can build again with:
 
 ```sh
 bash scripts/build-macos.sh
 ```
 
-The packager prints the path of a verified local application. The ZIP and its
-build record are written to `dist/`; they are local test artifacts until the
-separate release review is complete. Building does not replace an installed
-copy of Oriel.
+The setup script uses Qt 6.12.1 and Qt WebEngine 6.140.0, or a compatible installed SDK. The build prints the path to the verified local app and writes its ZIP and build record to `dist/`. It doesn't replace an installed copy of Oriel.
 
-## macOS distribution and Gatekeeper
+See the [macOS build guide](packaging/README-macOS.md) for the full instructions.
 
-The initial preview has no Developer ID certificate or Apple notarization.
-An ad-hoc signature is not an Apple-verified distribution. If a reviewed
-binary is made available, download it only from the project's official
-release page and compare its SHA-256 digest with the published checksum.
+### A note about Gatekeeper
 
-If macOS reports that it cannot verify the developer, and you have independently
-decided to trust the exact download, Apple's per-app opening procedure is:
+I don't have an Apple Developer ID certificate yet, so the preview isn't notarized by Apple. The local signature isn't a substitute for notarization.
 
-1. Extract the archive and move the application into Applications.
-2. Attempt to open the app and dismiss the warning.
-3. Go to System Settings > Privacy & Security, select **Open Anyway** if
-   available, and review the confirmation.
+If a reviewed binary is made available, download it from the official [Releases page](https://github.com/xerbeusz/Oriel/releases) and compare its SHA-256 checksum with the one published there. A matching checksum doesn't authenticate the publisher.
 
-Do not globally disable Gatekeeper, remove quarantine attributes, override a
-malware or damaged-app warning, or change managed-device policies. If the
-per-app exception is unavailable, build from reviewed source instead.
-A SHA-256 checksum does not authenticate the publisher.
+If macOS says it can't verify the developer, and you've independently decided to trust that exact download:
 
-[Apple's guidance](https://support.apple.com/en-us/102445).
+1. Extract the archive and move Oriel to Applications.
+2. Try opening the app and dismiss the warning.
+3. Go to System Settings > Privacy & Security, select **Open Anyway** if available, and review the confirmation.
 
-## Development
+Please don't disable Gatekeeper globally, remove quarantine attributes, override malware or damaged-app warnings, or bypass managed-device policies. If the per-app exception isn't available, build from reviewed source instead.
 
-| Component | Responsibility |
-| --- | --- |
-| `crates/oriel-core` | Browser state, tabs, navigation, profiles and storage |
-| `crates/oriel-desktop` | Rust–Qt bridge, platform integration and desktop services |
-| `crates/oriel-vault` | Encrypted vault and TOTP |
-| `crates/oriel-translation` | Offline translation service and model cache |
-| `qml/` | Interface, Casement components and UI catalogs |
-| `scripts/` | SDK setup, packaging, validation and release checks |
+[Apple's instructions](https://support.apple.com/en-us/102445)
 
-See [Architecture](ARCHITECTURE.md) for module ownership and invariants.
+## A few things to keep in mind
 
-Portable checks:
+This is an early preview, not a security-certified browser. I'd recommend using test accounts for sensitive workflows while it gets more testing and independent review. Private browsing isn't anonymity, and not all local browser data is encrypted. Translation runs locally after the necessary models are downloaded.
 
-```sh
-python3 scripts/ui_localization.py
-python3 -m unittest discover -s scripts -p 'test_*.py'
-node scripts/test_ui_text.js
-node scripts/test_snapshot_policy.js
-node scripts/test_memory_policy.js
-node --test crates/oriel-translation/tests/engine.test.mjs
-```
+If you find a bug or have an idea, feel free to [open an issue](https://github.com/xerbeusz/Oriel/issues). Please keep passwords, browsing history, private URLs and vault files out of bug reports.
 
-The final Node test requires optional verified model fixtures for real WASM
-inference. See the [translation module guide](crates/oriel-translation/README.md).
-Native Rust, Qt, security and packaging checks are described in the
-[release checklist](RELEASE-READINESS.md).
+For more technical details:
 
-## Privacy and security
-
-Browser state and ordinary site storage are local, but not all encrypted by
-Oriel. The separate vault uses authenticated encryption. Private browsing is
-not anonymity. Websites and the selected search provider receive network
-requests; translation models may be downloaded with user approval, and
-translation inference is local.
-
-This is a preview, not a security-certified browser. Use test accounts for
-sensitive workflows until broader independent review is complete.
-See [privacy notes](PRIVACY.md) and [security policy](SECURITY.md).
-Do not include credentials, private URLs, browsing history or vault files
-in public bug reports.
+- [Architecture](ARCHITECTURE.md)
+- [Privacy](PRIVACY.md) and [security](SECURITY.md)
+- [Release checks and testing](RELEASE-READINESS.md)
+- [Third-party notices](ORIEL-RELEASE-NOTICES.md)
 
 ## License
 
-Original Oriel code and documentation are intended to be released under the
-[MIT license](LICENSE), subject to rights-holder confirmation. Qt, Chromium,
-adapted Qt style files, Bergamot and other third-party components have their
-own terms. Artwork is not automatically MIT-licensed. Preserve all upstream
-notices and see [third-party and release notices](ORIEL-RELEASE-NOTICES.md).
+My intention is to share the original code and documentation under the [MIT license](LICENSE), subject to final rights-holder confirmation. Qt, Chromium, Bergamot and other third-party components have their own licenses. Artwork isn't automatically covered by MIT. See the [third-party notices](ORIEL-RELEASE-NOTICES.md) for details. Public redistribution remains subject to the applicable rights and corresponding-source requirements.
 
-Source and binary redistribution require the applicable rights and corresponding
-source review. No completed legal or independent security review is claimed.
+---
+
+Thanks for checking out my first project. I hope you have as much fun using Oriel as I've had making it. :)
