@@ -1,0 +1,67 @@
+name: Prepare private v0.1.1 release draft
+
+# One-time release staging. Does not rebuild the app or publish anything.
+on:
+  push:
+    branches:
+      - release/v0.1.1-evidence
+    paths:
+      - .github/workflows/prepare-v0.1.1.yml
+
+concurrency:
+  group: prepare-private-v0.1.1
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    if: github.repository == 'xerbeusz/Oriel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release tooling syntax
+        run: python3 -m py_compile scripts/stage_release_candidate.py scripts/collect_release_sources.py
+      - name: Stage the existing verified application and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/stage_release_candidate.py
+
+  evidence:
+    if: github.repository == 'xerbeusz/Oriel'
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust tools for dependency inventory (no compilation)
+        run: |
+          export RUSTUP_HOME="$(mktemp -d "$RUNNER_TEMP/oriel-rustup.XXXXXX")"
+          printf 'RUSTUP_HOME=%s\n' "$RUSTUP_HOME" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          cargo fetch --locked
+      - name: Collect and stage checked Rust license texts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/collect_release_sources.py rust
+      - name: Collect and stage upstream Qt source archive candidates
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/collect_release_sources.py qt
+      - name: Investigate exact Bergamot npm package and source commit
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/collect_release_sources.py bergamot
