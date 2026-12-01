@@ -79,7 +79,7 @@ For more technical details:
 
 ## License
 
-My intention is to share the original code and documentation under the [MIT license](LICENSE), subject to final rights-holder confirmation. Qt, Chromium, Bergamot and other third-party components have their own licenses. Artwork isn't automatically covered by MIT. See the [third-party notices](ORIEL-RELEASE-NOTICES.md) for details. Public redistribution remains subject to the applicable rights and corresponding-source requirements.
+I'm sharing my original code, documentation and the four original Oriel graphics identified in the [third-party notices](ORIEL-RELEASE-NOTICES.md) under the [MIT license](LICENSE). Qt, Chromium, Bergamot and other third-party components retain their own licenses. See the [third-party notices](ORIEL-RELEASE-NOTICES.md) for details. Public redistribution remains subject to the applicable rights and corresponding-source requirements.
 
 ---
 
