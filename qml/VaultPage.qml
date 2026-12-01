@@ -166,6 +166,15 @@ Item {
         title: qsTranslate("OrielUI", "Sejf haseł"); glyph: "key"; eyebrow: qsTranslate("OrielUI", "PRYWATNOŚĆ  /  ORIEL BROWSER")
         subtitle: qsTranslate("OrielUI", "Hasła profilu „%1”. Wypełnianie jest przypisane do konkretnej witryny i kontenera.").arg(vault.app.profileName())
     }
+    Text {
+        Layout.fillWidth: true
+        text: "Form detection · based on Mozilla Fathom"
+        textFormat: Text.PlainText
+        color: vault.app.theme.muted
+        font.pixelSize: 10
+        opacity: 0.85
+        wrapMode: Text.WordWrap
+    }
     RowLayout {
         Layout.fillWidth: true
         Text { Layout.fillWidth: true; text: vault.unlocked ? qsTranslate("OrielUI", "Sejf odblokowany") : qsTranslate("OrielUI", "Sejf zablokowany"); color: vault.app.theme.muted; font.pixelSize: 12; font.weight: Font.Medium; elide: Text.ElideRight }

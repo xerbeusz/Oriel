@@ -5,12 +5,14 @@ import QtQuick.Layouts
 import QtWebEngine
 import QtWebChannel
 import "PasswordAgent.js" as Agent
+import "FathomLoginModel.js" as Fathom
 
 Item {
     id: offer
     required property var app
     required property var pageSurface
     readonly property var view: pageSurface.webView
+    readonly property string agentSource: Agent.source.replace("/* ORIEL_LOGIN_MODEL */", Fathom.source)
     readonly property bool captureEnabled: !!app.offerPasswordsEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
     readonly property bool fillEnabled: !!app.autoFillEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
     readonly property bool contextAllowed: (captureEnabled || fillEnabled) && !!view && pageSurface.visible && pageSurface.selected &&
@@ -74,7 +76,7 @@ Item {
         // can arm it. A short lease prevents capture on inactive/closed tabs.
         var agent = WebEngine.script()
         agent.name = "oriel-password-agent-v2"
-        agent.sourceCode = Agent.source
+        agent.sourceCode = agentSource
         agent.worldId = WebEngineScript.UserWorld
         agent.injectionPoint = WebEngineScript.DocumentReady
         agent.runsOnSubFrames = true
@@ -199,7 +201,7 @@ Item {
             try { result = JSON.parse(raw || "null") } catch (_) {}
             if (!result && retry && offer.stillCurrent(item)) {
                 try {
-                    item.frame.runJavaScript(Agent.source + ";" + expression, WebEngineScript.UserWorld,
+                    item.frame.runJavaScript(offer.agentSource + ";" + expression, WebEngineScript.UserWorld,
                         function(value) { complete(value, false) })
                     return
                 } catch (_) {}

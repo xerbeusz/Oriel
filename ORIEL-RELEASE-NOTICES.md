@@ -57,6 +57,17 @@ Models are downloaded on demand. Verify terms of the registry, model weights,
 training-data/attribution obligations and delivery conditions individually before
 public release; do not bundle the model cache or assert one universal license.
 
+## Login form classification
+
+`qml/FathomLoginModel.js` adapts the trained login-form coefficients and feature
+definitions from Mozilla Fathom's `docs/zoo/login.rst`, upstream commit
+`2b2c84eace185b4cc6fa4f75d00d028728a30f8a` (MPL-2.0). The adapted source file
+is provided under MPL-2.0; see `legal/MPL-2.0.txt` and
+https://github.com/mozilla/fathom/tree/2b2c84eace185b4cc6fa4f75d00d028728a30f8a.
+Oriel uses a bounded metadata-only adaptation, not the complete Fathom runtime
+or Mozilla's original validated classifier. Its scores are advisory and do
+not authorize credential access. No Mozilla endorsement is implied.
+
 ## Artwork and names
 
 On 2026-12-01, the maintainer confirmed authorship of the following graphics
