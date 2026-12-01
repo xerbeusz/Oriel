@@ -1,10 +1,9 @@
 # Oriel Browser — licensing and third-party notices
 
-The MIT license in LICENSE is intended **only for original Oriel code and
-original documentation for which the project has rights to grant that license**.
-It does not relicense third-party software, graphics, fonts, trademarks, model
-weights, adapted code or dependencies. Existing upstream notices take precedence
-for their respective files. Confirm the copyright holders before publication.
+The MIT license in LICENSE applies to the maintainer's original Oriel code,
+documentation and four original graphics listed below. It does not relicense
+third-party software, graphics, fonts, trademarks, model weights, adapted code
+or dependencies. Existing upstream notices take precedence for their respective files.
 
 ## Qt and Chromium
 
@@ -60,9 +59,15 @@ public release; do not bundle the model cache or assert one universal license.
 
 ## Artwork and names
 
-Verify the origin, ownership and redistribution permission for the app icon,
-Casement Valley images, all other factory wallpapers, any embedded fonts and
-icon paths. User wallpapers, avatars, bookmarks and profile data are never
+On 2026-12-01, the maintainer confirmed authorship of the following graphics
+and grants the MIT license for them:
+
+- `assets/casement-valley-home.png`
+- `assets/casement-valley-night.png`
+- `assets/oriel-icon.png`
+- `assets/oriel-macos-icon.png`
+
+Other assets, embedded fonts and icon paths still require provenance review. User wallpapers, avatars, bookmarks and profile data are never
 release assets. Check the Oriel name and mark for conflicts in relevant markets.
 No trademark license is granted by the MIT license. Replace unverified artwork
 with rights-cleared original artwork before publishing.
