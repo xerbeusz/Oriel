@@ -29,7 +29,16 @@ jobs:
       - name: Checkout sources
         uses: actions/checkout@v4
       - name: Install Rust
-        run: rustup toolchain install 1.100.1 --profile minimal
+        run: |
+          # Use a fresh toolchain directory rather than the runner's preinstalled toolchains.
+          export RUSTUP_HOME="$(mktemp -d "$RUNNER_TEMP/oriel-rustup.XXXXXX")"
+          printf 'RUSTUP_HOME=%s\n' "$RUSTUP_HOME" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
+          cargo clippy --version
+          rustfmt --version
       - name: Install the base Qt SDK
         uses: jurplel/install-qt-action@v4
         with:
