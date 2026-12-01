@@ -18,6 +18,9 @@ impact via an agreed private channel. Never test against someone else's account.
 
 Use `python3 scripts/release_audit.py --online` and review the generated local
 report. Resolve dependency advisories, inspect the exact Qt/Chromium build and
-entitlements, verify signing/notarization for binary distribution, and exercise
+entitlements, verify the signature and disclose notarization status, and exercise
 native permission, TLS, profile-isolation and password-manager regression tests.
 The local deployment smoke test is required but does not replace these checks.
+For v0.1.1 only, the maintainer accepts an experimental preview without Apple
+notarization or a completed independent security audit; the other checks and
+third-party obligations remain in effect.
