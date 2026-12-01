@@ -17,12 +17,16 @@ redistributable. Do not upload existing `dist/` archives to a public repository.
    known vulnerabilities and verify the Qt/Chromium security patch level.
 4. Review the actual tracked source list and history for personal data. Do not
    `git add .` indiscriminately. Review generated/vendored files, never publish
-   SDKs, user data or update backups. Treat the MIT license as covering only
-   original code after rights-holder confirmation.
+   SDKs, user data or update backups. The maintainer has confirmed MIT licensing of original code, documentation
+   and the four original graphics listed in ORIEL-RELEASE-NOTICES.md.
 5. For binaries, provide compliant corresponding source, license/notice set,
    instructions for LGPL library replacement/relinking, and required MPL source.
-   Verify exact signed release and notarization independently. Do not disable
-   Gatekeeper or tell recipients to bypass it. See ORIEL-RELEASE-NOTICES.md.
+   Verify the exact signature and disclose notarization status. The maintainer
+   has accepted a one-time exception for v0.1.1 Public Preview: ad-hoc signing,
+   no Apple notarization and no completed independent security audit. This does
+   not waive security regression checks, third-party licensing obligations or
+   the strict automated preflight. Do not disable Gatekeeper globally; follow
+   Apple's documented per-app procedure only for trusted downloads. See ORIEL-RELEASE-NOTICES.md.
 6. Record evidence in a separate reviewed release sign-off for each exact commit,
    dependency set, asset set, Qt build and package digest. Automated checks
    cannot decide ownership, legal compatibility or prove absence of vulnerabilities.
