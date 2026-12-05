@@ -12,8 +12,10 @@ const load = name => JSON.parse(readFileSync(path.join(root, name), 'utf8').matc
 const source = load('PasswordAgent.js').replace('/* ORIEL_LOGIN_MODEL */', load('FathomLoginModel.js'));
 const origin = 'https://fixture.test', username = 'fixture@example.invalid', password = 'fixture-only-password';
 
-function fixture(formAttrs = {method:'post'}, userAttrs = {id:'u',autocomplete:'username'}, extra = []) {
+function fixture(formAttrs = {method:'post'}, userAttrs = {id:'u',autocomplete:'username'}, extra = [], withBridge=false) {
     const listeners = new Map(), deferred = [];
+    let connectBridge = null;
+    const bridgeCalls=[];
     let document;
     class Element {
         constructor(tag, attrs = {}, parent = null) {
@@ -84,6 +86,14 @@ function fixture(formAttrs = {method:'post'}, userAttrs = {id:'u',autocomplete:'
         Element,HTMLInputElement,HTMLFormElement,HTMLButtonElement,Event:class {},
         getComputedStyle:()=>({visibility:'visible',display:'block',opacity:'1'}),innerWidth:1000,innerHeight:1000,
         setTimeout:(fn,delay)=>{if(delay===0)deferred.push(fn);return 1;},clearTimeout:()=>{}};
+    if(withBridge) {
+        world.qt={webChannelTransport:{}};
+        world.QWebChannel=class {
+            constructor(transport,ready) {
+                connectBridge=()=>ready({objects:{orielLoginCandidate:{submitFrameCandidate:(...args)=>bridgeCalls.push(args)}}});
+            }
+        };
+    }
     vm.runInNewContext(source,world);
     const agent=world.__orielPasswordAgent;
     const plain=x=>JSON.parse(JSON.stringify(x));
@@ -97,7 +107,8 @@ function fixture(formAttrs = {method:'post'}, userAttrs = {id:'u',autocomplete:'
     const flush=()=>{while(deferred.length)deferred.shift()();};
     const fill=(result,overrides={})=>plain(agent.fill({token:'test-token',document_id:result.documentId,
         origin,form_key:result.login.key,username,password,automatic:true,...overrides}));
-    return {agent,document,body,form,u,p,button,others,Element,scan,emit,type,enter,flush,fill};
+    return {agent,document,body,form,u,p,button,others,Element,scan,emit,type,enter,flush,fill,
+        bridgeCalls,connectBridge:()=>connectBridge?.()};
 }
 function assertCandidate(result) {
     assert.equal(result.candidate?.username,username);
@@ -143,4 +154,39 @@ test('cookie notice outside submitted form is ignored, unknown alert is not',()=
 });
 test('capture-disabled context retains no candidate',()=>{
     const f=fixture();f.scan(false);f.enter();f.emit('click',f.button);assert.equal(f.scan(false).candidate,null);
+});
+
+test('unrelated notification on a new document is not a login failure',()=>{
+    const f=fixture();f.form.remove();
+    const alert=new f.Element('div',{role:'alert'},f.body);alert.textContent='Your dashboard is ready';
+    assert.equal(f.scan(true,true,true).state,'gone');
+    alert.textContent='Incorrect username or password';
+    assert.equal(f.scan(true,true,true).state,'error');
+});
+test('OTP challenge without autocomplete keeps login pending',()=>{
+    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'app_totp',type:'text'}]);
+    f.p.remove();f.u.remove();
+    assert.equal(f.scan(true,true,true).state,'login');
+});
+test('hidden password or OTP does not block a completed document',()=>{
+    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'app_totp',type:'text'}]);
+    f.p.attributes['aria-hidden']='true';f.others[0].attributes.hidden='';
+    assert.equal(f.scan(true,true,true).state,'gone');
+});
+test('late WebChannel initialization delivers an already submitted candidate with original timestamp',()=>{
+    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[],true);f.scan();
+    f.enter();f.emit('click',f.button);assert.equal(f.bridgeCalls.length,0);
+    f.connectBridge();assert.equal(f.bridgeCalls.length,1);
+    const result=f.scan();assertCandidate(result);
+    assert.equal(f.bridgeCalls[0][0],'test-token');
+    assert.equal(f.bridgeCalls[0][1],result.documentId);
+    assert.equal(f.bridgeCalls[0][2],origin);
+    assert.equal(f.bridgeCalls[0][3],username);
+    assert.equal(f.bridgeCalls[0][4],password);
+    assert.equal(f.bridgeCalls[0][5],result.candidate.submitted);
+});
+test('late WebChannel initialization cannot deliver after disarm',()=>{
+    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[],true);f.scan();
+    f.enter();f.emit('click',f.button);f.agent.disarm();f.connectBridge();
+    assert.equal(f.bridgeCalls.length,0);
 });
