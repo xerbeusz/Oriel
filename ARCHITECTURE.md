@@ -142,6 +142,42 @@ the complete Main/TabSurface application. The WebAuthn test enables CDP only on
 a temporary localhost port to control a virtual authenticator. It does not
 enable remote debugging in the application.
 
+To connect the native browser fixture to the actual encrypted Rust vault, build
+the optional adapter and run its integration suite:
+
+```sh
+cargo build --locked --manifest-path scripts/auth_backend_probe/Cargo.toml
+python3 scripts/password_vault_qt_test.py
+```
+
+This verifies consent, real inspect/save/update operations, both encrypted disk
+copies, process restart, wrong/correct master passwords and manual/automatic
+insertion into real page fields. The adapter directly compiles the production
+context guards, operations, fill-script generator and vault crate. Its JSON-lines
+transport and app snapshot still replace the CXX-Qt worker and Main; Keychain is
+explicitly unavailable in the adapter. See
+[`scripts/auth_backend_probe/README.md`](scripts/auth_backend_probe/README.md).
+
+With the complete supported Qt C++ SDK (including its QtTest QML module), Rust
+and OpenSSL available, the complete application can be exercised as well:
+
+```sh
+python3 scripts/full_app_auth_qt_test.py --work-dir /absolute/new/test-directory
+```
+
+This copies tracked working sources, replaces only the package-smoke entry with
+an in-process QtTest driver, and builds an isolated test executable. Actual Main,
+TabSurface, CXX-Qt, worker and vault code are unchanged. The fixture uses trusted
+native keyboard/mouse events and local HTTPS; an ephemeral CA is trusted only
+by its test WebEngine profile through Qt's normal profile API. It does not
+override certificate errors or weaken Chromium startup checks. The test checks
+native Save consent, the actual vault page's Fill button, automatic filling,
+locking, wrong/correct master passwords, capability injection, the POST count
+and encrypted files. Existing development executables are preserved. A required
+success marker makes a failed QtTest assertion fail the driver even if the
+application engine itself returns exit code zero. This remains a synthetic
+local-site test and does not establish macOS Keychain or physical passkey support.
+
 On macOS, with the existing supported Qt SDK and Rust toolchain, run
 `cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop`,
 `cargo test --locked --release -p oriel-vault`,
