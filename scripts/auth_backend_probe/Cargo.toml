@@ -1,0 +1,15 @@
+[package]
+name = "oriel-auth-backend-probe"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Keep this optional test adapter out of the desktop/Qt build graph.
+[workspace]
+
+[dependencies]
+oriel-vault = { path = "../../crates/oriel-vault" }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"

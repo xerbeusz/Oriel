@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtWebEngine
 import "MemoryPolicy.js" as MemoryPolicy
+import "WebAuthCapabilities.js" as WebAuthCapabilities
 
 Rectangle {
     id: surface
@@ -153,6 +154,20 @@ Rectangle {
     property string certificateIssue: ""
     function tryAutoFill() {
         loginOffer.arm();
+    }
+    function requestManualFill(record) {
+        return loginOffer.requestManualFill(record);
+    }
+    function configureWebAuthCapabilities(target) {
+        // Sites must see truthful capabilities before their first script runs.
+        // This only adjusts advertisements; credential ceremonies stay native.
+        var script = WebEngine.script();
+        script.name = "oriel-webauth-capabilities-v1";
+        script.sourceCode = WebAuthCapabilities.source;
+        script.worldId = WebEngineScript.MainWorld;
+        script.injectionPoint = WebEngineScript.DocumentCreation;
+        script.runsOnSubFrames = true;
+        target.userScripts.insert(script);
     }
     onSelectedChanged: if (selected) {
         wake();
@@ -532,6 +547,7 @@ Rectangle {
                 }
             }
             onLoaded: {
+                surface.configureWebAuthCapabilities(item);
                 loginOffer.configure(item);
                 surface.applyNavigation();
                 surface.reconsiderSleep();

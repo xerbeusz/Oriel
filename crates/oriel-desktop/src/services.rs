@@ -13,12 +13,12 @@ use std::{
 };
 use zeroize::Zeroize;
 
-mod operations;
 mod fill;
+mod operations;
 
-use operations::run_vault;
 #[cfg(test)]
-use fill::{credential_fill_script, fill_script, frame_fill_script};
+use fill::frame_fill_script;
+use operations::run_vault;
 
 pub struct VaultRequest {
     pub request_id: String,
@@ -68,7 +68,7 @@ impl SessionGuard {
         ) {
             return;
         }
-        if !["status", "code", "codes", "autofill"].contains(&action) {
+        if !["status", "code", "codes"].contains(&action) {
             self.last_used = now;
         }
     }
@@ -316,7 +316,7 @@ mod tests {
             last_used: started,
         };
         let deadline = started + IDLE_TIMEOUT;
-        guard.activity("autofill", deadline);
+        guard.activity("frame_autofill", deadline);
         assert!(guard.observe(1, deadline));
     }
 
@@ -349,26 +349,30 @@ mod tests {
     }
 
     #[test]
-    fn automatic_fill_has_additional_document_guards() {
-        let script = credential_fill_script(
-            "https://example.com",
+    fn automatic_fill_uses_the_same_agent_with_automatic_permission() {
+        let payload = json!({"origin":"https://example.com","token":"ticket","document_id":"doc","form_key":"p1:2"});
+        let script = frame_fill_script(
+            &payload,
             &json!({"username":"alice","password":"secret"}),
             true,
         );
         assert!(script.contains("\"automatic\":true"));
-        assert!(script.contains("passwords.length!==1"));
-        assert!(script.contains("password.form.action"));
-        assert!(script.contains("window.top!==window"));
+        assert!(script.starts_with("globalThis.__orielPasswordAgent?.fill("));
+        assert!(script.contains("\"document_id\":\"doc\""));
+        assert!(script.contains("\"token\":\"ticket\""));
         assert!(!script.contains(".submit("));
     }
 
     #[test]
     fn generated_fill_escapes_data_and_guards_origin() {
-        let script = fill_script(
-            "https://example.com",
+        let payload = json!({"origin":"https://example.com","token":"ticket","document_id":"doc","form_key":"p1:2"});
+        let script = frame_fill_script(
+            &payload,
             &json!({"username":"';alert(1)//","password":"\"</script>\nsecret"}),
+            false,
         );
-        assert!(script.contains("location.origin!==data.origin"));
+        assert!(script.contains("\"origin\":\"https://example.com\""));
+        assert!(script.contains("\"automatic\":false"));
         assert!(script.contains("\\\"</script>\\nsecret"));
         assert!(!script.contains(".submit("));
     }
