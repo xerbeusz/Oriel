@@ -1,9 +1,6 @@
 //! Execute authorized vault actions, including local keychain and file operations.
 
-use super::{
-    erase_secrets,
-    fill::{credential_fill_script, fill_script, frame_fill_script},
-};
+use super::{erase_secrets, fill::frame_fill_script};
 use oriel_vault::Vault;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -108,40 +105,6 @@ pub(super) fn run_vault(
                 .ok_or("Nie znaleziono wpisu w odblokowanym sejfie.")?;
             record["password"] = Value::String(vault.reveal(id)?);
             Ok(json!({"ok":true,"record":record}))
-        }
-        "fill" => {
-            let origin = text(payload, "origin")?;
-            let container = text(payload, "container_id")?;
-            let mut credentials = vault.fill(text(payload, "id")?, origin, container)?;
-            let script = fill_script(origin, &credentials);
-            erase_secrets(&mut credentials);
-            Ok(
-                json!({"ok":true,"script":script,"tab_id":payload["tab_id"],"origin":origin,"container_id":container}),
-            )
-        }
-        "autofill" => {
-            if vault.status()["unlocked"].as_bool() != Some(true) {
-                return Err("Sejf jest zablokowany.".into());
-            }
-            let origin = text(payload, "origin")?;
-            let container = text(payload, "container_id")?;
-            let records = vault.list();
-            let mut matches = records.as_array().into_iter().flatten().filter(|record| {
-                record["origin"].as_str() == Some(origin)
-                    && record["container_id"].as_str() == Some(container)
-            });
-            let Some(record) = matches.next() else {
-                return Ok(json!({"ok":true}));
-            };
-            if matches.next().is_some() {
-                return Ok(json!({"ok":true}));
-            }
-            let mut credentials = vault.fill(text(record, "id")?, origin, container)?;
-            let script = credential_fill_script(origin, &credentials, true);
-            erase_secrets(&mut credentials);
-            Ok(
-                json!({"ok":true,"script":script,"tab_id":payload["tab_id"],"origin":origin,"container_id":container}),
-            )
         }
         "frame_accounts" => {
             if vault.status()["unlocked"].as_bool() != Some(true) {

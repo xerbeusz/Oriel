@@ -45,8 +45,9 @@ pub(super) fn login_offer_context_matches(
 // Only trusted native QML uses frame operations. The isolated renderer bridge
 // exposes no vault method. QML derives frame origin from QWebEngineFrame.url,
 // binds it to a document nonce, and checks it again immediately before filling.
-// This backend independently binds operations to the active ordinary tab,
-// container, profile and exact HTTPS top origin; cross-origin autofill is denied.
+// This backend independently binds operations to the active tab, container,
+// profile and exact HTTPS top origin. Private tabs require explicit manual fill;
+// cross-origin automatic and explicit vault-button fills are denied.
 pub(super) fn frame_operation_context_matches(
     snapshot: &Value,
     payload: &Value,
@@ -72,12 +73,19 @@ pub(super) fn frame_operation_context_matches(
         return false;
     };
     let exact_https = |s: &str| oriel_vault::canonical_origin(s).is_ok_and(|v| v == s);
+    // Only the explicit native vault button can opt into a private fill. It
+    // never authorizes capture, account discovery, automatic fill, or a foreign
+    // frame. The isolated agent still verifies the live document/form lease.
+    let manual = payload["manual"].as_bool() == Some(true);
+    let explicit_fill = manual && action == "frame_fill";
     if tab_id.is_empty()
         || container.is_empty()
         || !exact_https(top)
         || !exact_https(origin)
         || snapshot["active_id"].as_str() != Some(tab_id)
         || (action == "frame_autofill" && top != origin)
+        || (manual && !explicit_fill)
+        || (explicit_fill && top != origin)
     {
         return false;
     }
@@ -98,7 +106,9 @@ pub(super) fn frame_operation_context_matches(
     snapshot["tabs"].as_array().is_some_and(|tabs| {
         tabs.iter().any(|tab| {
             tab["id"].as_str() == Some(tab_id)
-                && tab["private"].as_bool() == Some(false)
+                && tab["private"]
+                    .as_bool()
+                    .is_some_and(|private| !private || explicit_fill)
                 && tab["profile_id"].as_str() == Some(profile)
                 && tab["container_id"].as_str() == Some(container)
                 && oriel_vault::canonical_origin(tab["url"].as_str().unwrap_or(""))
@@ -159,6 +169,30 @@ mod password_frame_context_tests {
         bad = state.clone();
         bad["route"] = json!("vault");
         assert!(!matches_context(&bad, &payload, "p", "frame_login_save"));
+    }
+    #[test]
+    fn private_fill_requires_explicit_native_intent_for_the_exact_top_origin() {
+        let state = json!({"route":"browser","active_profile":"p","active_id":"t",
+            "tabs":[{"id":"t","private":true,"profile_id":"p","container_id":"c","url":"https://login.example/account"}]});
+        let mut payload = json!({"tab_id":"t","top_origin":"https://login.example","origin":"https://login.example",
+            "container_id":"c","token":"scope","document_id":"c0388c05-0c15-46c5-a26b-2be80a5be581","form_key":"p1:2"});
+        assert!(!matches_context(&state, &payload, "p", "frame_fill"));
+        payload["manual"] = json!(true);
+        assert!(matches_context(&state, &payload, "p", "frame_fill"));
+        for action in [
+            "frame_accounts",
+            "frame_autofill",
+            "frame_login_inspect",
+            "frame_login_save",
+        ] {
+            assert!(!matches_context(&state, &payload, "p", action));
+        }
+        assert!(!matches_context(&state, &payload, "other", "frame_fill"));
+        payload["container_id"] = json!("other");
+        assert!(!matches_context(&state, &payload, "p", "frame_fill"));
+        payload["container_id"] = json!("c");
+        payload["origin"] = json!("https://foreign.example");
+        assert!(!matches_context(&state, &payload, "p", "frame_fill"));
     }
 }
 

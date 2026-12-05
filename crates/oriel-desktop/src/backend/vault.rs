@@ -82,8 +82,6 @@ impl ffi::BrowserBackend {
             "frame_autofill",
             "remove",
             "reveal",
-            "fill",
-            "autofill",
             "import",
             "codes",
             "code_add",
@@ -99,34 +97,6 @@ impl ffi::BrowserBackend {
                 QString::from(denied("Nieznane polecenie sejfu.").to_string()),
             );
             return;
-        }
-        if action == "fill" || action == "autofill" {
-            let requested_tab = payload["tab_id"].as_str().unwrap_or("");
-            let tab = snapshot["tabs"].as_array().and_then(|tabs| {
-                tabs.iter()
-                    .find(|tab| tab["id"].as_str() == Some(requested_tab))
-            });
-            let valid = tab.is_some_and(|tab| {
-                tab["id"] == snapshot["active_id"]
-                    && (action != "autofill"
-                        || (tab["private"].as_bool() == Some(false)
-                            && snapshot["route"] == "browser"))
-                    && tab["container_id"] == payload["container_id"]
-                    && url::Url::parse(tab["url"].as_str().unwrap_or(""))
-                        .ok()
-                        .is_some_and(|url| {
-                            url.scheme() == "https"
-                                && url.origin().ascii_serialization()
-                                    == payload["origin"].as_str().unwrap_or("")
-                        })
-            });
-            if !valid {
-                self.as_mut().vault_result(
-                    QString::from(request_id),
-                    QString::from(denied("Aktywna strona lub kontener zmieniły się.").to_string()),
-                );
-                return;
-            }
         }
         if matches!(action.as_str(), "login_inspect" | "login_save")
             && !login_offer_context_matches(&snapshot, &payload, &profile)

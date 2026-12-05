@@ -566,6 +566,13 @@ ApplicationWindow {
                 if (!result.ok)
                     toast(qsTranslate("OrielUI", "Pęk kluczy nie odblokował sejfu. Możesz użyć hasła głównego."));
             });
+        else
+            // Existing locked vaults still need an initial native status. An
+            // unlock_keychain request publishes that same status on its own.
+            vaultCall("status", {}, function (result) {
+                if (!result.ok)
+                    toast(qsTranslate("OrielUI", "Nie udało się sprawdzić sejfu."));
+            });
     }
     onVaultStatusChanged: {
         if (vaultStatus.unlocked && activeSurface)

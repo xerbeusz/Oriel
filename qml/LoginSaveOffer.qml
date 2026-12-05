@@ -15,11 +15,12 @@ Item {
     readonly property string agentSource: Agent.source.replace("/* ORIEL_LOGIN_MODEL */", Fathom.source)
     readonly property bool captureEnabled: !!app.offerPasswordsEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
     readonly property bool fillEnabled: !!app.autoFillEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
-    readonly property bool contextAllowed: (captureEnabled || fillEnabled) && !!view && pageSurface.visible && pageSurface.selected &&
+    readonly property bool pageContextAllowed: !!view && pageSurface.visible && pageSurface.selected &&
         app.state.route === "browser" && app.state.active_id === pageSurface.tabId &&
         app.state.active_profile === pageSurface.tabState.profile_id && app.active &&
         !pageSurface.homeShown && !pageSurface.readerActive && !pageSurface.inPictureInPicture &&
         !app.pageFullscreen && !pageSurface.certificateIssue && !pageSurface.loadError
+    readonly property bool contextAllowed: (captureEnabled || fillEnabled || !!manualFillRequest) && pageContextAllowed
     readonly property string contextKey: String(pageSurface.tabState.profile_id || "") + ":" +
         String(pageSurface.tabState.container_id || "") + ":" + pageSurface.tabId
     readonly property bool vaultUnlocked: !!app.vaultStatus.unlocked && app.vaultStatus.profile_id === app.state.active_profile
@@ -45,7 +46,9 @@ Item {
     property var choice: null
     property bool fillBusy: false
     property int fillSerial: 0
+    property var manualFillRequest: null
     property var candidate: null
+    property var usernameStage: null
     property bool formNavigation: false
     property bool fullLoadStarted: false
     property bool successfulLoad: false
@@ -58,13 +61,25 @@ Item {
     property bool saving: false
     property bool clearing: false
 
-    // Only the optional main-frame fast path is registered. No vault/backend
-    // object is exposed to page content. The native frame scan is authoritative.
+    // The main-frame channel preserves submissions across document teardown.
+    // No vault/backend object is exposed to page content. The native frame scan
+    // is authoritative for document identity and capture permission.
     QtObject {
         id: receiver
         WebChannel.id: "orielLoginCandidate"
         function submitFrameCandidate(ticket: string, documentId: string, origin: string, username: string, password: string, submitted: double): void {
             offer.receiveBridge(ticket, documentId, origin, username, password, submitted)
+        }
+        function submitFrameUsername(ticket: string, documentId: string, origin: string, username: string, submitted: double): void {
+            var known = offer.documents[documentId]
+            if ((!known || !known.main) && offer.handoffUntil >= Date.now() &&
+                    offer.handoffMain && offer.handoffMain.documentId === documentId)
+                known = offer.handoffMain
+            if (!known || !known.main || ticket !== offer.scopeToken || known.origin !== origin || known.top !== origin) {
+                offer.trace("username-bridge-rejected")
+                return
+            }
+            offer.receiveUsername(known, {documentId:documentId, origin:origin, username:username, submitted:submitted})
         }
     }
     WebChannel { id: channel; registeredObjects: [receiver] }
@@ -87,11 +102,14 @@ Item {
     function forgetHandoff() {
         handoffMain = null; handoffUntil = 0; handoffTimer.stop()
     }
-    function rememberHandoff() {
-        // Take the currently verified main document for a new navigation,
-        // but do not renew or replace its identity during a redirect chain.
-        if (fullLoadStarted && handoffMain && handoffUntil >= Date.now()) return
-        handoffMain = Object.values(documents).find(function(d) {
+    function rememberHandoff(redirect) {
+        // Redirects preserve the original ten-second deadline. A new trusted
+        // form submission may instead hand off its newly verified document.
+        if (redirect) {
+            if (handoffUntil < Date.now()) forgetHandoff()
+            return
+        }
+        handoffMain = Object.values(documents).reverse().find(function(d) {
             return d.main && d.origin === topOrigin && d.token === scopeToken
         }) || null
         if (handoffMain) {
@@ -105,7 +123,7 @@ Item {
         catch (_) { return "" }
     }
     function configure(target) {
-        if (!target || target !== view || (!captureEnabled && !fillEnabled) || target === configuredView) return
+        if (!target || target !== view || (!captureEnabled && !fillEnabled && !manualFillRequest) || target === configuredView) return
         // Agent is injected into every document, but only a native frame scan
         // can arm it. A short lease prevents capture on inactive/closed tabs.
         var agent = WebEngine.script()
@@ -143,14 +161,66 @@ Item {
         if (candidate) { candidate.password = ""; candidate.username = "" }
         candidate = null
     }
+    function forgetUsername() {
+        if (usernameStage) usernameStage.username = ""
+        usernameStage = null; usernameExpiry.stop()
+    }
+    function usernameStageMatches() {
+        return !!usernameStage && captureEnabled && contextAllowed && !!scopeToken &&
+            usernameStage.token === scopeToken && usernameStage.expires > Date.now() &&
+            usernameStage.origin === topOrigin && currentOrigin() === topOrigin &&
+            usernameStage.profile === app.state.active_profile && usernameStage.profile === pageSurface.tabState.profile_id &&
+            usernameStage.container === pageSurface.tabState.container_id && usernameStage.tab === pageSurface.tabId
+    }
+    function usernameHint(item) {
+        if (!usernameStageMatches() || !formNavigation || !item || !item.main ||
+            !item.documentId || item.documentId === usernameStage.documentId || item.token !== scopeToken ||
+            item.origin !== topOrigin || item.top !== topOrigin || !stillCurrent(item, true)) return null
+        return {token:scopeToken, origin:topOrigin, documentId:item.documentId,
+            sourceDocumentId:usernameStage.documentId, username:usernameStage.username,
+            submitted:usernameStage.submitted, expires:usernameStage.expires}
+    }
+    function receiveUsername(item, value) {
+        var age = Date.now()-value.submitted
+        if (!captureEnabled || !contextAllowed || !scopeToken || !item.main || item.token !== scopeToken ||
+            item.top !== topOrigin || item.origin !== topOrigin || currentOrigin() !== topOrigin ||
+            pageSurface.tabState.profile_id !== app.state.active_profile || value.origin !== item.origin ||
+            value.documentId !== item.documentId || typeof value.username !== "string" ||
+            !value.username.trim() || value.username.length > 512 || !Number.isFinite(value.submitted) ||
+            age < 0 || age > 10000 || busy || saving || prompt.visible ||
+            (usernameStage && value.submitted <= usernameStage.submitted) ||
+            (candidate && value.submitted <= candidate.submitted)) return
+        forgetUsername()
+        usernameStage = {username:value.username, documentId:item.documentId, origin:item.origin, token:scopeToken,
+            submitted:value.submitted, expires:value.submitted+120000, profile:pageSurface.tabState.profile_id,
+            container:pageSurface.tabState.container_id, tab:pageSurface.tabId}
+        usernameExpiry.interval = Math.max(1,usernameStage.expires-Date.now()); usernameExpiry.restart()
+        // A newly submitted identifier supersedes a failed password attempt;
+        // an identifier alone must never become a save offer.
+        if (candidate) { wipeCandidate(); expiry.stop() }
+        positiveSince = 0; positiveProbes = 0; classification = ""; revision = ""; message = ""
+        if (handoffMain && handoffUntil >= Date.now() && item.documentId === handoffMain.documentId)
+            formNavigation = true
+        trace("username-stage-accepted")
+    }
     function cancelScan() {
         ++scanSerial; scanning = false; outstanding = 0; round = []; scanTimeout.stop()
+    }
+    function scanTimedOut() {
+        if (!scanning) return
+        // Keep verified responses while marking missing frames incomplete.
+        // Invalidate callbacks before processing the partial round so they
+        // cannot append to this round or a subsequent scan.
+        ++scanSerial; outstanding = 0; roundComplete = false
+        finishScan()
+        // Renew the 3.5-second renderer lease promptly after a 3-second timeout.
+        Qt.callLater(arm)
     }
     function clear() {
         if (!initialized || clearing) return
         clearing = true
         ++serial; cancelScan(); scopeToken = ""; topOrigin = ""
-        forgetHandoff(); lastAgentTrace = ""; lastEvidenceTrace = ""; mainScanFailed = false
+        forgetHandoff(); forgetUsername(); lastAgentTrace = ""; lastEvidenceTrace = ""; mainScanFailed = false
         // Best effort immediate disarm; the isolated agent also enforces a
         // short lease independently if the frame vanished or is suspended.
         for (var key of Object.keys(documents)) {
@@ -161,6 +231,7 @@ Item {
             } catch (_) {}
         }
         documents = ({}); accounts = ({}); choice = null; fillBusy = false; ++fillSerial; fillTimeout.stop()
+        manualFillRequest = null; manualTimeout.stop()
         if (chooser.visible) chooser.close()
         wipeCandidate()
         formNavigation = false; fullLoadStarted = false; successfulLoad = false
@@ -170,7 +241,7 @@ Item {
         clearing = false
     }
     function arm() {
-        if (!initialized || !contextAllowed || !view || view.loading) return
+        if (!initialized || !contextAllowed || !view) return
         if (configuredView !== view) configure(view)
         var origin = currentOrigin()
         if (!origin.startsWith("https://")) { if (scopeToken) clear(); return }
@@ -180,7 +251,7 @@ Item {
             scopeToken = pageSurface.tabId + ":" + (++serial) + ":" + Date.now()
             trace("armed")
         }
-        if (!scanning && !fillBusy && !prompt.visible) scan()
+        if (!scanning && !prompt.visible) scan()
     }
     function collectFrames() {
         var list = [], queue = [], complete = true, visited = 0
@@ -206,12 +277,15 @@ Item {
         }
         return {frames:list,complete:complete}
     }
-    function stillCurrent(item) {
-        return contextAllowed && !!scopeToken && !!view && !view.loading && currentOrigin() === topOrigin &&
+    function stillCurrent(item, captureOnly) {
+        // A parsed form may be usable while an unrelated resource is loading.
+        // Capture scans can renew then; stored credentials still require the
+        // completed-page check at every native fill boundary.
+        return contextAllowed && !!scopeToken && !!view && (captureOnly || !view.loading) && currentOrigin() === topOrigin &&
             item.top === topOrigin && item.origin === frameOrigin(item.frame) && item.token === scopeToken
     }
     function scan() {
-        if (!contextAllowed || !scopeToken || scanning || !view || view.loading || fillBusy || prompt.visible) return
+        if (!contextAllowed || !scopeToken || scanning || !view || prompt.visible) return
         var collection = collectFrames()
         if (!collection.frames.length) return
         var batch = ++scanSerial
@@ -226,25 +300,30 @@ Item {
     }
     function dispatchScan(item, batch, token) {
         item.token = token
-        var expression = "JSON.stringify(globalThis.__orielPasswordAgent ? globalThis.__orielPasswordAgent.scan(" +
-            JSON.stringify(token) + "," + JSON.stringify(item.origin) + "," + JSON.stringify(captureEnabled) + "," +
-            JSON.stringify(fillEnabled && vaultUnlocked) + "," + JSON.stringify(!!candidate) + ") : null)"
+        var hintSent = false
+        function expressionFor(hint) {
+            var manual = offer.manualFillMatches() && item.origin === offer.manualFillRequest.origin && item.autoAllowed
+            return "JSON.stringify(globalThis.__orielPasswordAgent ? globalThis.__orielPasswordAgent.scan(" +
+                JSON.stringify(token) + "," + JSON.stringify(item.origin) + "," + JSON.stringify(offer.captureEnabled) + "," +
+                JSON.stringify((offer.fillEnabled || manual) && offer.vaultUnlocked && !offer.view.loading) + "," + JSON.stringify(!!offer.candidate) + "," +
+                JSON.stringify(hint) + "," + JSON.stringify(!!manual) + ") : null)"
+        }
+        var expression = expressionFor(null)
         // Normal polling sends a short call, not the entire script. Lazy
         // bootstrap is needed only for a document loaded before configuration.
         function complete(raw, retry) {
             if (batch !== offer.scanSerial || token !== offer.scopeToken || !offer.scanning) return
             var result = null
             try { result = JSON.parse(raw || "null") } catch (_) {}
-            if (!result && retry && offer.stillCurrent(item)) {
+            if (!result && retry && offer.stillCurrent(item, true)) {
                 try {
                     item.frame.runJavaScript(offer.agentSource + ";" + expression, WebEngineScript.UserWorld,
                         function(value) { complete(value, false) })
                     return
                 } catch (_) {}
             }
-            if (offer.stillCurrent(item) && result && result.origin === item.origin && typeof result.documentId === "string") {
+            if (offer.stillCurrent(item, true) && result && result.origin === item.origin && typeof result.documentId === "string") {
                 item.documentId = result.documentId; item.login = result.login; item.state = result.state
-                offer.round.push(item)
                 offer.documents[item.documentId] = item
                 if (item.main && offer.mainScanFailed) {
                     offer.mainScanFailed = false
@@ -254,8 +333,22 @@ Item {
                     offer.lastAgentTrace = result.trace
                     offer.trace("agent-" + result.trace)
                 }
+                if (result.usernameStep && offer.captureEnabled) offer.receiveUsername(item, result.usernameStep)
+                if (result.usernameStep) result.usernameStep.username = ""
                 if (result.candidate && offer.captureEnabled) offer.receive(item, result.candidate)
                 if (result.candidate) { result.candidate.password = ""; result.candidate.username = "" }
+                // Verify the new document first, then deliver its bounded
+                // capture-only identity without waiting for another poll.
+                var hint = !hintSent ? offer.usernameHint(item) : null
+                if (hint) {
+                    hintSent = true
+                    try {
+                        item.frame.runJavaScript(expressionFor(hint), WebEngineScript.UserWorld,
+                            function(value) { complete(value, false) })
+                        return
+                    } catch (_) {}
+                }
+                offer.round.push(item)
             } else {
                 offer.roundComplete = false
                 if (item.main && !offer.mainScanFailed) {
@@ -280,6 +373,7 @@ Item {
             if (accounts[item.documentId]) nextAccounts[item.documentId] = accounts[item.documentId]
         }
         documents = next; accounts = nextAccounts
+        if (manualFillRequest) { performManualFill(found); return }
         if (candidate) {
             if (chooser.visible) chooser.close()
             choice = null; checkSuccess(found, roundComplete); return
@@ -309,7 +403,7 @@ Item {
         }
         if (item.main && handoffMain && handoffUntil >= Date.now() &&
                 item.documentId === handoffMain.documentId) formNavigation = true
-        wipeCandidate()
+        forgetUsername(); wipeCandidate()
         candidate = {origin:item.origin, top:topOrigin, documentId:item.documentId, main:item.main,
             username:value.username, password:value.password, profile:pageSurface.tabState.profile_id,
             container:pageSurface.tabState.container_id, tab:pageSurface.tabId, submitted:value.submitted, expires:Date.now()+120000}
@@ -327,6 +421,7 @@ Item {
     }
     function beforeNavigation(request) {
         if (!request.isMainFrame) return
+        if (manualFillRequest) finishManualFill(false, false)
         var next = app.originForUrl(request.url.toString())
         if (!scopeToken || !contextAllowed || next !== topOrigin || prompt.visible) { clear(); return }
         var type = request.navigationType
@@ -334,25 +429,29 @@ Item {
         // never mistake ordinary link/back/reload/typed navigation for login.
         if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true ||
             ((formNavigation || handoffMain) && type === WebEngineNavigationRequest.RedirectNavigation) ||
-            (candidate && Date.now()-candidate.submitted < 10000 && type === WebEngineNavigationRequest.OtherNavigation)) {
-            rememberHandoff()
+            (((candidate && Date.now()-candidate.submitted < 10000) ||
+              (usernameStageMatches() && Date.now()-usernameStage.submitted < 10000)) &&
+                type === WebEngineNavigationRequest.OtherNavigation)) {
+            rememberHandoff(type === WebEngineNavigationRequest.RedirectNavigation)
             // An unconfirmed OtherNavigation is promoted only by an accepted
             // trusted submission, never by a navigation event alone.
-            if (type !== WebEngineNavigationRequest.RedirectNavigation || candidate || formNavigation)
+            if (type !== WebEngineNavigationRequest.RedirectNavigation || candidate || usernameStage || formNavigation)
                 formNavigation = true
             successfulLoad = false; positiveSince = 0; positiveProbes = 0
             trace("form-navigation"); return
         }
-        if (!candidate && type === WebEngineNavigationRequest.OtherNavigation) {
-            rememberHandoff()
+        if (!candidate && !usernameStage && type === WebEngineNavigationRequest.OtherNavigation) {
+            rememberHandoff(false)
             return
         }
         clear()
     }
     function urlChanged() {
+        if (manualFillRequest && !manualFillMatches()) finishManualFill(false, false)
         if (scopeToken && currentOrigin() !== topOrigin) clear()
     }
     function loadingStarted() {
+        if (manualFillRequest) finishManualFill(false, false)
         fullLoadStarted = true; successfulLoad = false; cancelScan(); positiveSince = 0; positiveProbes = 0
         if (chooser.visible) chooser.close()
         choice = null; accounts = ({})
@@ -362,7 +461,15 @@ Item {
         // WebChannel delivery can arrive after the new document commits.
         // Keep only the bounded same-origin handoff until it is resolved.
         if (formNavigation || (handoffMain && handoffUntil >= Date.now())) successfulLoad = true
-        else if (fullLoadStarted) clear()
+        else if (fullLoadStarted) {
+            // Do not discard trusted typing collected after DOM readiness but
+            // before a slow image/frame finished. Ordinary navigation already
+            // clears the previous scope in beforeNavigation().
+            var readyMain = Object.values(documents).some(function(d) {
+                return d.main && !!d.documentId && stillCurrent(d, true)
+            })
+            if (!readyMain) clear()
+        }
         trace("load-succeeded")
         fullLoadStarted = false
         Qt.callLater(arm)
@@ -458,16 +565,62 @@ Item {
         return {tab_id:pageSurface.tabId,top_origin:topOrigin,origin:item.origin,container_id:pageSurface.tabState.container_id,
             token:scopeToken,document_id:item.documentId,form_key:item.login.key}
     }
+    function requestManualFill(record) {
+        if (!initialized || !pageContextAllowed || !vaultUnlocked || !view || !record ||
+            typeof record.id !== "string" || !record.id || record.id.length > 200 ||
+            record.origin !== currentOrigin() || !record.origin.startsWith("https://") ||
+            record.container_id !== pageSurface.tabState.container_id) return false
+        clear()
+        // The native button selects an account, not a document or password.
+        // Resolve the live form first, then request only that account's secret.
+        manualFillRequest = {id:record.id,origin:record.origin,profile:pageSurface.tabState.profile_id,
+            container:pageSurface.tabState.container_id,tab:pageSurface.tabId,url:view.url.toString(),expires:Date.now()+10000}
+        manualTimeout.restart(); configure(view); arm()
+        return true
+    }
+    function manualFillMatches() {
+        return !!manualFillRequest && pageContextAllowed && vaultUnlocked && !!view &&
+            manualFillRequest.expires > Date.now() && manualFillRequest.profile === app.state.active_profile &&
+            manualFillRequest.profile === pageSurface.tabState.profile_id && manualFillRequest.tab === pageSurface.tabId &&
+            manualFillRequest.tab === app.state.active_id && manualFillRequest.container === pageSurface.tabState.container_id &&
+            manualFillRequest.origin === currentOrigin() && manualFillRequest.url === view.url.toString()
+    }
+    function finishManualFill(success, notify) {
+        var hadRequest = !!manualFillRequest
+        manualFillRequest = null; manualTimeout.stop(); ++fillSerial; fillBusy = false; fillTimeout.stop()
+        if (hadRequest && notify !== false)
+            app.toast(success ? qsTranslate("OrielUI", "Wypełniono dane logowania. Formularz nie został wysłany.") :
+                qsTranslate("OrielUI", "Nie znaleziono właściwego formularza logowania."))
+    }
+    function performManualFill(found) {
+        if (!manualFillMatches()) { finishManualFill(false, false); return }
+        if (fillBusy || view.loading || app.vaultStatus.busy) return
+        var targets = found.filter(function(item) {
+            return item.login && item.origin === manualFillRequest.origin && item.autoAllowed && stillCurrent(item)
+        })
+        var focused = targets.filter(function(item) { return item.login.focused })
+        if (focused.length) targets = focused
+        if (targets.length > 1) { finishManualFill(false); return }
+        if (targets.length === 1) fillAccount(targets[0], manualFillRequest.id, false, true)
+    }
     function considerFill(item) {
         var doc = item.documentId, key = item.login.key, cache = accounts[doc]
+        if (cache && cache.key === key && cache.retryAfter) {
+            if (Date.now() < cache.retryAfter) return
+            cache = null
+        }
         if (!cache || cache.key !== key) {
-            cache = {key:key, loading:true, records:[], attempted:false, interaction:0}
+            cache = {key:key, loading:true, records:[], attempted:false, interaction:0, retryAfter:0}
             accounts[doc] = cache
             var ticket = serial
             app.vaultCall("frame_accounts", fillArgs(item), function(result) {
                 if (ticket !== offer.serial || !offer.contextAllowed || !offer.vaultUnlocked || offer.accounts[doc] !== cache) return
                 cache.loading = false
-                cache.records = result.ok && Array.isArray(result.records) ? result.records : []
+                if (!result.ok || !Array.isArray(result.records)) {
+                    cache.retryAfter = Date.now()+2000
+                    return
+                }
+                cache.records = result.records
                 var live = offer.documents[doc]
                 if (live && live.login && live.login.key === key && offer.stillCurrent(live) && !offer.candidate) offer.presentAccounts(live, cache)
             })
@@ -490,10 +643,13 @@ Item {
             chooser.open()
         }
     }
-    function fillAccount(item, id, automatic) {
-        if (fillBusy || !fillEnabled || !vaultUnlocked || !stillCurrent(item) || !item.login || candidate ||
+    function fillAccount(item, id, automatic, explicitManual) {
+        var manual = explicitManual === true && !automatic && manualFillMatches() &&
+            id === manualFillRequest.id && item.origin === manualFillRequest.origin && item.autoAllowed
+        if (fillBusy || (!fillEnabled && !manual) || !vaultUnlocked || !stillCurrent(item) || !item.login || candidate ||
+            (pageSurface.tabState.private && !manual) || (explicitManual === true && !manual) ||
             (automatic && (!item.autoAllowed || item.origin !== topOrigin))) return
-        var args = fillArgs(item); args.id = id
+        var args = fillArgs(item); args.id = id; args.manual = manual
         var ticket = serial
         var fillTicket = ++fillSerial
         fillBusy = true; fillTimeout.restart()
@@ -501,17 +657,24 @@ Item {
         choice = null
         app.vaultCall(automatic ? "frame_autofill" : "frame_fill", args, function(result) {
             if (ticket !== offer.serial || fillTicket !== offer.fillSerial) { if (result.script) result.script = ""; return }
-            if (!result.ok || !result.script || !offer.fillEnabled || !offer.vaultUnlocked || !offer.stillCurrent(item) || offer.candidate) {
+            if (!result.ok || !result.script || (!offer.fillEnabled && !manual) || !offer.vaultUnlocked ||
+                !offer.stillCurrent(item) || offer.candidate || (manual && !offer.manualFillMatches())) {
                 if (result.script) result.script = ""
-                offer.fillBusy = false; fillTimeout.stop(); return
+                if (manual) offer.finishManualFill(false)
+                else { offer.fillBusy = false; fillTimeout.stop() }
+                return
             }
             try {
                 item.frame.runJavaScript(result.script, WebEngineScript.UserWorld, function(value) {
                     if (ticket !== offer.serial || fillTicket !== offer.fillSerial) return
                     offer.fillBusy = false; fillTimeout.stop()
-                    if (!automatic && (!value || value.ok !== true)) offer.app.toast(qsTranslate("OrielUI", "Formularz zmienił się. Kliknij pole logowania ponownie."))
+                    if (manual) offer.finishManualFill(!!value && value.ok === true)
+                    else if (!automatic && (!value || value.ok !== true)) offer.app.toast(qsTranslate("OrielUI", "Formularz zmienił się. Kliknij pole logowania ponownie."))
                 })
-            } catch (_) { offer.fillBusy = false; fillTimeout.stop() }
+            } catch (_) {
+                if (manual) offer.finishManualFill(false)
+                else { offer.fillBusy = false; fillTimeout.stop() }
+            }
             result.script = ""
         })
     }
@@ -523,18 +686,25 @@ Item {
     onVaultUnlockedChanged: if (initialized) {
         accounts = ({})
         if (!vaultUnlocked) {
+            if (manualFillRequest) finishManualFill(false)
             if (chooser.visible) chooser.close()
             choice = null
-            if (candidate && classification !== "locked" && !saving) clear()
+            // The worker can expire an idle session while inspecting a login.
+            // Its status signal precedes the result, whose callback must still
+            // be able to offer an unlock for this unchanged login context.
+            var inspectingCurrent = classification === "checking" && matches()
+            if (candidate && classification !== "locked" && !saving && !inspectingCurrent) clear()
         } else Qt.callLater(arm)
     }
     Component.onCompleted: { initialized = true; if (view) configure(view); Qt.callLater(arm) }
-    Component.onDestruction: wipeCandidate()
+    Component.onDestruction: { wipeCandidate(); forgetUsername() }
     Timer { id: scanner; interval: 800; repeat: true; running: offer.contextAllowed && !prompt.visible; onTriggered: offer.arm() }
-    Timer { id: scanTimeout; interval: 3000; repeat: false; onTriggered: offer.cancelScan() }
-    Timer { id: fillTimeout; interval: 5000; repeat: false; onTriggered: { ++offer.fillSerial; offer.fillBusy = false } }
+    Timer { id: scanTimeout; interval: 3000; repeat: false; onTriggered: offer.scanTimedOut() }
+    Timer { id: fillTimeout; interval: 5000; repeat: false; onTriggered: { if (offer.manualFillRequest) offer.finishManualFill(false); else { ++offer.fillSerial; offer.fillBusy = false } } }
+    Timer { id: manualTimeout; interval: 10000; repeat: false; onTriggered: offer.finishManualFill(false) }
     Timer { id: expiry; interval: 120000; repeat: false; onTriggered: offer.clear() }
     Timer { id: handoffTimer; interval: 10000; repeat: false; onTriggered: offer.forgetHandoff() }
+    Timer { id: usernameExpiry; interval: 120000; repeat: false; onTriggered: offer.forgetUsername() }
 
     Popup {
         id: chooser
