@@ -21,11 +21,16 @@ function setup() {
         positiveSince:now-2000,positiveProbes:2,
         captureEnabled:true,contextAllowed:true,scopeToken:'token',topOrigin:origin,
         currentOrigin:()=>origin,pageSurface:{tabState:{profile_id:'p',container_id:'c'},tabId:'tab'},
-        handoffMain:null,handoffUntil:0,classification:'',revision:'',message:'',
+        handoffMain:null,handoffUntil:0,classification:'',revision:'',message:'',lastEvidenceTrace:'',
+        documents:{},handoffTimer:{restart(){},stop(){}},
+        app:{originForUrl:url=>url},WebEngineNavigationRequest:{FormSubmittedNavigation:1,RedirectNavigation:2,OtherNavigation:3,LinkClickedNavigation:4},
         expiry:{restart(){}},chooser:{visible:false},choice:null,Qt:{callLater(){}},arm(){},trace(){},
         matches:()=>true,classified:false,cleared:false};
     e.clear=()=>{e.cleared=true;e.candidate=null};
     e.classify=()=>e.classified=true;
+    e.receive=(...args)=>call('receive',e,...args);
+    e.forgetHandoff=()=>call('forgetHandoff',e);
+    e.rememberHandoff=()=>call('rememberHandoff',e);
     e.wipeCandidate=()=>{if(e.candidate){e.candidate.username='';e.candidate.password=''}e.candidate=null};
     return e;
 }
@@ -74,4 +79,29 @@ test('late candidate from bounded same-origin handoff marks navigation as submit
 test('other navigation without a candidate is not classified as successful login',()=>{
     const e=setup();e.formNavigation=false;e.candidate=null;e.handoffMain=item;e.handoffUntil=now+10000;e.successfulLoad=false;
     call('loadingSucceeded',e,{isErrorPage:false,errorCode:0});assert.equal(e.successfulLoad,true);assert.equal(e.formNavigation,false);assert.equal(e.candidate,null);
+});
+
+test('bridge delivery from retired main document is accepted within handoff window',()=>{
+    const e=setup();e.candidate=null;e.documents={new:{...item,documentId:'new'}};e.handoffMain=item;e.handoffUntil=now+10000;
+    call('receiveBridge',e,'token','old',origin,'fixture','new-fixture',now);
+    assert.equal(e.candidate?.documentId,'old');assert.equal(e.candidate?.password,'new-fixture');
+});
+test('bridge rejects expired handoff, wrong scope, foreign origin and subframes',()=>{
+    for(const mode of ['expired','wrong-token','foreign','subframe']){
+        const e=setup();e.candidate=null;e.documents={};e.handoffMain={...item};e.handoffUntil=now+10000;
+        if(mode==='expired')e.handoffUntil=now-1;
+        if(mode==='subframe')e.handoffMain.main=false;
+        call('receiveBridge',e,mode==='wrong-token'?'wrong':'token','old',mode==='foreign'?'https://foreign.test':origin,'fixture','new-fixture',now);
+        assert.equal(e.candidate,null);
+    }
+});
+test('new navigation replaces old handoff; redirects do not prolong its deadline',()=>{
+    const e=setup();e.fullLoadStarted=false;e.documents={new:{...item,documentId:'new'}};e.handoffMain=item;e.handoffUntil=now+10000;
+    call('rememberHandoff',e);assert.equal(e.handoffMain.documentId,'new');
+    const deadline=e.handoffUntil;e.fullLoadStarted=true;e.documents={};
+    call('rememberHandoff',e);assert.equal(e.handoffMain.documentId,'new');assert.equal(e.handoffUntil,deadline);
+});
+test('explicit cross-origin navigation clears candidate rather than changing its origin',()=>{
+    const e=setup();call('beforeNavigation',e,{isMainFrame:true,url:'https://foreign.test',navigationType:1});
+    assert.equal(e.cleared,true);assert.equal(e.candidate,null);
 });

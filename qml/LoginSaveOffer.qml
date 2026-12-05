@@ -39,6 +39,8 @@ Item {
     property double handoffUntil: 0
     readonly property bool authDebug: Qt.application.arguments.indexOf("--oriel-auth-debug") >= 0
     property string lastAgentTrace: ""
+    property string lastEvidenceTrace: ""
+    property bool mainScanFailed: false
     property var accounts: ({})
     property var choice: null
     property bool fillBusy: false
@@ -62,15 +64,7 @@ Item {
         id: receiver
         WebChannel.id: "orielLoginCandidate"
         function submitFrameCandidate(ticket: string, documentId: string, origin: string, username: string, password: string, submitted: double): void {
-            var known = offer.documents[documentId]
-            if ((!known || !known.main) && offer.handoffUntil >= Date.now() &&
-                    offer.handoffMain && offer.handoffMain.documentId === documentId)
-                known = offer.handoffMain
-            if (!known || !known.main || ticket !== offer.scopeToken || known.origin !== origin || known.top !== origin) {
-                offer.trace("bridge-rejected")
-                return
-            }
-            offer.receive(known, {documentId:documentId, origin:origin, username:username, password:password, submitted:submitted})
+            offer.receiveBridge(ticket, documentId, origin, username, password, submitted)
         }
     }
     WebChannel { id: channel; registeredObjects: [receiver] }
@@ -79,19 +73,31 @@ Item {
     function trace(code) {
         if (authDebug) console.info("ORIEL_AUTH " + code)
     }
+    function receiveBridge(ticket, documentId, origin, username, password, submitted) {
+        var known = documents[documentId]
+        if ((!known || !known.main) && handoffUntil >= Date.now() &&
+                handoffMain && handoffMain.documentId === documentId)
+            known = handoffMain
+        if (!known || !known.main || ticket !== scopeToken || known.origin !== origin || known.top !== origin) {
+            trace("bridge-rejected")
+            return
+        }
+        receive(known, {documentId:documentId, origin:origin, username:username, password:password, submitted:submitted})
+    }
     function forgetHandoff() {
         handoffMain = null; handoffUntil = 0; handoffTimer.stop()
     }
     function rememberHandoff() {
-        if (!handoffMain || handoffUntil < Date.now()) {
-            handoffMain = Object.values(documents).find(function(d) {
-                return d.main && d.origin === topOrigin && d.token === scopeToken
-            }) || null
-        }
+        // Take the currently verified main document for a new navigation,
+        // but do not renew or replace its identity during a redirect chain.
+        if (fullLoadStarted && handoffMain && handoffUntil >= Date.now()) return
+        handoffMain = Object.values(documents).find(function(d) {
+            return d.main && d.origin === topOrigin && d.token === scopeToken
+        }) || null
         if (handoffMain) {
             handoffUntil = Date.now()+10000
             handoffTimer.restart()
-        }
+        } else forgetHandoff()
     }
     function currentOrigin() { return view ? app.originForUrl(view.url.toString()) : "" }
     function frameOrigin(frame) {
@@ -144,7 +150,7 @@ Item {
         if (!initialized || clearing) return
         clearing = true
         ++serial; cancelScan(); scopeToken = ""; topOrigin = ""
-        forgetHandoff(); lastAgentTrace = ""
+        forgetHandoff(); lastAgentTrace = ""; lastEvidenceTrace = ""; mainScanFailed = false
         // Best effort immediate disarm; the isolated agent also enforces a
         // short lease independently if the frame vanished or is suspended.
         for (var key of Object.keys(documents)) {
@@ -240,13 +246,23 @@ Item {
                 item.documentId = result.documentId; item.login = result.login; item.state = result.state
                 offer.round.push(item)
                 offer.documents[item.documentId] = item
+                if (item.main && offer.mainScanFailed) {
+                    offer.mainScanFailed = false
+                    offer.trace("main-scan-recovered")
+                }
                 if (offer.authDebug && item.main && typeof result.trace === "string" && result.trace !== offer.lastAgentTrace) {
                     offer.lastAgentTrace = result.trace
                     offer.trace("agent-" + result.trace)
                 }
                 if (result.candidate && offer.captureEnabled) offer.receive(item, result.candidate)
                 if (result.candidate) { result.candidate.password = ""; result.candidate.username = "" }
-            } else offer.roundComplete = false
+            } else {
+                offer.roundComplete = false
+                if (item.main && !offer.mainScanFailed) {
+                    offer.mainScanFailed = true
+                    offer.trace("main-scan-unavailable")
+                }
+            }
             if (--offer.outstanding === 0) offer.finishScan()
         }
         try {
@@ -370,9 +386,16 @@ Item {
                 matching.every(function(d) { return d.state === "gone" })
         } else positive = complete && matching.every(function(d) { return d.state === "gone" })
         if (!positive) {
-            if (positiveProbes > 0) trace("success-evidence-reset")
+            var evidence = sameDocument ? sameDocument.state :
+                matching.some(function(d) { return d.state === "error" }) ? "error" :
+                matching.some(function(d) { return d.state === "login" }) ? "login" : "unverified"
+            if (lastEvidenceTrace !== evidence) {
+                lastEvidenceTrace = evidence
+                trace("waiting-" + evidence)
+            }
             positiveSince = 0; positiveProbes = 0; return
         }
+        lastEvidenceTrace = ""
         if (!positiveSince) positiveSince = Date.now()
         if (++positiveProbes >= 3 && Date.now()-positiveSince >= 1500) { trace("offer-eligible"); classify() }
     }
@@ -384,6 +407,7 @@ Item {
         if (!matches()) { clear(); return }
         if (!vaultUnlocked) {
             classification = "locked"
+            trace("vault-locked")
             if (!prompt.visible) prompt.open()
             return
         }
@@ -394,11 +418,12 @@ Item {
             if (ticket !== offer.serial || !offer.matches()) return
             offer.busy = false
             if (!result.ok) {
+                offer.trace("vault-inspect-rejected")
                 if (!offer.vaultUnlocked) { offer.classification = "locked"; if (!prompt.visible) prompt.open(); return }
                 offer.clear(); offer.app.toast(qsTranslate("OrielUI", "Nie udało się sprawdzić wpisu w sejfie.")); return
             }
             if (result.kind === "same") { offer.trace("already-saved"); offer.clear(); return }
-            if ((result.kind !== "new" && result.kind !== "update") || typeof result.revision !== "string") { offer.clear(); return }
+            if ((result.kind !== "new" && result.kind !== "update") || typeof result.revision !== "string") { offer.trace("vault-reply-invalid"); offer.clear(); return }
             offer.classification = result.kind; offer.revision = result.revision
             offer.trace("prompt-open")
             if (!prompt.visible) prompt.open()
@@ -623,6 +648,7 @@ Item {
         modal: false
         popupType: Popup.Item
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: offer.trace("prompt-visible")
         onClosed: if (offer.candidate) offer.clear()
         enter: PopupFade { motionTheme: offer.app.theme; zooming: true }
         // Keep the original synchronous cleanup on close.

@@ -58,6 +58,7 @@ jobs:
           cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
           cargo test --locked --release -p oriel-vault
           node --test crates/oriel-translation/tests/engine.test.mjs
+          node --test scripts/test_password_agent.js scripts/test_login_offer.js
       - name: Build, deploy Qt, sign locally, and verify the native bundle
         run: bash scripts/build-macos.sh
       - name: Upload the actual macOS application and build record
