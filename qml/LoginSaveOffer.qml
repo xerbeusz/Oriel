@@ -35,6 +35,10 @@ Item {
     property var round: []
     property bool roundComplete: false
     property var documents: ({})
+    property var handoffMain: null
+    property double handoffUntil: 0
+    readonly property bool authDebug: Qt.application.arguments.indexOf("--oriel-auth-debug") >= 0
+    property string lastAgentTrace: ""
     property var accounts: ({})
     property var choice: null
     property bool fillBusy: false
@@ -57,14 +61,38 @@ Item {
     QtObject {
         id: receiver
         WebChannel.id: "orielLoginCandidate"
-        function submitFrameCandidate(ticket: string, documentId: string, origin: string, username: string, password: string): void {
+        function submitFrameCandidate(ticket: string, documentId: string, origin: string, username: string, password: string, submitted: double): void {
             var known = offer.documents[documentId]
-            if (!known || !known.main || ticket !== offer.scopeToken || known.origin !== origin || known.top !== origin) return
-            offer.receive(known, {documentId:documentId, origin:origin, username:username, password:password, submitted:Date.now()})
+            if ((!known || !known.main) && offer.handoffUntil >= Date.now() &&
+                    offer.handoffMain && offer.handoffMain.documentId === documentId)
+                known = offer.handoffMain
+            if (!known || !known.main || ticket !== offer.scopeToken || known.origin !== origin || known.top !== origin) {
+                offer.trace("bridge-rejected")
+                return
+            }
+            offer.receive(known, {documentId:documentId, origin:origin, username:username, password:password, submitted:submitted})
         }
     }
     WebChannel { id: channel; registeredObjects: [receiver] }
 
+    // Opt-in diagnostic events contain no URLs, account names, passwords or DOM text.
+    function trace(code) {
+        if (authDebug) console.info("ORIEL_AUTH " + code)
+    }
+    function forgetHandoff() {
+        handoffMain = null; handoffUntil = 0; handoffTimer.stop()
+    }
+    function rememberHandoff() {
+        if (!handoffMain || handoffUntil < Date.now()) {
+            handoffMain = Object.values(documents).find(function(d) {
+                return d.main && d.origin === topOrigin && d.token === scopeToken
+            }) || null
+        }
+        if (handoffMain) {
+            handoffUntil = Date.now()+10000
+            handoffTimer.restart()
+        }
+    }
     function currentOrigin() { return view ? app.originForUrl(view.url.toString()) : "" }
     function frameOrigin(frame) {
         try { return frame && frame.isValid ? app.originForUrl(frame.url.toString()) : "" }
@@ -116,6 +144,7 @@ Item {
         if (!initialized || clearing) return
         clearing = true
         ++serial; cancelScan(); scopeToken = ""; topOrigin = ""
+        forgetHandoff(); lastAgentTrace = ""
         // Best effort immediate disarm; the isolated agent also enforces a
         // short lease independently if the frame vanished or is suspended.
         for (var key of Object.keys(documents)) {
@@ -143,6 +172,7 @@ Item {
         if (!scopeToken) {
             topOrigin = origin
             scopeToken = pageSurface.tabId + ":" + (++serial) + ":" + Date.now()
+            trace("armed")
         }
         if (!scanning && !fillBusy && !prompt.visible) scan()
     }
@@ -210,6 +240,10 @@ Item {
                 item.documentId = result.documentId; item.login = result.login; item.state = result.state
                 offer.round.push(item)
                 offer.documents[item.documentId] = item
+                if (offer.authDebug && item.main && typeof result.trace === "string" && result.trace !== offer.lastAgentTrace) {
+                    offer.lastAgentTrace = result.trace
+                    offer.trace("agent-" + result.trace)
+                }
                 if (result.candidate && offer.captureEnabled) offer.receive(item, result.candidate)
                 if (result.candidate) { result.candidate.password = ""; result.candidate.username = "" }
             } else offer.roundComplete = false
@@ -242,18 +276,32 @@ Item {
         }
     }
     function receive(item, value) {
-        if (!captureEnabled || !contextAllowed || candidate || !scopeToken || item.token !== scopeToken ||
+        var age = Date.now()-value.submitted
+        if (!captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken ||
             item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin ||
             value.documentId !== item.documentId || (!item.main && frameOrigin(item.frame) !== item.origin) ||
             typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 ||
             typeof value.password !== "string" || !value.password || value.password.length > 8192 ||
-            !Number.isFinite(value.submitted) || Date.now()-value.submitted > 10000) return
+            !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
+            trace("candidate-rejected"); return
+        }
+        // The channel and scan may report the same trusted action. Deduplicate
+        // using the renderer timestamp; a later retry replaces a failed attempt.
+        if (candidate && (busy || saving || prompt.visible || candidate.origin !== item.origin ||
+                value.submitted <= candidate.submitted)) {
+            trace("candidate-duplicate-or-busy"); return
+        }
+        if (item.main && handoffMain && handoffUntil >= Date.now() &&
+                item.documentId === handoffMain.documentId) formNavigation = true
+        wipeCandidate()
         candidate = {origin:item.origin, top:topOrigin, documentId:item.documentId, main:item.main,
             username:value.username, password:value.password, profile:pageSurface.tabState.profile_id,
-            container:pageSurface.tabState.container_id, tab:pageSurface.tabId, submitted:Date.now(), expires:Date.now()+120000}
+            container:pageSurface.tabState.container_id, tab:pageSurface.tabId, submitted:value.submitted, expires:Date.now()+120000}
+        classification = ""; revision = ""; message = ""
         positiveSince = 0; positiveProbes = 0; expiry.restart()
         if (chooser.visible) chooser.close()
         choice = null
+        trace("candidate-accepted")
     }
     function matches() {
         return !!candidate && captureEnabled && contextAllowed && candidate.expires > Date.now() &&
@@ -269,11 +317,20 @@ Item {
         // Retain a same-origin form submission during native navigation, but
         // never mistake ordinary link/back/reload/typed navigation for login.
         if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true ||
-            (formNavigation && type === WebEngineNavigationRequest.RedirectNavigation) ||
-            (candidate && Date.now()-candidate.submitted < 2500 && type === WebEngineNavigationRequest.OtherNavigation)) {
-            formNavigation = true; successfulLoad = false; positiveSince = 0; positiveProbes = 0; return
+            ((formNavigation || handoffMain) && type === WebEngineNavigationRequest.RedirectNavigation) ||
+            (candidate && Date.now()-candidate.submitted < 10000 && type === WebEngineNavigationRequest.OtherNavigation)) {
+            rememberHandoff()
+            // An unconfirmed OtherNavigation is promoted only by an accepted
+            // trusted submission, never by a navigation event alone.
+            if (type !== WebEngineNavigationRequest.RedirectNavigation || candidate || formNavigation)
+                formNavigation = true
+            successfulLoad = false; positiveSince = 0; positiveProbes = 0
+            trace("form-navigation"); return
         }
-        if (!candidate && type === WebEngineNavigationRequest.OtherNavigation) return
+        if (!candidate && type === WebEngineNavigationRequest.OtherNavigation) {
+            rememberHandoff()
+            return
+        }
         clear()
     }
     function urlChanged() {
@@ -286,8 +343,11 @@ Item {
     }
     function loadingSucceeded(info) {
         if (info.isErrorPage || info.errorCode >= 400) { clear(); return }
-        if (formNavigation && candidate) successfulLoad = true
+        // WebChannel delivery can arrive after the new document commits.
+        // Keep only the bounded same-origin handoff until it is resolved.
+        if (formNavigation || (handoffMain && handoffUntil >= Date.now())) successfulLoad = true
         else if (fullLoadStarted) clear()
+        trace("load-succeeded")
         fullLoadStarted = false
         Qt.callLater(arm)
     }
@@ -300,11 +360,21 @@ Item {
         // A live password/OTP/validation error blocks the offer. If an iframe
         // has detached, require a complete scan of the current native tree.
         // A vanished form is still only a heuristic, so consent UI is explicit.
-        var positive = sameDocument ? sameDocument.state === "gone" :
-            complete && (candidate.main ? successfulLoad : true) && matching.every(function(d) { return d.state === "gone" })
-        if (!positive) { positiveSince = 0; positiveProbes = 0; return }
+        var positive = false
+        if (sameDocument) positive = sameDocument.state === "gone"
+        else if (candidate.main) {
+            // A successful main-document transition must have a verified new
+            // main-frame result, but unrelated frame failures cannot veto it.
+            var main = matching.find(function(d) { return d.main })
+            positive = successfulLoad && !!main && main.state === "gone" &&
+                matching.every(function(d) { return d.state === "gone" })
+        } else positive = complete && matching.every(function(d) { return d.state === "gone" })
+        if (!positive) {
+            if (positiveProbes > 0) trace("success-evidence-reset")
+            positiveSince = 0; positiveProbes = 0; return
+        }
         if (!positiveSince) positiveSince = Date.now()
-        if (++positiveProbes >= 3 && Date.now()-positiveSince >= 1500) classify()
+        if (++positiveProbes >= 3 && Date.now()-positiveSince >= 1500) { trace("offer-eligible"); classify() }
     }
     function record() {
         return {origin:candidate.origin, container_id:candidate.container,
@@ -318,6 +388,7 @@ Item {
             return
         }
         busy = true; classification = "checking"
+        trace("vault-inspect")
         var ticket = serial
         app.vaultCall("frame_login_inspect", {tab_id:candidate.tab,top_origin:candidate.top,record:record()}, function(result) {
             if (ticket !== offer.serial || !offer.matches()) return
@@ -326,9 +397,10 @@ Item {
                 if (!offer.vaultUnlocked) { offer.classification = "locked"; if (!prompt.visible) prompt.open(); return }
                 offer.clear(); offer.app.toast(qsTranslate("OrielUI", "Nie udało się sprawdzić wpisu w sejfie.")); return
             }
-            if (result.kind === "same") { offer.clear(); return }
+            if (result.kind === "same") { offer.trace("already-saved"); offer.clear(); return }
             if ((result.kind !== "new" && result.kind !== "update") || typeof result.revision !== "string") { offer.clear(); return }
             offer.classification = result.kind; offer.revision = result.revision
+            offer.trace("prompt-open")
             if (!prompt.visible) prompt.open()
         })
     }
@@ -437,6 +509,7 @@ Item {
     Timer { id: scanTimeout; interval: 3000; repeat: false; onTriggered: offer.cancelScan() }
     Timer { id: fillTimeout; interval: 5000; repeat: false; onTriggered: { ++offer.fillSerial; offer.fillBusy = false } }
     Timer { id: expiry; interval: 120000; repeat: false; onTriggered: offer.clear() }
+    Timer { id: handoffTimer; interval: 10000; repeat: false; onTriggered: offer.forgetHandoff() }
 
     Popup {
         id: chooser
