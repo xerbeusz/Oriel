@@ -10,6 +10,7 @@ use uuid::Uuid;
 pub(crate) const MAIN: &str = "password-vault.json";
 pub(crate) const BACKUP: &str = "password-vault.json.bak";
 type Stamp = Option<[u8; 32]>;
+type StoredEnvelope = Option<Result<Envelope, String>>;
 
 pub(crate) fn bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let metadata = match fs::symlink_metadata(path) {
@@ -103,15 +104,7 @@ impl Files {
         }
         Ok(())
     }
-    pub fn read(
-        &self,
-    ) -> Result<
-        (
-            Option<Result<Envelope, String>>,
-            Option<Result<Envelope, String>>,
-        ),
-        String,
-    > {
+    pub fn read(&self) -> Result<(StoredEnvelope, StoredEnvelope), String> {
         self.check()?;
         let parse = |name: &str| -> Result<_, String> {
             Ok(bytes(&self.directory.join(name))?
@@ -141,10 +134,8 @@ impl Files {
         File::open(&self.directory)
             .and_then(|directory| directory.sync_all())
             .map_err(|e| e.to_string())?;
-        self.expected = (
-            Some(Sha256::digest(&bytes).into()),
-            Some(Sha256::digest(&bytes).into()),
-        );
+        let stamp = Some(Sha256::digest(&bytes).into());
+        self.expected = (stamp, stamp);
         Ok(())
     }
 }
