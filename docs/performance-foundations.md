@@ -167,6 +167,16 @@ contract or narrow API, with a documented owner for previously published notice
 if necessary. Prefer a reusable notification cursor over placing presentation
 history into the authoritative document; explain any chosen API in the report.
 
+Chosen design: one private core mutation/router method; preserve `dispatch` and
+add `dispatch_if_changed(action, payload, published_notice: &str)` returning
+`Result<Option<Value>, String>`. The bridge owns `published_notice: String`,
+seeded from the exact startup snapshot and updated from every published result
+before synchronous Qt setters. On None return its existing QString clone.
+On Some construct the new QString once, compare Qt strings directly, publish a
+clone and return the original command's QString even if a signal reenters.
+Release mutable Rust borrows before emitting Qt signals. Share the existing
+notice-precedence calculation, preserving asynchronous writer errors.
+
 Inspect each command's change flag before relying on it. In particular,
 selecting the already active profile/space from settings or history really
 changes route to browser, although the baseline reports changed=false. Preserve
@@ -176,11 +186,20 @@ New-tab synchronous active_id and ordinary signal/return-value QML deduplication
 must keep working. Avoid an unnecessary conversion of the current QString to a
 Rust string solely to return an unchanged snapshot.
 
+Also correct the conservative no-op flags in `tabs.rs` for `activate`,
+`set_mode` and `reorder_tabs`, after normal validation. A repeated pane mode
+can genuinely reorder panes, so compare the computed pane list rather than
+only the mode enum. Identical navigation remains a real command and must not
+be suppressed. Inspect `verification/noop-design.md` outside the repository
+for source-backed details; the task brief remains the requirements.
+
 Tests: unchanged page metadata takes no-snapshot path; real metadata and route
 changes produce updates; same-profile and same-space selection from another
 route produce updates; invalid commands preserve state; async writer failure
 is surfaced by an otherwise no-op call; public dispatch still returns a full
 snapshot. Run core tests and relevant bridge validation available locally.
+Cover repeated activation/mode/order and a repeated mode that really reorders
+split panes if their flags are changed.
 If the native bridge cannot compile because the C++ SDK is unavailable, state
 that precisely and keep the diff reviewable. Do not invent a mock build claim.
 No localized delta protocol or persistence rewrite yet. Commit and report.
@@ -212,6 +231,17 @@ memory-policy tests. Root will run PDF rendering regression after integration.
 Use synthetic lifecycle objects where necessary but label their scope; add a
 real WebEngine lifecycle test only where it resolves a concrete remaining risk.
 Commit and report.
+
+Source review is available at
+`/workspace/scratch/effcfeb2da68/verification/lifecycle-design.md`. Qt6.12's QML
+request property is `download.view`, not `page`. Capture its identity during
+acceptance; a captured JS QObject wrapper can stay truthy after destruction.
+Unknown at acceptance and known but later closed are different cases. The
+positive wake predicate needs its own notification even while a defer-only
+reason already holds maySleep=false. Include a small sandboxed loopback native
+download check of request.view identity/accept/completion; this resolves the
+remaining real Qt ownership integration risk. Wire the focused lifecycle tests
+into the existing Qt runtime CI job without adding a separate runtime install.
 
 ## Task 5 — Check and parse the same vault bytes
 
