@@ -302,7 +302,7 @@ def provenance(binary, app, build_report):
     return build
 
 
-def run(args):
+def run(args, check_stop):
     binary = (args.binary or args.app / "Contents/MacOS/oriel-browser").resolve(strict=True)
     if not os.access(binary, os.X_OK):
         raise ValueError("expected an executable binary")
@@ -337,8 +337,10 @@ def run(args):
         command = [str(binary), "--oriel-package-smoke-test", origin, str(downloads)]
         if not args.package:
             command += ["--oriel-performance-check", str(args.seconds)]
+        check_stop()
         proc = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
+            check_stop()
             info["pid"] = proc.pid
             write_json(out / "process.json", info)
             print(f"Oriel PID {proc.pid}   {out / 'process.json'}", flush=True)
@@ -349,6 +351,7 @@ def run(args):
             with selectors.DefaultSelector() as selector, (out / "events.jsonl").open("w") as records, (out / "samples.jsonl").open("w") as series, (out / "application.log").open("w") as log:
                 selector.register(proc.stdout, selectors.EVENT_READ)
                 while True:
+                    check_stop()
                     now = time.monotonic()
                     if now >= deadline:
                         raise RuntimeError(f"application deadline in {phase}")
@@ -436,7 +439,7 @@ def run(args):
                 if missing := PACKAGE_MARKERS - markers:
                     raise RuntimeError(f"missing package markers: {sorted(missing)}")
             else:
-                required = {"scopes", "close-metadata", "accelerated-control-discard", "translation-navigation-cancel",
+                required = {"restored-reject-other-query", "restored-reject-other-fragment", "scopes", "close-metadata", "accelerated-control-discard", "translation-navigation-cancel",
                             "download-complete-terminal", "download-cancel-terminal", "soak-observe", "natural-result", "cleanup", "quiet-final"}
                 required.update({"translated-dom-1", "translated-dom-2", "original-dom-1", "original-dom-2", "translation-cancel"}
                                 if args.model_fixtures else {"translation-inference-skipped"})
@@ -458,6 +461,7 @@ def run(args):
                 observation = [e["elapsed"] for e in events if (e["phase"], e["event"]) in {("soak-start","begin"),("soak-observe","pass")}]
                 if len(observation) != 2 or observation[1] - observation[0] + 1 < args.seconds:
                     raise RuntimeError("requested observation interval incomplete")
+            check_stop()
             status = "passed"
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             message = str(error)
@@ -476,6 +480,7 @@ def run(args):
                        "markers": sorted(markers), "passed": sorted(passed), "captures": captures, "quietTreeRssKiB": quiet,
                        "matchedQuietMedianChangeKiB": trend, "peakTreeRssKiB": max((r["treeRssKiB"] for r in samples), default=None),
                        "measurement": "Summed RSS includes shared pages repeatedly. CPU is cumulative for currently live processes."})
+    check_stop()
     if status != "passed":
         raise RuntimeError(message)
     print(f"PASS {out / 'summary.json'}")
@@ -500,7 +505,26 @@ def main():
     if not 1 <= args.private_page <= 10000 or (args.private_page != 1 and not args.private_pdf):
         parser.error("--private-page requires a private PDF and a page number in [1, 10000]")
     os.umask(0o077)
-    run(args)
+    stopping = None
+
+    def request_stop(signum, _frame):
+        # Defer unwinding so a signal during Popen cannot strand the new session
+        # before the supervisor obtains its PID and enters its cleanup block.
+        nonlocal stopping
+        stopping = signum
+
+    def check_stop():
+        if stopping is not None:
+            raise RuntimeError(f"interrupted by {signal.Signals(stopping).name}")
+
+    previous = {}
+    try:
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            previous[sig] = signal.signal(sig, request_stop)
+        run(args, check_stop)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

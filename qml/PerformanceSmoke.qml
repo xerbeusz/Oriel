@@ -257,17 +257,21 @@ Item {
             assertThat(!app.translation.busy && !app.translation.job && app.translation.phase === "idle", "translation cancel")
         })
     }
-    function capture(name) {
+    function capture(name, expectedUrl) {
         let settled = 0, pending = false, captured = false
         step(name, () => {
             settled = Date.now() + 1200
         }, function () {
-            if (Date.now() >= settled && !pending && active && !active.loading) {
-                const ticket = generation
+            if (Date.now() >= settled && !pending && ready(expectedUrl)) {
+                const ticket = generation, view = active
                 pending = true
-                assertThat(active.grabToImage(function (result) {
+                assertThat(view.grabToImage(function (result) {
                     if (ticket !== generation || finished)
                         return
+                    if (view !== active || !ready(expectedUrl)) {
+                        fail("capture document changed: " + name)
+                        return
+                    }
                     if (!result.saveToFile(downloadDirectory + "/" + name + ".ppm")) {
                         fail("capture save failed")
                         return
@@ -281,15 +285,17 @@ Item {
             return captured
         })
     }
-    function inspectPdf(name, kind, token) {
+    function inspectPdf(name, kind, token, expectedUrl, rejectUrl) {
         const embedded = kind.endsWith("-frame")
         const viewing = kind.indexOf("viewer") !== -1
         const baseKind = kind.replace(/-frame$/, "")
         const inner = config.otherOrigin + "/case/" + baseKind + "?token=" + token + (baseKind === "private-raw" ? "#page=" + config.privatePage + "&view=Fit" : "")
         let pending = false, verified = false
         step(name, null, function () {
-            if (pending || verified || !active || active.loading)
-                return verified
+            if (verified)
+                return ready(expectedUrl) === !rejectUrl
+            if (pending || !active || active.loading)
+                return false
             const view = active, ticket = generation
             const frame = embedded && view.mainFrame ? view.mainFrame.children.find(f => f.isValid && f.url.toString() === inner) : null
             if (embedded && !frame)
@@ -299,7 +305,7 @@ Item {
             const callback = function (result) {
                 if (ticket === generation && view === active) {
                     pending = false
-                    verified = result === true
+                    verified = result === true && (ready(expectedUrl) === !rejectUrl)
                 }
             }
             if (frame)
@@ -325,19 +331,26 @@ Item {
         for (const limit of [false, true]) {
             for (const kind of kinds) {
                 const tag = kind + "-" + Number(limit)
-                const url = origin + "case/" + kind + "?token=" + tag + (kind === "private-raw" ? "#page=" + config.privatePage + "&view=Fit" : "")
+                const fragment = kind === "private-raw" ? "#page=" + config.privatePage + "&view=Fit" : (kind === "raw" ? "#page=1" : "")
+                const url = origin + "case/" + kind + "?token=" + tag + fragment
                 step("pdf-open-" + tag, function () {
                     app.limitFingerprint = limit
                     command("navigate", {
                         input: url
                     })
                 }, () => ready(url) && active.settings.webRTCPublicInterfacesOnly === limit && active.settings.readingFromCanvasEnabled)
-                inspectPdf("pdf-document-" + tag, kind, tag)
-                capture("initial-" + tag)
+                inspectPdf("pdf-document-" + tag, kind, tag, url)
+                capture("initial-" + tag, url)
                 if (kind !== "control-empty") {
                     accelerated("primary", "focus", tag, kind.indexOf("raw") !== -1)
-                    inspectPdf("pdf-restored-document-" + tag, kind, tag)
-                    capture("restored-" + tag)
+                    inspectPdf("pdf-restored-document-" + tag, kind, tag, url)
+                    if (kind === "raw" && !limit) {
+                        // Same live, positively identified PDF and pixels; vary only the
+                        // expected query or fragment independently after restoration.
+                        inspectPdf("restored-reject-other-query", kind, tag, url.replace("?token=" + tag, "?token=other"), true)
+                        inspectPdf("restored-reject-other-fragment", kind, tag, url.replace("#page=1", "#page=2"), true)
+                    }
+                    capture("restored-" + tag, url)
                 }
             }
         }
