@@ -1,92 +1,70 @@
-# Building Oriel on macOS
+# Budowanie Oriel na macOS
 
-The first target is Apple Silicon. The configuration targets macOS 14.4+;
-the minimum version and Intel builds still require testing.
+## Wymagania
 
-## Requirements
+- macOS 14.4 lub nowszy i natywny Terminal bez Rosetty. Głównym celem jest Apple Silicon. Działanie na macOS 14.4 i na Macach z procesorem Intel wymaga potwierdzenia na tych urządzeniach.
+- Narzędzia deweloperskie Apple z Xcode 16 i macOS 15 SDK lub nowsze.
+- Rust zainstalowany przez rustup. Plik `rust-toolchain.toml` wybiera Rust 1.100.1.
+- Python 3.11 lub nowszy dostępny jako `python3`.
+- Internet podczas pierwszego przygotowania i kompilacji, aby pobrać narzędzia, SDK i zależności Cargo. Modele tłumaczenia pobiera się osobno.
 
-- Apple developer command-line tools (Xcode 16 / macOS 15 SDK or newer).
-- Rust via rustup, with the toolchain pinned in `rust-toolchain.toml`.
-- Python 3.10+ for SDK setup; Python 3.11+ for the release audit.
-- Qt 6.12.x, with Qt Quick, QML, Quick Controls, WebChannel, Positioning,
-  Shader Tools, SerialPort and a compatible Qt WebEngine installation.
-- Node.js for JavaScript regression tests.
+## Pierwsza kompilacja
 
-Use the same SDK for `qmake` and `macdeployqt`. The setup script first looks
-for an existing compatible SDK; otherwise it obtains Qt 6.12.1 and
-Qt WebEngine 6.140.0 in `.build-tools/Qt`. The first setup needs a network
-connection. Do not commit the downloaded SDK.
-
-## Build
+W katalogu głównym rozpakowanych źródeł lub repozytorium uruchom:
 
 ```sh
 bash scripts/setup-macos.sh --build
 ```
 
-With the SDK already available:
+Skrypt używa kompletnego zainstalowanego Qt 6.12.x albo pobiera Qt 6.12.1 i Qt WebEngine 6.140.0 do `.build-tools/Qt`. Kolejne kompilacje z gotowym SDK uruchomisz poleceniem:
 
 ```sh
 bash scripts/build-macos.sh
 ```
 
-Use `QMAKE` to select an installed SDK explicitly if required:
+Możesz podać ścieżkę do `qmake` ze swojego SDK przez `QMAKE`. Do wdrożenia aplikacji skrypt używa narzędzi z tego samego SDK. Jeżeli wybierasz konkretny interpreter przez `ORIEL_PYTHON`, przygotowanie i kompilacja użyją tego interpretera. Program linkujący nadal uruchamia `python3` z `PATH`.
 
-```sh
-QMAKE="$PWD/.build-tools/Qt/6.12.1/macos/bin/qmake" bash scripts/build-macos.sh
-```
-
-The builder validates the SDK and catalogs, compiles the native Rust program,
-deploys the required Qt frameworks, QML modules and Chromium resources, signs
-the bundle, archives it and verifies a relocated copy without using the
-external SDK. A runtime smoke check is included; it does not replace a
-manual security or visual review.
-
-The exact output application path is printed by the packager. For a normal
-local build the verified copy is placed under `~/Applications/Oriel Builds/`;
-in CI it is placed under the Oriel build cache. Open the path printed by the
-builder. Existing applications are not overwritten by this build command.
-
-The build artifacts are uniquely named:
+Otwórz dokładną ścieżkę podaną po `PASS — standalone candidate:`. Zwykła lokalna kompilacja zapisuje sprawdzoną aplikację w unikalnym katalogu pod `~/Applications/Oriel Builds/`. ZIP aplikacji i rekord kompilacji mają ten sam identyfikator:
 
 - `dist/Oriel-Browser-macOS-<arch>-<build-id>.zip`
 - `dist/Oriel-Browser-macOS-<arch>-<build-id>.build.json`
 
-The build record includes the SHA-256, architecture and scope of verification.
-It also includes local paths, so review/redact it before public sharing.
+Rekord zawiera m.in. SHA-256, architekturę, lokalne ścieżki i zakres sprawdzenia aplikacji po przeniesieniu. Domyślny podpis ad hoc służy do uruchomienia lokalnego. Jeżeli masz tożsamość Developer ID, możesz ją wskazać przez `ORIEL_SIGN_IDENTITY`. Publikacja binariów i notaryzacja Apple to osobne procedury. Informacje o dystrybucji zawierają [RELEASE-READINESS.md](../RELEASE-READINESS.md) i [ORIEL-RELEASE-NOTICES.md](../ORIEL-RELEASE-NOTICES.md).
 
-## Signing and release
+## Archiwum kodu źródłowego
 
-By default the builder uses an ad-hoc signature for local testing.
-A developer who already has a Developer ID signing identity can select it
-using `ORIEL_SIGN_IDENTITY`. Apple notarization is a separate step.
-The initial Oriel preview has neither Developer ID nor notarization; no
-notarized binary is claimed. See the root README for Apple's per-app opening
-instructions. Do not disable system security protections.
+Zwykła kompilacja działa po rozpakowaniu ZIP-a z zachowaniem uprawnień plików i uwzględnia lokalne zmiany. `SOURCE-MANIFEST.json` zapisuje identyfikatory commitu i drzewa Git oraz sumy kontrolne wyeksportowanych plików. `python3 scripts/check-source.py` (wymaga też Node.js) i integracyjny test uwierzytelniania sprawdzają zgodność z manifestem przed użyciem plików. Jeżeli edytujesz pliki, do tych kontroli użyj świeżo rozpakowanego archiwum albo kopii roboczej Git.
 
-A successful local package is not approval to redistribute Qt, Chromium,
-Bergamot, artwork or other third-party assets. Consult `RELEASE-READINESS.md`
-and `ORIEL-RELEASE-NOTICES.md` before publishing a binary.
+Odtwarzanie formatowania przez `scripts/format-preview.py` wymaga repozytorium Git z rewizją bazową. `scripts/release_audit.py` sprawdza pochodzenie i historię wydania w repozytorium Git.
 
-## Native tests
+## Opcjonalne testy lokalne
 
-Use the SDK's `qmake` for the desktop tests:
+Podaj ścieżkę do aplikacji wypisaną przez skrypt i uruchom wybrany czas obserwacji. Każde uruchomienie używa osobnego tymczasowego profilu i nowego katalogu wyników.
+
+```sh
+app='/pełna/ścieżka/z-wyniku/Oriel Browser.app'
+results=$(mktemp -d "${TMPDIR:-/tmp}/oriel-measure.XXXXXX")
+python3 scripts/performance_smoke.py --app "$app" --seconds 180 --output "$results/short"
+python3 scripts/performance_smoke.py --app "$app" --seconds 900 --output "$results/sustained"
+python3 scripts/performance_smoke.py --app "$app" --seconds 7200 --output "$results/two-hours"
+```
+
+Test obejmuje karty i ich usypianie oraz wybudzanie, separację profili, pobieranie, anulowanie tłumaczenia, renderowanie PDF i końcowe sprzątanie. Opcjonalne testy z PDF.js i modelami tłumaczenia są oznaczane jako pominięte, gdy nie podasz odpowiednich danych testowych. Runner zapisuje SHA-256 uruchomionego programu i stan źródeł. Po edycji źródeł pozwala kontynuować test, zapisuje powód niezgodności i oznacza identyfikatory z manifestu jako deklarowane. Możesz dodać `--build-report` ze ścieżką do pasującego rekordu kompilacji. Sam manifest opisuje stan źródeł. [Szczegóły testów i pomiarów w Instruments](../docs/native-performance.md).
+
+Test uwierzytelniania wymaga Qt, Rust i OpenSSL. Domyślnie kompiluje osobny program testowy z kopii źródeł:
 
 ```sh
 export QMAKE="$(python3 scripts/find-qt-macos.py --project-root "$PWD")"
+python3 scripts/full_app_auth_qt_test.py --work-dir "$results/auth"
+```
+
+Aby uruchomić testy Rust z natywnym Qt, użyj tego samego `QMAKE`:
+
+```sh
 cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
 cargo test --locked --release -p oriel-vault
 ```
 
-The portable tests are listed in the root README.
+Ręczne uruchomienie `.github/workflows/macos.yml` tworzy artefakty kompilacji w GitHub Actions. Zadania arm64 i x86_64 wymagają weryfikacji przed ogłoszeniem wsparcia w CI.
 
-## GitHub Actions
-
-`.github/workflows/macos.yml` is a manually dispatched build workflow.
-It produces build artifacts, not automatic GitHub Releases. Its arm64
-and x86_64 jobs need to be verified on GitHub before advertising CI support.
-
-## References
-
-- https://doc.qt.io/qt-6/macos-deployment.html
-- https://doc.qt.io/qt-6/qtwebengine-deploying.html
-- https://kdab.github.io/cxx-qt/book/
+[Dokumentacja wdrażania Qt na macOS](https://doc.qt.io/qt-6/macos-deployment.html) · [Wdrażanie Qt WebEngine](https://doc.qt.io/qt-6/qtwebengine-deploying.html) · [CXX-Qt](https://kdab.github.io/cxx-qt/book/)

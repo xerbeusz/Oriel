@@ -14,7 +14,7 @@ Przygotowanie Qt dla Oriel Browser na Macu
 
 Skrypt najpierw szuka kompletnego Qt 6.12.x. Jeśli go nie znajdzie,
 pobiera Qt 6.12.1 i Qt WebEngine 6.140.0 do .build-tools w projekcie.
-Wymaga macOS 14.4+, Python 3.10+ i narzędzi Apple. Nie wymaga sudo.
+Wymaga macOS 14.4+, Python 3.11+ i narzędzi Apple. Nie wymaga sudo.
 Do kompilacji potrzebny jest również Rust, zgodnie z README projektu.
 HELP
         exit 0
@@ -43,19 +43,24 @@ oriel_candidates=()
 if [[ -n "${ORIEL_PYTHON:-}" ]]; then
     oriel_candidates+=("$ORIEL_PYTHON")
 else
-    oriel_candidates+=(python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3.14 python3.13 python3.12 python3.11 python3.10)
+    oriel_candidates+=(python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3.14 python3.13 python3.12 python3.11)
 fi
 for oriel_candidate in "${oriel_candidates[@]}"; do
     if ! oriel_python_path="$(command -v "$oriel_candidate" 2>/dev/null)"; then
         continue
     fi
-    if "$oriel_python_path" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+    if oriel_python_supported="$("$oriel_python_path" -c 'import sys; print(sys.version_info >= (3, 11))' 2>/dev/null)" &&
+        [[ "$oriel_python_supported" == True ]]; then
         oriel_python="$oriel_python_path"
         break
     fi
 done
 if [[ -z "$oriel_python" ]]; then
-    echo "Potrzebny jest Python 3.10 lub nowszy (wymaganie instalatora archiwów Qt)." >&2
+    if [[ -n "${ORIEL_PYTHON:-}" ]]; then
+        echo "ORIEL_PYTHON=$ORIEL_PYTHON: nie można uruchomić interpretera Python 3.11 lub nowszego." >&2
+        exit 2
+    fi
+    echo "Potrzebny jest Python 3.11 lub nowszy." >&2
     echo "Zainstaluj Python 3 z https://www.python.org/downloads/macos/ i uruchom to polecenie ponownie." >&2
     echo "Możesz też wskazać już zainstalowany interpreter: ORIEL_PYTHON=/pełna/ścieżka/python3 bash scripts/setup-macos.sh --build" >&2
     exit 2
@@ -75,7 +80,7 @@ if [[ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" == 1 ]]; then
     exit 2
 fi
 if [[ "$oriel_build_after_setup" == 1 ]]; then
-    for oriel_tool in cargo rustc codesign ditto; do
+    for oriel_tool in cargo rustc python3 codesign ditto; do
         if ! command -v "$oriel_tool" >/dev/null 2>&1; then
             echo "Do budowania brakuje narzędzia: $oriel_tool. Zobacz packaging/README-macOS.md." >&2
             exit 2
@@ -96,7 +101,7 @@ else
     oriel_tools="$oriel_root/.build-tools"
     oriel_installer="$oriel_tools/qt-installer"
     oriel_sdk="$oriel_tools/Qt/6.12.1/macos"
-    if [[ -x "$oriel_installer/bin/python" ]] && ! "$oriel_installer/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+    if [[ -x "$oriel_installer/bin/python" ]] && ! "$oriel_installer/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
         oriel_python_tag="$("$oriel_python" -c 'import sys; print(str(sys.version_info.major)+str(sys.version_info.minor))')"
         oriel_installer="$oriel_tools/qt-installer-py$oriel_python_tag"
     fi
@@ -173,7 +178,7 @@ fi
 echo "Qt jest gotowe. Ścieżka qmake: $oriel_qmake"
 if [[ "$oriel_build_after_setup" == 1 ]]; then
     oriel_stage="kompilacja i pakowanie aplikacji"
-    QMAKE="$oriel_qmake" bash scripts/build-macos.sh
+    QMAKE="$oriel_qmake" ORIEL_PYTHON="$oriel_python" bash scripts/build-macos.sh
 else
     echo "Następny krok, w tym samym katalogu: bash scripts/build-macos.sh"
 fi

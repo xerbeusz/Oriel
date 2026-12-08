@@ -24,6 +24,7 @@ import uuid
 
 from oriel_runtime_deploy import SmokePage, clean_env
 from pdf_render_fixture import PDFJS_HASHES, VIEWER, font_pdf
+from source_inventory import source_provenance
 
 ROOT = Path(__file__).resolve().parents[1]
 ATTACHMENT = bytes(range(256)) * 1024
@@ -283,22 +284,7 @@ def provenance(binary, app, build_report):
         build["app"] = str(app.resolve())
     if build_report:
         build["suppliedBuildReportSha256"] = digest(build_report)
-    manifest = ROOT / "SOURCE-MANIFEST.json"
-    if (ROOT / ".git").exists():
-        for key, arg in [("sourceRevision", "HEAD"), ("sourceTree", "HEAD^{tree}")]:
-            build[key] = subprocess.check_output(["git", "rev-parse", arg], cwd=ROOT, text=True).strip()
-        build["sourceDirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
-    elif manifest.is_file():
-        record = json.loads(manifest.read_text())
-        if not isinstance(record, dict):
-            raise ValueError("invalid source manifest")
-        build["sourceManifestSha256"] = digest(manifest)
-        for field in ("commit", "tree"):
-            value = record.get(field)
-            if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{40}", value):
-                build["sourceManifest" + field.title()] = value
-    else:
-        build["sourceRevision"] = "unknown"
+    build.update(source_provenance(ROOT))
     return build
 
 

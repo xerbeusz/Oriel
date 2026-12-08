@@ -1,7 +1,7 @@
 """Build and exercise the complete Oriel application against an isolated HTTPS fixture.
 
 Requires the project's supported C++ Qt SDK, Rust and OpenSSL. Run from a Git
-checkout with the same QMAKE/build environment as the desktop application:
+checkout or an unchanged source archive with the desktop QMAKE/build environment:
     python3 scripts/full_app_auth_qt_test.py --work-dir /absolute/new/test-directory
 
 Only PackageSmoke.qml is replaced in a temporary source copy, with an in-process
@@ -27,6 +27,8 @@ import tempfile
 import threading
 from urllib.parse import parse_qs, urlsplit
 import uuid
+
+from source_inventory import MANIFEST, SourceInventoryError, source_files
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -171,9 +173,17 @@ def make_certificates(work: Path):
 
 
 def copy_sources(destination: Path):
-    """Copy tracked working files, excluding generated targets and user state."""
-    names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for name in filter(None, names):
+    """Copy the source inventory before substituting the test-only QML driver."""
+    names = source_files(ROOT)
+    driver = "scripts/fixtures/FullAppAuthSmoke.qml"
+    package_smoke = "qml/PackageSmoke.qml"
+    if driver not in names or package_smoke not in names:
+        raise SourceInventoryError(
+            "Source inventory must include both authentication and package QML drivers"
+        )
+    for name in names:
+        if name == MANIFEST:
+            continue
         relative = Path(name)
         if relative.is_absolute() or ".." in relative.parts:
             raise RuntimeError("Invalid source path in Git index")
@@ -185,9 +195,7 @@ def copy_sources(destination: Path):
             target.symlink_to(os.readlink(source))
         else:
             shutil.copy2(source, target)
-    shutil.copy2(
-        ROOT / "scripts/fixtures/FullAppAuthSmoke.qml", destination / "qml/PackageSmoke.qml"
-    )
+    shutil.copy2(destination / driver, destination / package_smoke)
 
 
 def run(work: Path, binary: Path | None, timeout: int):
@@ -330,4 +338,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SourceInventoryError as error:
+        raise SystemExit(str(error)) from None

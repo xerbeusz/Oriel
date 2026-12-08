@@ -8,6 +8,14 @@ fi
 
 oriel_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$oriel_root"
+oriel_python_request="${ORIEL_PYTHON:-python3}"
+if ! oriel_python="$(command -v "$oriel_python_request" 2>/dev/null)" ||
+    ! oriel_python_supported="$("$oriel_python" -c 'import sys; print(sys.version_info >= (3, 11))' 2>/dev/null)" ||
+    [[ "$oriel_python_supported" != True ]]; then
+    echo "ORIEL_PYTHON=$oriel_python_request: nie można uruchomić interpretera Python 3.11 lub nowszego." >&2
+    exit 2
+fi
+# Cargo executes macos_linker.py directly. Its env shebang needs python3 on PATH.
 for oriel_tool in cargo rustc python3 xcrun codesign ditto; do
     if ! command -v "$oriel_tool" >/dev/null 2>&1; then
         echo "Brakuje narzędzia: $oriel_tool. Zobacz sekcję Wymagania w packaging/README-macOS.md." >&2
@@ -18,7 +26,7 @@ if ! oriel_clang="$(xcrun --find clang 2>/dev/null)"; then
     echo "Nie znaleziono kompilatora Apple. Uruchom: bash scripts/setup-macos.sh" >&2
     exit 2
 fi
-oriel_qmake="$(python3 "$oriel_root/scripts/find-qt-macos.py" --project-root "$oriel_root")"
+oriel_qmake="$("$oriel_python" "$oriel_root/scripts/find-qt-macos.py" --project-root "$oriel_root")"
 export QMAKE="$oriel_qmake"
 oriel_qt_version="$("$QMAKE" -query QT_VERSION)"
 if [[ "$oriel_qt_version" != 6.12.* ]]; then
@@ -49,7 +57,7 @@ if [[ "$oriel_target_dir" != /* ]]; then
     oriel_target_dir="$oriel_root/$oriel_target_dir"
 fi
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.4}"
-python3 - <<'PY'
+"$oriel_python" - <<'PY'
 import os, platform
 def version(value):
     return tuple(int(part) for part in value.split('.')[:2])
@@ -75,7 +83,7 @@ if [[ ! -x "$oriel_qt_root/libexec/qmlimportscanner" && ! -x "$oriel_qt_root/bin
     exit 2
 fi
 
-python3 "$oriel_root/scripts/ui_localization.py"
+"$oriel_python" "$oriel_root/scripts/ui_localization.py"
 echo "Znaleziono Qt $oriel_qt_version: $oriel_qt_root"
 echo "Budowanie Oriel Browser dla $oriel_arch."
 # CXX-Qt/Qt may supply the same SDK rpath more than once. Normalize only
@@ -85,7 +93,7 @@ oriel_qt_lib="$("$QMAKE" -query QT_INSTALL_LIBS)"
 ORIEL_REAL_CLANG="$oriel_clang" ORIEL_QT_RPATH="$oriel_qt_lib" \
     cargo rustc --locked --release --target "$oriel_target" -p oriel-desktop --bin oriel-browser -- \
     -C "linker=$oriel_root/scripts/macos_linker.py"
-python3 "$oriel_root/scripts/macos_bundle.py" \
+"$oriel_python" "$oriel_root/scripts/macos_bundle.py" \
     --binary "$oriel_target_dir/$oriel_target/release/oriel-browser" \
     --qt-root "$oriel_qt_root" \
     --arch "$oriel_arch" \

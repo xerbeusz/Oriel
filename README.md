@@ -32,7 +32,7 @@ I'm starting with Apple Silicon Macs. The first Apple Silicon build on GitHub Ac
 
 You'll need the Apple command-line developer tools, Rust (via rustup), Python 3.11+ and Node.js for the JavaScript tests.
 
-From the repository root:
+From the root of the checkout or extracted source archive:
 
 ```sh
 bash scripts/setup-macos.sh --build
@@ -46,7 +46,7 @@ bash scripts/build-macos.sh
 
 The setup script uses Qt 6.12.1 and Qt WebEngine 6.140.0, or a compatible installed SDK. The build prints the path to the verified local app and writes its ZIP and build record to `dist/`. It doesn't replace an installed copy of Oriel.
 
-See the [macOS build guide](packaging/README-macOS.md) for the full instructions.
+See the [Polish macOS build guide](packaging/README-macOS.md) for the full instructions.
 
 ### A note about Gatekeeper
 
