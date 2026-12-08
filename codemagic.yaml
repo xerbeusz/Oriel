@@ -27,10 +27,13 @@ workflows:
           export QMAKE="$(python3 scripts/find-qt-macos.py --project-root "$PWD")"
           export QT_VERSION_MAJOR=6
           export PATH="$(dirname "$QMAKE"):$PATH"
+          python3 scripts/check-source.py --qt-root "$("$QMAKE" -query QT_INSTALL_PREFIX)"
+          cargo fmt --all -- --check
           cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
           cargo test --locked --release -p oriel-vault
-          node --test crates/oriel-translation/tests/engine.test.mjs
-          node --test scripts/test_password_agent.js scripts/test_login_offer.js scripts/test_login_accounts.js scripts/test_manual_fill.js scripts/test_vault_startup.js scripts/test_webauth_dialog.js scripts/test_webauth_capabilities.js
+          cargo clippy --locked -p oriel-desktop --all-targets
+          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
+          python3 -m unittest discover -s scripts -p 'test_*.py'
           bash scripts/build-macos.sh
     artifacts:
       - dist/Oriel-Browser-macOS-*.zip

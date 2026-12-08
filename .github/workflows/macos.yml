@@ -53,12 +53,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/oriel-qt-installer"
           "$RUNNER_TEMP/oriel-qt-installer/bin/python" -m pip install 'aqtinstall==3.3.0' 'py7zr==1.1.4'
           "$RUNNER_TEMP/oriel-qt-installer/bin/python" scripts/install-webengine.py --qt-root "$QT_ROOT_DIR" --qt-version 6.12.1 --webengine-version 6.140.0
-      - name: Check the Rust core and offline translator
+      - name: Check first-party sources and Qt diagnostics
+        run: python3 scripts/check-source.py --qt-root "$QT_ROOT_DIR"
+      - name: Test the complete browser
         run: |
+          cargo fmt --all -- --check
           cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
           cargo test --locked --release -p oriel-vault
-          node --test crates/oriel-translation/tests/engine.test.mjs
-          node --test scripts/test_password_agent.js scripts/test_login_offer.js scripts/test_login_accounts.js scripts/test_manual_fill.js scripts/test_vault_startup.js scripts/test_webauth_dialog.js scripts/test_webauth_capabilities.js
+          cargo clippy --locked -p oriel-desktop --all-targets
+          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
+          python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Build, deploy Qt, sign locally, and verify the native bundle
         run: bash scripts/build-macos.sh
       - name: Upload the actual macOS application and build record

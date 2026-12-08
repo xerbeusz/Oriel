@@ -56,13 +56,16 @@ jobs:
         run: cargo audit --file "$GITHUB_WORKSPACE/scripts/auth_backend_probe/Cargo.lock" --deny warnings
 
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+      - name: First-party source syntax and style baseline
+        run: python3 scripts/check-source.py --style-report
       - name: JavaScript regressions
+        if: ${{ !cancelled() }}
         run: node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
       - name: Python regressions
         if: ${{ !cancelled() }}
