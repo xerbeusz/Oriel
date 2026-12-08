@@ -60,7 +60,7 @@ impl Core {
             self.data.revision = self.data.revision.saturating_add(1);
         }
         if persist {
-            if let Err(error) = self.writer.save(self.data.persistent()) {
+            if let Err(error) = self.writer.save(&self.data) {
                 // The action itself succeeded in memory. Do not return a misleading
                 // action failure after mutation; show the persistence error and let
                 // flush report the failed durability barrier explicitly.

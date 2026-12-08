@@ -69,7 +69,7 @@ impl Core {
         if collection.chars().count() > 80 {
             return Err("Nazwa kolekcji jest zbyt długa.".into());
         }
-        let profile = self.profile_mut();
+        let profile = self.profile();
         let tab = profile
             .tabs
             .iter()
@@ -81,17 +81,18 @@ impl Core {
         // Explicitly saving a private page is an intentional user action;
         // automatic history/session recording remains prohibited.
         if let Some(index) = profile.bookmarks.iter().position(|b| b.url == tab.url) {
-            Arc::make_mut(&mut profile.bookmarks).remove(index);
+            Arc::make_mut(&mut self.profile_mut().bookmarks).remove(index);
         } else {
             if profile.bookmarks.len() >= 2000 {
                 return Err("Osiągnięto limit zakładek.".into());
             }
-            Arc::make_mut(&mut profile.bookmarks).push(Bookmark {
+            let bookmark = Bookmark {
                 id: model::id(),
                 url: tab.url.clone(),
                 title: tab.title.clone(),
                 collection: collection.to_owned(),
-            });
+            };
+            Arc::make_mut(&mut self.profile_mut().bookmarks).push(bookmark);
         }
         Ok((true, true))
     }
@@ -101,19 +102,27 @@ impl Core {
         args: &Map<String, Value>,
     ) -> Result<(bool, bool), String> {
         let id = string(args, "id")?;
-        let profile = self.profile_mut();
-        let before = profile.bookmarks.len();
-        Arc::make_mut(&mut profile.bookmarks).retain(|b| b.id != id);
-        let changed = before != profile.bookmarks.len();
-        Ok((changed, changed))
+        let Some(index) = self.profile().bookmarks.iter().position(|b| b.id == id) else {
+            return Ok((false, false));
+        };
+        Arc::make_mut(&mut self.profile_mut().bookmarks).remove(index);
+        Ok((true, true))
     }
 
     pub(super) fn clear_history(&mut self) -> Result<(bool, bool), String> {
-        let profile = self.profile_mut();
+        let profile = self.profile();
         let changed = !profile.history.is_empty();
-        Arc::make_mut(&mut profile.history).clear();
+        if !changed && profile.tabs.iter().all(|tab| tab.last_visit_id.is_none()) {
+            return Ok((false, false));
+        }
+        let profile = self.profile_mut();
+        if changed {
+            profile.history = Arc::default();
+        }
         for tab in &mut profile.tabs {
-            tab.last_visit_id = None;
+            if tab.last_visit_id.is_some() {
+                Arc::make_mut(tab).last_visit_id = None;
+            }
         }
         Ok((changed, changed))
     }
@@ -123,15 +132,26 @@ impl Core {
         args: &Map<String, Value>,
     ) -> Result<(bool, bool), String> {
         let id = string(args, "id")?;
+        let profile = self.profile();
+        let index = profile.history.iter().position(|v| v.id == id);
+        if index.is_none()
+            && !profile
+                .tabs
+                .iter()
+                .any(|tab| tab.last_visit_id.as_deref() == Some(id))
+        {
+            return Ok((false, false));
+        }
         let profile = self.profile_mut();
-        let before = profile.history.len();
-        Arc::make_mut(&mut profile.history).retain(|v| v.id != id);
+        if let Some(index) = index {
+            Arc::make_mut(&mut profile.history).remove(index);
+        }
         for tab in &mut profile.tabs {
             if tab.last_visit_id.as_deref() == Some(id) {
-                tab.last_visit_id = None;
+                Arc::make_mut(tab).last_visit_id = None;
             }
         }
-        let changed = before != profile.history.len();
+        let changed = index.is_some();
         Ok((changed, changed))
     }
 }

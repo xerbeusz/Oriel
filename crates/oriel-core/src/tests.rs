@@ -6,12 +6,12 @@ use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use uuid::Uuid;
 
-struct TestDirectory(PathBuf);
+pub(super) struct TestDirectory(pub(super) PathBuf);
 impl TestDirectory {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self(std::env::temp_dir().join(format!("oriel-core-test-{}", Uuid::new_v4())))
     }
-    fn core(&self) -> Core {
+    pub(super) fn core(&self) -> Core {
         Core::load(self.0.clone()).unwrap()
     }
 }
@@ -491,7 +491,7 @@ fn unchanged_command_publishes_async_writer_notice_once() {
     core.flush().unwrap();
     let published = core.snapshot();
     fs::write(directory.0.join(storage::STATE_FILE), b"external edit").unwrap();
-    core.writer.save(core.data.persistent()).unwrap();
+    core.writer.save(&core.data).unwrap();
     assert!(core.flush().is_err());
     let route = json!({"route":"browser"});
     let failed = core
@@ -896,4 +896,259 @@ fn dispatch_preserves_revision_noop_and_durability_contract() {
         serde_json::from_slice(&fs::read(directory.0.join(storage::STATE_FILE)).unwrap()).unwrap();
     assert_eq!(persisted["profiles"][0]["settings"]["theme"], "dark");
     assert_eq!(persisted["revision"].as_u64(), Some(revision + 2));
+}
+
+fn matching_state(directory: &TestDirectory) -> Value {
+    let main = fs::read(directory.0.join(storage::STATE_FILE)).unwrap();
+    let backup = fs::read(directory.0.join(storage::BACKUP_FILE)).unwrap();
+    assert_eq!(main, backup);
+    serde_json::from_slice(&main).unwrap()
+}
+
+#[test]
+fn durable_version_excludes_later_transient_changes_and_projects_private_panes() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    core.flush().unwrap();
+    let normal = core.profile().active_id.clone();
+    for title in ["durable A", "durable B"] {
+        core.dispatch("page_update", json!({"id":normal,"title":title}))
+            .unwrap();
+    }
+    let b_revision = core.data.revision;
+    core.dispatch("page_update", json!({"id":normal,"loading":true}))
+        .unwrap();
+    let private = active(
+        &core
+            .dispatch(
+                "new_tab",
+                json!({"private":true,"url":"https://private.example/cut"}),
+            )
+            .unwrap(),
+    );
+    core.dispatch(
+        "page_update",
+        json!({"id":private,"title":"private-cut-title","visited":true}),
+    )
+    .unwrap();
+    let split = core.dispatch("set_mode", json!({"mode":"two"})).unwrap();
+    core.dispatch("route", json!({"route":"history"})).unwrap();
+    assert!(core.data.revision > b_revision);
+    core.flush().unwrap();
+
+    let check = |revision: u64| {
+        let data = matching_state(&directory);
+        assert_eq!(data["revision"], revision);
+        let profile = &data["profiles"][0];
+        assert_eq!(profile["active_id"], normal);
+        assert_eq!(profile["panes"], json!([normal]));
+        assert_eq!(profile["mode"], "single");
+        assert_eq!(profile["tabs"].as_array().unwrap().len(), 1);
+        assert_eq!(profile["tabs"][0]["title"], "durable B");
+        assert_eq!(profile["history"], json!([]));
+        let content = data.to_string();
+        for marker in [
+            "private.example",
+            "private-cut-title",
+            "loading",
+            "navigation_seq",
+            "load_epoch",
+            "last_visit",
+        ] {
+            assert!(!content.contains(marker), "unexpected {marker}");
+        }
+        for pane in split["panes"].as_array().unwrap() {
+            assert!(!content.contains(pane.as_str().unwrap()));
+        }
+    };
+    check(b_revision);
+    core.dispatch("split_ratio", json!({"value":0.6})).unwrap();
+    core.flush().unwrap();
+    check(core.data.revision);
+    assert_eq!(
+        matching_state(&directory)["profiles"][0]["split_ratio"],
+        0.6
+    );
+}
+
+#[test]
+fn inactive_profile_events_and_history_deletions_survive_restart() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let personal = core.data.active_profile.clone();
+    let normal = active(
+        &core
+            .dispatch("new_tab", json!({"url":"https://one.example/"}))
+            .unwrap(),
+    );
+    let work = core
+        .dispatch("profile_create", json!({"name":"Work"}))
+        .unwrap();
+    let work_id = work["active_profile"].clone();
+    core.dispatch(
+        "page_update",
+        json!({"id":normal,"title":"Original","visited":true}),
+    )
+    .unwrap();
+    core.dispatch("page_update", json!({"id":normal,"title":"Corrected"}))
+        .unwrap();
+    let work_tab = page(&mut core, "https://work.example/", "Work visit");
+    core.dispatch("close", json!({"id":work_tab})).unwrap();
+    let reopened = active(&core.dispatch("reopen", json!({})).unwrap());
+    assert_ne!(work_tab, reopened);
+    core.flush().unwrap();
+    let data = matching_state(&directory);
+    let history = &data["profiles"][0]["history"];
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(history[0]["title"], "Corrected");
+    assert_eq!(data["profiles"][1]["history"][0]["title"], "Work visit");
+    assert_eq!(data["profiles"][1]["active_id"], reopened);
+    assert_eq!(data["profiles"][1]["closed_tabs"], json!([]));
+    core.dispatch("history_clear", json!({})).unwrap();
+    core.dispatch("profile_select", json!({"id":personal}))
+        .unwrap();
+    core.dispatch("history_remove", json!({"id":history[0]["id"]}))
+        .unwrap();
+    core.dispatch(
+        "page_update",
+        json!({"id":normal,"title":"After removal","visited":true}),
+    )
+    .unwrap();
+    core.dispatch("profile_select", json!({"id":work_id}))
+        .unwrap();
+    core.flush().unwrap();
+    let data = matching_state(&directory);
+    for profile in data["profiles"].as_array().unwrap() {
+        assert_eq!(profile["history"], json!([]));
+    }
+    drop(core);
+    let restored = directory.core();
+    assert_eq!(restored.profile().active_id, reopened);
+    assert_eq!(
+        restored
+            .profile()
+            .tabs
+            .iter()
+            .find(|t| t.id == reopened)
+            .unwrap()
+            .url,
+        "https://work.example/"
+    );
+    assert!(restored.data.profiles.iter().all(|p| p.history.is_empty()));
+}
+
+#[test]
+fn private_only_space_and_disabled_restore_repair_both_copies_and_keep_explicit_bookmark() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    page(&mut core, "https://public.example/", "Public visit");
+    let space = core
+        .dispatch("space_create", json!({"name":"Other"}))
+        .unwrap();
+    let private_url = "https://intentional.example/saved";
+    let private = active(
+        &core
+            .dispatch("new_tab", json!({"private":true,"url":private_url}))
+            .unwrap(),
+    );
+    core.dispatch(
+        "page_update",
+        json!({"id":private,"title":"Deliberate bookmark","visited":true}),
+    )
+    .unwrap();
+    core.dispatch("close", json!({"id":space["active_id"]}))
+        .unwrap();
+    core.dispatch("bookmark", json!({"id":private})).unwrap();
+    for restore in [true, false] {
+        core.dispatch("settings", json!({"patch":{"restore_session":restore}}))
+            .unwrap();
+        core.flush().unwrap();
+        let data = matching_state(&directory);
+        let p = &data["profiles"][0];
+        assert_eq!(p["settings"]["restore_session"], restore);
+        assert_eq!(p["active_space"], space["active_space"]);
+        assert_eq!(p["panes"], json!([p["active_id"]]));
+        let tabs = p["tabs"].as_array().unwrap();
+        let placeholder = tabs.iter().find(|t| t["id"] == p["active_id"]).unwrap();
+        assert_eq!(placeholder["space_id"], space["active_space"]);
+        assert_eq!(placeholder["url"], NEW_TAB);
+        assert_eq!(p["bookmarks"][0]["url"], private_url);
+        assert_eq!(p["bookmarks"][0]["title"], "Deliberate bookmark");
+        assert_eq!(p["history"][0]["url"], "https://public.example/");
+        let content = data.to_string();
+        assert_eq!(content.matches(private_url).count(), 1);
+        assert_eq!(content.matches("Deliberate bookmark").count(), 1);
+        assert!(!content.contains(&private));
+        if !restore {
+            assert_eq!(tabs.len(), 1);
+            assert_eq!(p["closed_tabs"], json!([]));
+        }
+    }
+    drop(core);
+    let restored = directory.core();
+    assert_eq!(restored.profile().tabs.len(), 1);
+    assert_eq!(restored.profile().bookmarks[0].url, private_url);
+    assert_eq!(restored.profile().history.len(), 1);
+}
+
+#[test]
+fn saves_replace_one_pending_version_during_commit_and_restart_at_last_durable_revision() {
+    for finish_with_flush in [true, false] {
+        let directory = TestDirectory::new();
+        let mut core = directory.core();
+        core.flush().unwrap();
+        let (at_gate, release) = core.writer.gate_next_commit();
+        let normal = core.profile().active_id.clone();
+        core.dispatch("page_update", json!({"id":normal,"title":"in flight"}))
+            .unwrap();
+        at_gate.recv().unwrap();
+        assert_eq!(core.writer.pending_revision(), None);
+        let mut versions = Vec::new();
+        for n in 0..128 {
+            core.dispatch(
+                "page_update",
+                json!({"id":normal,"title":format!("pending {n}")}),
+            )
+            .unwrap();
+            versions.push(std::sync::Arc::downgrade(&core.data.profiles[0]));
+        }
+        let durable = core.data.revision;
+        assert_eq!(core.writer.pending_revision(), Some(durable));
+        // A transient edit detaches live Core from the last pending profile.
+        core.dispatch("page_update", json!({"id":normal,"loading":true}))
+            .unwrap();
+        assert!(versions.pop().unwrap().upgrade().is_some());
+        assert!(versions.iter().all(|profile| profile.upgrade().is_none()));
+        release.send(()).unwrap();
+        if finish_with_flush {
+            core.flush().unwrap();
+            assert_eq!(matching_state(&directory)["revision"], durable);
+            core.flush().unwrap(); // Empty barrier after completed IO.
+        }
+        drop(core);
+        let restored = directory.core();
+        assert_eq!(restored.data.revision, durable);
+        assert_eq!(restored.profile().tabs[0].title, "pending 127");
+        assert_eq!(matching_state(&directory)["revision"], durable);
+    }
+}
+
+#[test]
+fn unchanged_metadata_and_selection_keep_a_shared_profile_attached() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let pinned = core.data.profiles[0].clone();
+    let tab = &pinned.tabs[0];
+    for (action, args) in [
+        (
+            "page_update",
+            json!({"id":tab.id,"title":tab.title,"loading":false}),
+        ),
+        ("activate", json!({"id":tab.id})),
+        ("space_select", json!({"id":pinned.active_space})),
+        ("profile_select", json!({"id":pinned.id})),
+    ] {
+        assert_eq!(core.dispatch_if_changed(action, args, "").unwrap(), None);
+        assert!(std::sync::Arc::ptr_eq(&pinned, &core.data.profiles[0]));
+    }
 }

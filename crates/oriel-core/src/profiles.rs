@@ -18,7 +18,7 @@ impl Core {
         }
         let profile = Profile::new(name);
         self.data.active_profile = profile.id.clone();
-        self.data.profiles.push(profile);
+        self.data.profiles.push(profile.into());
         self.route = "browser".into();
         Ok((true, true))
     }
@@ -32,9 +32,10 @@ impl Core {
             return Err("Można zmienić nazwę tylko aktywnego profilu.".into());
         }
         let new_name = name(string(args, "name")?)?;
-        let profile = self.profile_mut();
-        let changed = profile.name != new_name;
-        profile.name = new_name;
+        let changed = self.profile().name != new_name;
+        if changed {
+            self.profile_mut().name = new_name;
+        }
         Ok((changed, changed))
     }
 
@@ -48,8 +49,12 @@ impl Core {
         }
         let selection_changed = self.data.active_profile != id;
         let route_changed = self.route != "browser";
-        self.data.active_profile = id.to_owned();
-        self.route = "browser".into();
+        if selection_changed {
+            id.clone_into(&mut self.data.active_profile);
+        }
+        if route_changed {
+            "browser".clone_into(&mut self.route);
+        }
         Ok((selection_changed || route_changed, selection_changed))
     }
 
@@ -58,10 +63,11 @@ impl Core {
         args: &Map<String, Value>,
     ) -> Result<(bool, bool), String> {
         let name = name(string(args, "name")?)?;
-        let profile = self.profile_mut();
+        let profile = self.profile();
         if profile.spaces.len() >= 30 || profile.tabs.len() >= MAX_TABS {
             return Err("Osiągnięto limit przestrzeni lub kart.".into());
         }
+        let profile = self.profile_mut();
         let space = Space {
             id: model::id(),
             name,
@@ -82,7 +88,7 @@ impl Core {
     ) -> Result<(bool, bool), String> {
         let id = string(args, "id")?;
         let route_changed = self.route != "browser";
-        let profile = self.profile_mut();
+        let profile = self.profile();
         if !profile.spaces.iter().any(|s| s.id == id) {
             return Err("Nie znaleziono przestrzeni w tym profilu.".into());
         }
@@ -92,12 +98,15 @@ impl Core {
             {
                 return Err("Osiągnięto limit kart.".into());
             }
+            let profile = self.profile_mut();
             profile.active_space = id.to_owned();
             profile.mode = Mode::Single;
             profile.panes.clear();
             profile.ensure_active();
         }
-        self.route = "browser".into();
+        if route_changed {
+            "browser".clone_into(&mut self.route);
+        }
         Ok((selection_changed || route_changed, selection_changed))
     }
 }

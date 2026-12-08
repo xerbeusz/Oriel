@@ -18,7 +18,7 @@ mod validation;
 use model::{Document, Mode, Profile};
 pub use navigation::normalize_input;
 use serde_json::{json, Map, Value};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub struct Core {
     data: Document,
@@ -35,6 +35,7 @@ impl Core {
         let lock = storage::acquire_lock(&directory)?;
         let (mut data, notice) = storage::load(&directory)?;
         for profile in &mut data.profiles {
+            let profile = Arc::make_mut(profile);
             if !profile.settings.restore_session {
                 profile.tabs.clear();
                 profile.closed_tabs.clear();
@@ -42,18 +43,18 @@ impl Core {
                 profile.mode = Mode::Single;
             }
             for tab in &mut profile.tabs {
-                tab.navigation_seq = 1;
+                Arc::make_mut(tab).navigation_seq = 1;
             }
             profile.ensure_active();
         }
         let writer = storage::Writer::start(directory, lock)?;
-        let core = Self {
+        let mut core = Self {
             data,
             writer,
             route: "browser".into(),
             notice,
         };
-        core.writer.save(core.data.persistent())?;
+        core.writer.save(&core.data)?;
         Ok(core)
     }
 
@@ -69,7 +70,7 @@ impl Core {
     }
     fn profile_mut(&mut self) -> &mut Profile {
         let index = self.profile_index();
-        &mut self.data.profiles[index]
+        Arc::make_mut(&mut self.data.profiles[index])
     }
 
     fn effective_notice(&self) -> String {

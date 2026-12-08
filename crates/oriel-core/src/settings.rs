@@ -14,9 +14,10 @@ impl Core {
             .and_then(Value::as_object)
             .ok_or("Brak poprawnego obiektu patch.")?;
         let settings = patch_settings(&self.profile().settings, patch)?;
-        let profile = self.profile_mut();
-        let changed = profile.settings != settings;
-        profile.settings = settings;
+        let changed = self.profile().settings != settings;
+        if changed {
+            self.profile_mut().settings = settings;
+        }
         Ok((changed, changed))
     }
 }
