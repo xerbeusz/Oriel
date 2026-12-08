@@ -297,27 +297,53 @@ fn login_offer_is_read_only_until_explicit_save_and_updates_only_exact_account()
     assert_eq!(check["kind"], "new");
     assert!(check.get("password").is_none());
     assert_eq!(fs::read(directory.0.join(files::MAIN)).unwrap(), original);
-    assert!(vault.save_login_offer(&mut candidate.clone(), "new", "0").is_err());
+    assert!(vault
+        .save_login_offer(&mut candidate.clone(), "new", "0")
+        .is_err());
     assert_eq!(fs::read(directory.0.join(files::MAIN)).unwrap(), original);
-    let added = vault.save_login_offer(&mut candidate.clone(), "new", check["revision"].as_str().unwrap()).unwrap();
+    let added = vault
+        .save_login_offer(
+            &mut candidate.clone(),
+            "new",
+            check["revision"].as_str().unwrap(),
+        )
+        .unwrap();
     let id = added["record"]["id"].as_str().unwrap().to_owned();
     assert!(added["record"].get("password").is_none());
-    assert_eq!(vault.inspect_login_offer(&candidate).unwrap()["kind"], "same");
+    assert_eq!(
+        vault.inspect_login_offer(&candidate).unwrap()["kind"],
+        "same"
+    );
     assert_eq!(vault.list().as_array().unwrap().len(), 1);
     candidate["password"] = json!("synthetic-example-two");
     let check = vault.inspect_login_offer(&candidate).unwrap();
     assert_eq!(check["kind"], "update");
     let before_update = fs::read(directory.0.join(files::MAIN)).unwrap();
     assert_eq!(vault.reveal(&id).unwrap(), "synthetic-example-one");
-    assert_eq!(fs::read(directory.0.join(files::MAIN)).unwrap(), before_update);
-    let updated = vault.save_login_offer(&mut candidate.clone(), "update", check["revision"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fs::read(directory.0.join(files::MAIN)).unwrap(),
+        before_update
+    );
+    let updated = vault
+        .save_login_offer(
+            &mut candidate.clone(),
+            "update",
+            check["revision"].as_str().unwrap(),
+        )
+        .unwrap();
     assert_eq!(updated["record"]["id"].as_str(), Some(id.as_str()));
     assert_eq!(vault.reveal(&id).unwrap(), "synthetic-example-two");
-    for (field, value) in [("origin", "https://sub.example.com"), ("container_id", "other"), ("username", "other-user")] {
-        let mut distinct = candidate.clone(); distinct[field] = json!(value);
+    for (field, value) in [
+        ("origin", "https://sub.example.com"),
+        ("container_id", "other"),
+        ("username", "other-user"),
+    ] {
+        let mut distinct = candidate.clone();
+        distinct[field] = json!(value);
         assert_eq!(vault.inspect_login_offer(&distinct).unwrap()["kind"], "new");
     }
-    let mut invalid = candidate.clone(); invalid["origin"] = json!("http://example.com");
+    let mut invalid = candidate.clone();
+    invalid["origin"] = json!("http://example.com");
     assert!(vault.inspect_login_offer(&invalid).is_err());
     invalid["origin"] = json!("https://example.com/path");
     assert!(vault.inspect_login_offer(&invalid).is_err());
@@ -325,5 +351,11 @@ fn login_offer_is_read_only_until_explicit_save_and_updates_only_exact_account()
     assert!(!String::from_utf8_lossy(&disk).contains("synthetic-example-two"));
     vault.lock();
     assert!(vault.inspect_login_offer(&candidate).is_err());
-    assert!(vault.save_login_offer(&mut candidate, "update", check["revision"].as_str().unwrap()).is_err());
+    assert!(vault
+        .save_login_offer(
+            &mut candidate,
+            "update",
+            check["revision"].as_str().unwrap()
+        )
+        .is_err());
 }

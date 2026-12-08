@@ -15,8 +15,8 @@ mod storage;
 mod tabs;
 mod validation;
 
-pub use navigation::normalize_input;
 use model::{Document, Mode, Profile};
+pub use navigation::normalize_input;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 

@@ -92,10 +92,10 @@ mod translation;
 mod vault;
 
 use crate::services::VaultWorker;
-use document::same_page_url;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use directories::ProjectDirs;
+use document::same_page_url;
 use oriel_core::Core;
 use oriel_translation::TranslationService;
 use serde_json::{json, Value};

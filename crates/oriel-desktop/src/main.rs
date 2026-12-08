@@ -1,7 +1,7 @@
 mod backend;
 mod platform;
-mod services;
 mod security_launch;
+mod services;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 use std::process::ExitCode;
@@ -9,17 +9,23 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     // Do this before initializing Qt/Chromium, including isolated smoke runs.
     if security_launch::unsafe_startup() {
-        eprintln!("Oriel Browser: refused external WebEngine configuration or unsafe startup flags.");
+        eprintln!(
+            "Oriel Browser: refused external WebEngine configuration or unsafe startup flags."
+        );
         return ExitCode::FAILURE;
     }
     // Reject malformed smoke invocations before Qt or real user settings load.
     if std::env::args_os().any(|arg| arg == "--oriel-package-smoke-test") {
-        let id_ok = std::env::var("ORIEL_PACKAGE_SMOKE_ID").ok()
+        let id_ok = std::env::var("ORIEL_PACKAGE_SMOKE_ID")
+            .ok()
             .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
         let data_ok = std::env::var_os("ORIEL_PACKAGE_SMOKE_DATA_DIR")
             .map(std::path::PathBuf::from)
-            .is_some_and(|path| path.is_absolute() && path.is_dir()
-                && std::fs::read_dir(path).is_ok_and(|mut items| items.next().is_none()));
+            .is_some_and(|path| {
+                path.is_absolute()
+                    && path.is_dir()
+                    && std::fs::read_dir(path).is_ok_and(|mut items| items.next().is_none())
+            });
         if !id_ok || !data_ok {
             eprintln!("ORIEL_PACKAGE_SMOKE_FAILED: invalid isolated test configuration");
             return ExitCode::FAILURE;

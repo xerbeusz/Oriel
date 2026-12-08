@@ -176,9 +176,14 @@ impl Vault {
     /// Check only a locally submitted candidate; never return a stored secret.
     pub fn inspect_login_offer(&self, record: &Value) -> Result<Value, String> {
         let current = self.require()?;
-        let object = record.as_object().ok_or("Nieprawidłowy kandydat logowania.")?;
-        if object.len() != 4 || !["origin", "container_id", "username", "password"]
-            .iter().all(|key| object.contains_key(*key)) {
+        let object = record
+            .as_object()
+            .ok_or("Nieprawidłowy kandydat logowania.")?;
+        if object.len() != 4
+            || !["origin", "container_id", "username", "password"]
+                .iter()
+                .all(|key| object.contains_key(*key))
+        {
             return Err("Nieprawidłowe pola logowania.".into());
         }
         let origin = canonical_origin(text(record, "origin")?)?;
@@ -193,8 +198,11 @@ impl Vault {
         if password.is_empty() || password.len() > 8192 {
             return Err("Nieprawidłowa długość hasła.".into());
         }
-        let existing = current.contents.entries.iter().find(|p|
-            p.origin == origin && p.container == container && p.username == username);
+        let existing = current
+            .contents
+            .entries
+            .iter()
+            .find(|p| p.origin == origin && p.container == container && p.username == username);
         let kind = match existing {
             Some(p) if p.password == password => "same",
             Some(_) => "update",
@@ -205,10 +213,17 @@ impl Vault {
 
     /// Called only after approval in native browser chrome. Reject a stale
     /// comparison rather than silently overwrite a different vault revision.
-    pub fn save_login_offer(&mut self, record: &mut Value, kind: &str, revision: &str) -> Result<Value, String> {
+    pub fn save_login_offer(
+        &mut self,
+        record: &mut Value,
+        kind: &str,
+        revision: &str,
+    ) -> Result<Value, String> {
         let info = self.inspect_login_offer(record)?;
-        if !matches!(kind, "new" | "update") || info["kind"].as_str() != Some(kind)
-            || info["revision"].as_str() != Some(revision) {
+        if !matches!(kind, "new" | "update")
+            || info["kind"].as_str() != Some(kind)
+            || info["revision"].as_str() != Some(revision)
+        {
             return Err("Wpis sejfu zmienił się. Potrzebne jest ponowne potwierdzenie.".into());
         }
         let current = self.require()?;
@@ -216,11 +231,17 @@ impl Vault {
             return Err("Osiągnięto limit haseł.".into());
         }
         // Keep any custom label when updating precisely the matching account.
-        let label = current.contents.entries.iter().find(|p|
-            Some(p.origin.as_str()) == record["origin"].as_str()
-            && Some(p.container.as_str()) == record["container_id"].as_str()
-            && Some(p.username.as_str()) == record["username"].as_str())
-            .map(|p| p.label.clone()).unwrap_or_default();
+        let label = current
+            .contents
+            .entries
+            .iter()
+            .find(|p| {
+                Some(p.origin.as_str()) == record["origin"].as_str()
+                    && Some(p.container.as_str()) == record["container_id"].as_str()
+                    && Some(p.username.as_str()) == record["username"].as_str()
+            })
+            .map(|p| p.label.clone())
+            .unwrap_or_default();
         record["label"] = Value::String(label);
         let metadata = self.upsert(std::mem::take(record))?;
         Ok(json!({"ok":true,"record":metadata}))
