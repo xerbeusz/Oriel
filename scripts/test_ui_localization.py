@@ -1,4 +1,5 @@
 """Independent catalog and packaging regression tests; no Qt SDK needed."""
+
 import json
 from pathlib import Path
 import tempfile
@@ -54,7 +55,7 @@ class LocalizationTests(unittest.TestCase):
             (self.root / "qml/i18n" / (tag + ".json")).unlink()
 
     def test_plist_matches_actual_catalogs(self):
-        info = {"CFBundleIdentifier":"io.oriel.browser.rust", "CFBundleLocalizations":["de"]}
+        info = {"CFBundleIdentifier": "io.oriel.browser.rust", "CFBundleLocalizations": ["de"]}
         loc.configure_info(info, loc.validate(self.root))
         self.assertEqual(info["CFBundleLocalizations"], ["en", "nl", "pl"])
         self.assertEqual(info["CFBundleDevelopmentRegion"], "en")
@@ -64,13 +65,22 @@ class LocalizationTests(unittest.TestCase):
         sdk = self.root / "sdk"
         translations = sdk / "translations"
         translations.mkdir(parents=True)
-        for filename in ("qtbase_nl.qm", "qtbase_pl.qm", "qtdeclarative_pl.qm", "qtbase_he.qm", "qtbase_nl_NL.qm", "qtbase_nlc.qm"):
+        for filename in (
+            "qtbase_nl.qm",
+            "qtbase_pl.qm",
+            "qtdeclarative_pl.qm",
+            "qtbase_he.qm",
+            "qtbase_nl_NL.qm",
+            "qtbase_nlc.qm",
+        ):
             (translations / filename).write_bytes(b"fixture")
         resources = self.root / "Resources"
         resources.mkdir()
         loc.stage_qt_catalogs(sdk, resources, ["en", "nl", "pl"])
-        self.assertEqual({p.name for p in (resources / "OrielQtTranslations").iterdir()},
-                         {"qtbase_nl.qm", "qtbase_pl.qm", "qtdeclarative_pl.qm", "qtbase_nl_NL.qm"})
+        self.assertEqual(
+            {p.name for p in (resources / "OrielQtTranslations").iterdir()},
+            {"qtbase_nl.qm", "qtbase_pl.qm", "qtdeclarative_pl.qm", "qtbase_nl_NL.qm"},
+        )
 
     def test_qt_catalog_base_is_staged_once_across_aliases(self):
         sdk = self.root / "sdk"
@@ -85,7 +95,14 @@ class LocalizationTests(unittest.TestCase):
             loc.stage_qt_catalogs(sdk, resources, ["es", "es-419", "es-ES", "es-MX", "es-US"])
             self.assertEqual(copy.call_count, 3)
         actual = {p.name: p.read_bytes() for p in (resources / "OrielQtTranslations").iterdir()}
-        self.assertEqual(actual, {"qtbase_es.qm": b"fixture-a", "qtbase_es_ES.qm": b"fixture-b", "qtwebengine_es.qm": b"fixture-c"})
+        self.assertEqual(
+            actual,
+            {
+                "qtbase_es.qm": b"fixture-a",
+                "qtbase_es_ES.qm": b"fixture-b",
+                "qtwebengine_es.qm": b"fixture-c",
+            },
+        )
 
     def test_actual_project_catalogs(self):
         root = Path(__file__).resolve().parent.parent
@@ -93,7 +110,10 @@ class LocalizationTests(unittest.TestCase):
         self.assertIn("pl", loc.validate(root))
         en = loc.load_catalog(root / "qml/i18n/en.json")
         self.assertEqual(en["Nieprawidłowe hasło główne."], "Incorrect master password.")
-        self.assertEqual(en["Adres HTTP — połączenie nie jest szyfrowane."], "HTTP address — the connection is not encrypted.")
+        self.assertEqual(
+            en["Adres HTTP — połączenie nie jest szyfrowane."],
+            "HTTP address — the connection is not encrypted.",
+        )
 
 
 if __name__ == "__main__":

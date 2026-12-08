@@ -2,470 +2,1053 @@
 // This does not substitute for Qt/Chromium integration or trusted-event testing.
 'use strict';
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const {randomUUID} = require('node:crypto');
-const {test} = require('node:test');
+const { randomUUID } = require('node:crypto');
+const { test } = require('node:test');
 const root = path.join(__dirname, '..', 'qml');
-const load = name => JSON.parse(readFileSync(path.join(root, name), 'utf8').match(/^var source = (.+)$/m)[1]);
-const source = load('PasswordAgent.js').replace('/* ORIEL_LOGIN_MODEL */', load('FathomLoginModel.js'));
-const origin = 'https://fixture.test', username = 'fixture@example.invalid', password = 'fixture-only-password';
+const load = (name) =>
+    JSON.parse(readFileSync(path.join(root, name), 'utf8').match(/^var source = (.+)$/m)[1]);
+const source = load('PasswordAgent.js').replace(
+    '/* ORIEL_LOGIN_MODEL */',
+    load('FathomLoginModel.js')
+);
+const origin = 'https://fixture.test',
+    username = 'fixture@example.invalid',
+    password = 'fixture-only-password';
 
-function fixture(formAttrs = {method:'post'}, userAttrs = {id:'u',autocomplete:'username'}, extra = [], withBridge=false) {
-    const listeners = new Map(), timers = new Map();
-    let now = Date.now(), timerId = 0;
+function fixture(
+    formAttrs = { method: 'post' },
+    userAttrs = { id: 'u', autocomplete: 'username' },
+    extra = [],
+    withBridge = false
+) {
+    const listeners = new Map(),
+        timers = new Map();
+    let now = Date.now(),
+        timerId = 0;
     let connectBridge = null;
-    const bridgeCalls=[], usernameBridgeCalls=[];
+    const bridgeCalls = [],
+        usernameBridgeCalls = [];
     let document;
     class Element {
         constructor(tag, attrs = {}, parent = null) {
-            this.tagName = tag.toUpperCase(); this.attributes = attrs; this.parentElement = parent;
-            this.children = []; this.textContent = ''; this.isConnected = true;
-            if(parent) parent.children.push(this);
+            this.tagName = tag.toUpperCase();
+            this.attributes = attrs;
+            this.parentElement = parent;
+            this.children = [];
+            this.textContent = '';
+            this.isConnected = true;
+            if (parent) parent.children.push(this);
         }
-        getAttribute(k) { return Object.hasOwn(this.attributes,k) ? this.attributes[k] : null; }
-        hasAttribute(k) { return Object.hasOwn(this.attributes,k); }
-        get id() { return this.getAttribute('id') || ''; }
-        get name() { return this.getAttribute('name') || ''; }
-        get title() { return this.getAttribute('title') || ''; }
-        get form() { return this.parentElement?.closest('form') || null; }
-        getRootNode() { return document; }
-        getBoundingClientRect() { return {left:20,right:180,top:20,bottom:40,width:160,height:20}; }
-        getClientRects() { return this.isConnected && !this.hasAttribute('hidden') ? [this.getBoundingClientRect()] : []; }
+        getAttribute(k) {
+            return Object.hasOwn(this.attributes, k) ? this.attributes[k] : null;
+        }
+        hasAttribute(k) {
+            return Object.hasOwn(this.attributes, k);
+        }
+        get id() {
+            return this.getAttribute('id') || '';
+        }
+        get name() {
+            return this.getAttribute('name') || '';
+        }
+        get title() {
+            return this.getAttribute('title') || '';
+        }
+        get form() {
+            return this.parentElement?.closest('form') || null;
+        }
+        getRootNode() {
+            return document;
+        }
+        getBoundingClientRect() {
+            return { left: 20, right: 180, top: 20, bottom: 40, width: 160, height: 20 };
+        }
+        getClientRects() {
+            return this.isConnected && !this.hasAttribute('hidden')
+                ? [this.getBoundingClientRect()]
+                : [];
+        }
         matches(selectors) {
-            return selectors.split(',').some(selector=>{
+            return selectors.split(',').some((selector) => {
                 const tag = selector.match(/^[a-z][a-z0-9]*/i)?.[0];
-                if(tag && this.tagName!==tag.toUpperCase()) return false;
-                for(const m of selector.matchAll(/\[([\w-]+)(?:(~=|=)"?([^"\]]+)"?)?\]/g)) {
-                    const value=this.getAttribute(m[1]);
-                    if(value===null || (m[2]==='=' && value!==m[3]) || (m[2]==='~=' && !value.split(/\s+/).includes(m[3]))) return false;
+                if (tag && this.tagName !== tag.toUpperCase()) return false;
+                for (const m of selector.matchAll(/\[([\w-]+)(?:(~=|=)"?([^"\]]+)"?)?\]/g)) {
+                    const value = this.getAttribute(m[1]);
+                    if (
+                        value === null ||
+                        (m[2] === '=' && value !== m[3]) ||
+                        (m[2] === '~=' && !value.split(/\s+/).includes(m[3]))
+                    )
+                        return false;
                 }
                 return true;
             });
         }
-        closest(selector) { for(let e=this;e;e=e.parentElement) if(e.matches(selector)) return e; return null; }
-        contains(other) { for(let e=other;e;e=e.parentElement) if(e===this) return true; return false; }
-        querySelectorAll(selector) {
-            const out=[]; const walk=e=>{for(const child of e.children) if(child.isConnected){if(child.matches(selector))out.push(child);walk(child);}}; walk(this);return out;
+        closest(selector) {
+            for (let e = this; e; e = e.parentElement) if (e.matches(selector)) return e;
+            return null;
         }
-        remove() { this.isConnected=false; for(const child of this.children) child.remove(); }
+        contains(other) {
+            for (let e = other; e; e = e.parentElement) if (e === this) return true;
+            return false;
+        }
+        querySelectorAll(selector) {
+            const out = [];
+            const walk = (e) => {
+                for (const child of e.children)
+                    if (child.isConnected) {
+                        if (child.matches(selector)) out.push(child);
+                        walk(child);
+                    }
+            };
+            walk(this);
+            return out;
+        }
+        remove() {
+            this.isConnected = false;
+            for (const child of this.children) child.remove();
+        }
     }
     class HTMLInputElement extends Element {
-        constructor(attrs,parent) { super('input',attrs,parent);this._value='';this.labels=[];this.disabled=false;this.readOnly=false; }
-        get type() { return this.getAttribute('type') || 'text'; }
-        get autocomplete() { return this.getAttribute('autocomplete') || ''; }
-        get value() { return this._value; } set value(v) { this._value=v; }
+        constructor(attrs, parent) {
+            super('input', attrs, parent);
+            this._value = '';
+            this.labels = [];
+            this.disabled = false;
+            this.readOnly = false;
+        }
+        get type() {
+            return this.getAttribute('type') || 'text';
+        }
+        get autocomplete() {
+            return this.getAttribute('autocomplete') || '';
+        }
+        get value() {
+            return this._value;
+        }
+        set value(v) {
+            this._value = v;
+        }
         dispatchEvent() {} // Programmatic autofill events are not trusted inputs.
     }
     class HTMLButtonElement extends Element {
-        constructor(attrs,parent) { super('button',attrs,parent);this.textContent='Sign in'; }
-        get type() { return this.getAttribute('type') || 'submit'; }
-        get value() { return this.getAttribute('value') || ''; }
-        get formAction() { return new URL(this.getAttribute('formaction') || origin,origin).href; }
-        get formMethod() { return this.getAttribute('formmethod') || 'get'; }
-        get formTarget() { return this.getAttribute('formtarget') || ''; }
+        constructor(attrs, parent) {
+            super('button', attrs, parent);
+            this.textContent = 'Sign in';
+        }
+        get type() {
+            return this.getAttribute('type') || 'submit';
+        }
+        get value() {
+            return this.getAttribute('value') || '';
+        }
+        get formAction() {
+            return new URL(this.getAttribute('formaction') || origin, origin).href;
+        }
+        get formMethod() {
+            return this.getAttribute('formmethod') || 'get';
+        }
+        get formTarget() {
+            return this.getAttribute('formtarget') || '';
+        }
     }
     class HTMLFormElement extends Element {
-        constructor(attrs,parent) { super('form',attrs,parent); }
-        get action() { return new URL(this.getAttribute('action') || origin,origin).href; }
-        get method() { return this.getAttribute('method') || 'get'; }
-        get target() { return this.getAttribute('target') || ''; }
-        get elements() { return this.querySelectorAll('input,button'); }
+        constructor(attrs, parent) {
+            super('form', attrs, parent);
+        }
+        get action() {
+            return new URL(this.getAttribute('action') || origin, origin).href;
+        }
+        get method() {
+            return this.getAttribute('method') || 'get';
+        }
+        get target() {
+            return this.getAttribute('target') || '';
+        }
+        get elements() {
+            return this.querySelectorAll('input,button');
+        }
     }
     const body = new Element('body');
-    const form = new HTMLFormElement(formAttrs,body);
-    const u = new HTMLInputElement(userAttrs,form);
-    const p = new HTMLInputElement({id:'p',type:'password',autocomplete:'current-password'},form);
-    const button = new HTMLButtonElement({id:'go'},form);
-    const others=extra.map(attrs=>new HTMLInputElement(attrs,form));
-    document = {body,activeElement:body,visibilityState:'visible',hasFocus:()=>true,
-        querySelectorAll:s=>body.querySelectorAll(s),addEventListener:(type,fn)=>listeners.set(type,fn)};
-    const window={};window.top=window;
-    const world={document,window,Date:class extends Date { static now() { return now; } },location:{protocol:'https:',origin,href:origin+'/login'},
-        navigator:{userActivation:{isActive:true}},crypto:{randomUUID},URL,TextEncoder,
-        Element,HTMLInputElement,HTMLFormElement,HTMLButtonElement,Event:class {},
-        getComputedStyle:()=>({visibility:'visible',display:'block',opacity:'1'}),innerWidth:1000,innerHeight:1000,
-        setTimeout:(fn,delay)=>{const id=++timerId;timers.set(id,{fn,at:now+delay});return id;},
-        clearTimeout:id=>timers.delete(id)};
-    if(withBridge) {
-        world.qt={webChannelTransport:{}};
-        world.QWebChannel=class {
-            constructor(transport,ready) {
-                connectBridge=()=>ready({objects:{orielLoginCandidate:{
-                    submitFrameCandidate:(...args)=>bridgeCalls.push(args),
-                    submitFrameUsername:(...args)=>usernameBridgeCalls.push(args)
-                }}});
+    const form = new HTMLFormElement(formAttrs, body);
+    const u = new HTMLInputElement(userAttrs, form);
+    const p = new HTMLInputElement(
+        { id: 'p', type: 'password', autocomplete: 'current-password' },
+        form
+    );
+    const button = new HTMLButtonElement({ id: 'go' }, form);
+    const others = extra.map((attrs) => new HTMLInputElement(attrs, form));
+    document = {
+        body,
+        activeElement: body,
+        visibilityState: 'visible',
+        hasFocus: () => true,
+        querySelectorAll: (s) => body.querySelectorAll(s),
+        addEventListener: (type, fn) => listeners.set(type, fn)
+    };
+    const window = {};
+    window.top = window;
+    const world = {
+        document,
+        window,
+        Date: class extends Date {
+            static now() {
+                return now;
+            }
+        },
+        location: { protocol: 'https:', origin, href: origin + '/login' },
+        navigator: { userActivation: { isActive: true } },
+        crypto: { randomUUID },
+        URL,
+        TextEncoder,
+        Element,
+        HTMLInputElement,
+        HTMLFormElement,
+        HTMLButtonElement,
+        Event: class {},
+        getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }),
+        innerWidth: 1000,
+        innerHeight: 1000,
+        setTimeout: (fn, delay) => {
+            const id = ++timerId;
+            timers.set(id, { fn, at: now + delay });
+            return id;
+        },
+        clearTimeout: (id) => timers.delete(id)
+    };
+    if (withBridge) {
+        world.qt = { webChannelTransport: {} };
+        world.QWebChannel = class {
+            constructor(transport, ready) {
+                connectBridge = () =>
+                    ready({
+                        objects: {
+                            orielLoginCandidate: {
+                                submitFrameCandidate: (...args) => bridgeCalls.push(args),
+                                submitFrameUsername: (...args) => usernameBridgeCalls.push(args)
+                            }
+                        }
+                    });
             }
         };
     }
-    vm.runInNewContext(source,world);
-    const agent=world.__orielPasswordAgent;
-    const plain=x=>JSON.parse(JSON.stringify(x));
-    const scan=(capture=true,fill=true,monitor=false,expectedOrigin=origin,token='test-token',usernameHint=null,manual=false)=>plain(agent.scan(token,expectedOrigin,capture,fill,monitor,usernameHint,manual));
-    const emit=(type,target,opts={})=>{
-        const event={target,isTrusted:true,defaultPrevented:false,composedPath:()=>[target],...opts};
-        listeners.get(type)?.(event);return event;
+    vm.runInNewContext(source, world);
+    const agent = world.__orielPasswordAgent;
+    const plain = (x) => JSON.parse(JSON.stringify(x));
+    const scan = (
+        capture = true,
+        fill = true,
+        monitor = false,
+        expectedOrigin = origin,
+        token = 'test-token',
+        usernameHint = null,
+        manual = false
+    ) => plain(agent.scan(token, expectedOrigin, capture, fill, monitor, usernameHint, manual));
+    const emit = (type, target, opts = {}) => {
+        const event = {
+            target,
+            isTrusted: true,
+            defaultPrevented: false,
+            composedPath: () => [target],
+            ...opts
+        };
+        listeners.get(type)?.(event);
+        return event;
     };
-    const type=(e,value)=>{e.value=value;document.activeElement=e;emit('input',e);};
-    const enter=()=>{type(u,username);type(p,password);};
-    const flush=()=>{
+    const type = (e, value) => {
+        e.value = value;
+        document.activeElement = e;
+        emit('input', e);
+    };
+    const enter = () => {
+        type(u, username);
+        type(p, password);
+    };
+    const flush = () => {
         for (;;) {
-            const next=Array.from(timers).filter(([,timer])=>timer.at<=now).sort((a,b)=>a[1].at-b[1].at)[0];
+            const next = Array.from(timers)
+                .filter(([, timer]) => timer.at <= now)
+                .sort((a, b) => a[1].at - b[1].at)[0];
             if (!next) return;
-            timers.delete(next[0]);next[1].fn();
+            timers.delete(next[0]);
+            next[1].fn();
         }
     };
-    const fill=(result,overrides={})=>plain(agent.fill({token:'test-token',document_id:result.documentId,
-        origin,form_key:result.login.key,username,password,automatic:true,...overrides}));
-    const advance = (ms,runTimers=true) => { now += ms;if(runTimers)flush(); };
-    return {agent,document,window,body,form,u,p,button,others,Element,scan,emit,type,enter,flush,fill,advance,
-        bridgeCalls,usernameBridgeCalls,location:world.location,connectBridge:()=>connectBridge?.(),now:()=>now};
+    const fill = (result, overrides = {}) =>
+        plain(
+            agent.fill({
+                token: 'test-token',
+                document_id: result.documentId,
+                origin,
+                form_key: result.login.key,
+                username,
+                password,
+                automatic: true,
+                ...overrides
+            })
+        );
+    const advance = (ms, runTimers = true) => {
+        now += ms;
+        if (runTimers) flush();
+    };
+    return {
+        agent,
+        document,
+        window,
+        body,
+        form,
+        u,
+        p,
+        button,
+        others,
+        Element,
+        scan,
+        emit,
+        type,
+        enter,
+        flush,
+        fill,
+        advance,
+        bridgeCalls,
+        usernameBridgeCalls,
+        location: world.location,
+        connectBridge: () => connectBridge?.(),
+        now: () => now
+    };
 }
 function assertCandidate(result) {
-    assert.equal(result.candidate?.username,username);
-    assert.equal(result.candidate?.password,password);
-    assert.equal(result.candidate?.origin,origin);
+    assert.equal(result.candidate?.username, username);
+    assert.equal(result.candidate?.password, password);
+    assert.equal(result.candidate?.origin, origin);
 }
-test('safe POST: capture once and detect removed login form',()=>{
-    const f=fixture();assert.equal(f.scan().login.kind,'password');f.enter();f.emit('click',f.button);f.form.remove();
-    const result=f.scan();assertCandidate(result);assert.equal(result.state,'gone');assert.equal(f.scan().candidate,null);
+test('safe POST: capture once and detect removed login form', () => {
+    const f = fixture();
+    assert.equal(f.scan().login.kind, 'password');
+    f.enter();
+    f.emit('click', f.button);
+    f.form.remove();
+    const result = f.scan();
+    assertCandidate(result);
+    assert.equal(result.state, 'gone');
+    assert.equal(f.scan().candidate, null);
 });
-test('default GET SPA: capture only after cancellation, never autofill',()=>{
-    const f=fixture({});assert.equal(f.scan().login,null);f.enter();f.emit('click',f.button);
-    f.emit('submit',f.form,{submitter:f.button,defaultPrevented:true});f.flush();assertCandidate(f.scan());
+test('default GET SPA: capture only after cancellation, never autofill', () => {
+    const f = fixture({});
+    assert.equal(f.scan().login, null);
+    f.enter();
+    f.emit('click', f.button);
+    f.emit('submit', f.form, { submitter: f.button, defaultPrevented: true });
+    f.flush();
+    assertCandidate(f.scan());
 });
-test('uncancelled default GET: no candidate',()=>{
-    const f=fixture({});f.scan();f.enter();f.emit('click',f.button);f.emit('submit',f.form,{submitter:f.button});f.flush();assert.equal(f.scan().candidate,null);
+test('uncancelled default GET: no candidate', () => {
+    const f = fixture({});
+    f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    f.emit('submit', f.form, { submitter: f.button });
+    f.flush();
+    assert.equal(f.scan().candidate, null);
 });
-test('explicit GET and foreign POST: rejected even when cancelled',()=>{
-    for(const attrs of [{method:'get'},{method:'post',action:'https://foreign.test/'}]){
-        const f=fixture(attrs);assert.equal(f.scan().login,null);f.enter();f.emit('click',f.button,{defaultPrevented:true});f.emit('submit',f.form,{submitter:f.button,defaultPrevented:true});f.flush();assert.equal(f.scan().candidate,null);
+test('explicit GET and foreign POST: rejected even when cancelled', () => {
+    for (const attrs of [{ method: 'get' }, { method: 'post', action: 'https://foreign.test/' }]) {
+        const f = fixture(attrs);
+        assert.equal(f.scan().login, null);
+        f.enter();
+        f.emit('click', f.button, { defaultPrevented: true });
+        f.emit('submit', f.form, { submitter: f.button, defaultPrevented: true });
+        f.flush();
+        assert.equal(f.scan().candidate, null);
     }
 });
-test('foreign submitter action override rejected',()=>{
-    const f=fixture();f.button.attributes.formaction='https://foreign.test/';assert.equal(f.scan().login,null);f.enter();f.emit('click',f.button);f.flush();assert.equal(f.scan().candidate,null);
+test('foreign submitter action override rejected', () => {
+    const f = fixture();
+    f.button.attributes.formaction = 'https://foreign.test/';
+    assert.equal(f.scan().login, null);
+    f.enter();
+    f.emit('click', f.button);
+    f.flush();
+    assert.equal(f.scan().candidate, null);
 });
-test('model disambiguates username metadata without filling secondary field',()=>{
-    const f=fixture({method:'post'},{id:'login',name:'username'},[{id:'email',name:'email'}]);const r=f.scan();assert.ok(r.login);assert.equal(f.fill(r).ok,true);assert.equal(f.u.value,username);assert.equal(f.others[0].value,'');assert.equal(f.p.value,password);
+test('model disambiguates username metadata without filling secondary field', () => {
+    const f = fixture({ method: 'post' }, { id: 'login', name: 'username' }, [
+        { id: 'email', name: 'email' }
+    ]);
+    const r = f.scan();
+    assert.ok(r.login);
+    assert.equal(f.fill(r).ok, true);
+    assert.equal(f.u.value, username);
+    assert.equal(f.others[0].value, '');
+    assert.equal(f.p.value, password);
 });
-test('duplicate explicit username fields fail closed',()=>{
-    const f=fixture({method:'post'},{id:'a',autocomplete:'username'},[{id:'b',autocomplete:'username'}]);assert.equal(f.scan().login,null);
+test('duplicate explicit username fields fail closed', () => {
+    const f = fixture({ method: 'post' }, { id: 'a', autocomplete: 'username' }, [
+        { id: 'b', autocomplete: 'username' }
+    ]);
+    assert.equal(f.scan().login, null);
 });
-test('new-password field is not considered a login',()=>{
-    const f=fixture();f.p.attributes.autocomplete='new-password';assert.equal(f.scan().login,null);f.enter();f.emit('click',f.button);assert.equal(f.scan().candidate,null);
+test('new-password field is not considered a login', () => {
+    const f = fixture();
+    f.p.attributes.autocomplete = 'new-password';
+    assert.equal(f.scan().login, null);
+    f.enter();
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
 });
-test('synthetic input and click cannot produce candidate',()=>{
-    const f=fixture();f.scan();f.u.value=username;f.p.value=password;f.emit('input',f.p,{isTrusted:false});f.emit('click',f.button,{isTrusted:false});assert.equal(f.scan().candidate,null);
+test('synthetic input and click cannot produce candidate', () => {
+    const f = fixture();
+    f.scan();
+    f.u.value = username;
+    f.p.value = password;
+    f.emit('input', f.p, { isTrusted: false });
+    f.emit('click', f.button, { isTrusted: false });
+    assert.equal(f.scan().candidate, null);
 });
-test('wrong origin, stale token and existing password fail closed',()=>{
-    const f=fixture();const r=f.scan();assert.equal(f.scan(true,true,false,'https://foreign.test'),null);assert.equal(f.fill(r,{token:'old'}).ok,false);assert.equal(f.fill(r,{origin:'https://foreign.test'}).ok,false);f.p.value='typed';assert.equal(f.fill(r).ok,false);assert.equal(f.p.value,'typed');
+test('wrong origin, stale token and existing password fail closed', () => {
+    const f = fixture();
+    const r = f.scan();
+    assert.equal(f.scan(true, true, false, 'https://foreign.test'), null);
+    assert.equal(f.fill(r, { token: 'old' }).ok, false);
+    assert.equal(f.fill(r, { origin: 'https://foreign.test' }).ok, false);
+    f.p.value = 'typed';
+    assert.equal(f.fill(r).ok, false);
+    assert.equal(f.p.value, 'typed');
 });
-test('cookie notice outside submitted form is ignored, unknown alert is not',()=>{
-    const f=fixture();f.scan();f.enter();f.emit('click',f.button);f.form.remove();const alert=new f.Element('div',{role:'alert'},f.body);alert.textContent='We use cookies';assert.equal(f.scan().state,'gone');alert.textContent='Unexpected error';assert.equal(f.scan(true,true,true).state,'error');
+test('cookie notice outside submitted form is ignored, unknown alert is not', () => {
+    const f = fixture();
+    f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    f.form.remove();
+    const alert = new f.Element('div', { role: 'alert' }, f.body);
+    alert.textContent = 'We use cookies';
+    assert.equal(f.scan().state, 'gone');
+    alert.textContent = 'Unexpected error';
+    assert.equal(f.scan(true, true, true).state, 'error');
 });
-test('capture-disabled context retains no candidate',()=>{
-    const f=fixture();f.scan(false);f.enter();f.emit('click',f.button);assert.equal(f.scan(false).candidate,null);
+test('capture-disabled context retains no candidate', () => {
+    const f = fixture();
+    f.scan(false);
+    f.enter();
+    f.emit('click', f.button);
+    assert.equal(f.scan(false).candidate, null);
 });
-test('capture waits for DOM readiness, not for all page resources to finish',()=>{
-    const f=fixture();f.document.readyState='loading';assert.equal(f.scan(),null);
-    f.document.readyState='interactive';assert.ok(f.scan());
-    f.enter();f.emit('click',f.button);assertCandidate(f.scan());
+test('capture waits for DOM readiness, not for all page resources to finish', () => {
+    const f = fixture();
+    f.document.readyState = 'loading';
+    assert.equal(f.scan(), null);
+    f.document.readyState = 'interactive';
+    assert.ok(f.scan());
+    f.enter();
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
 });
-test('capture reads a rendered readonly username from the submitted form',()=>{
-    const f=fixture();f.u.readOnly=true;f.u.value=username;f.scan(true,false);
-    f.type(f.p,password);f.emit('click',f.button);assertCandidate(f.scan(true,false));
+test('capture reads a rendered readonly username from the submitted form', () => {
+    const f = fixture();
+    f.u.readOnly = true;
+    f.u.value = username;
+    f.scan(true, false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assertCandidate(f.scan(true, false));
 });
-test('capture retains a rendered username when it scrolls out of the viewport',()=>{
-    const f=fixture();f.scan(true,false);f.enter();
-    f.u.getBoundingClientRect=()=>({left:20,right:180,top:-40,bottom:-20,width:160,height:20});
-    f.emit('click',f.button);assertCandidate(f.scan(true,false));
+test('capture retains a rendered username when it scrolls out of the viewport', () => {
+    const f = fixture();
+    f.scan(true, false);
+    f.enter();
+    f.u.getBoundingClientRect = () => ({
+        left: 20,
+        right: 180,
+        top: -40,
+        bottom: -20,
+        width: 160,
+        height: 20
+    });
+    f.emit('click', f.button);
+    assertCandidate(f.scan(true, false));
 });
-test('readonly and offscreen username-only inputs remain ineligible for autofill',()=>{
-    for (const readonly of [true,false]) {
-        const f=fixture();f.p.remove();f.scan();f.type(f.u,username);
-        if (readonly) f.u.readOnly=true;
-        else f.u.getBoundingClientRect=()=>({left:20,right:180,top:-40,bottom:-20,width:160,height:20});
-        assert.equal(f.scan().login,null);
+test('readonly and offscreen username-only inputs remain ineligible for autofill', () => {
+    for (const readonly of [true, false]) {
+        const f = fixture();
+        f.p.remove();
+        f.scan();
+        f.type(f.u, username);
+        if (readonly) f.u.readOnly = true;
+        else
+            f.u.getBoundingClientRect = () => ({
+                left: 20,
+                right: 180,
+                top: -40,
+                bottom: -20,
+                width: 160,
+                height: 20
+            });
+        assert.equal(f.scan().login, null);
     }
 });
-test('capture ignores hidden and disabled usernames',()=>{
-    for (const hide of [f=>{f.u.attributes.type='hidden';},f=>{f.u.attributes.hidden='';},
-        f=>{f.u.attributes['aria-hidden']='true';},f=>{f.u.disabled=true;}]) {
-        const f=fixture();hide(f);f.u.value=username;f.scan(true,false);
-        f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
+test('capture ignores hidden and disabled usernames', () => {
+    for (const hide of [
+        (f) => {
+            f.u.attributes.type = 'hidden';
+        },
+        (f) => {
+            f.u.attributes.hidden = '';
+        },
+        (f) => {
+            f.u.attributes['aria-hidden'] = 'true';
+        },
+        (f) => {
+            f.u.disabled = true;
+        }
+    ]) {
+        const f = fixture();
+        hide(f);
+        f.u.value = username;
+        f.scan(true, false);
+        f.type(f.p, password);
+        f.emit('click', f.button);
+        assert.equal(f.scan(true, false).candidate, null);
     }
 });
-test('capture rejects ambiguous usernames including a rendered readonly field',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'other',autocomplete:'username'}]);
-    f.u.readOnly=true;f.u.value=username;f.others[0].value='another@example.invalid';f.scan(true,false);
-    f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
+test('capture rejects ambiguous usernames including a rendered readonly field', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [
+        { id: 'other', autocomplete: 'username' }
+    ]);
+    f.u.readOnly = true;
+    f.u.value = username;
+    f.others[0].value = 'another@example.invalid';
+    f.scan(true, false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).candidate, null);
 });
-test('capture does not borrow a readonly username from an unscoped document',()=>{
-    const f=fixture();f.form.children=[];f.body.children=[f.u,f.p,f.button];
-    for(const e of f.body.children)e.parentElement=f.body;
-    f.u.readOnly=true;f.u.value=username;f.scan(true,false);
-    f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
+test('capture does not borrow a readonly username from an unscoped document', () => {
+    const f = fixture();
+    f.form.children = [];
+    f.body.children = [f.u, f.p, f.button];
+    for (const e of f.body.children) e.parentElement = f.body;
+    f.u.readOnly = true;
+    f.u.value = username;
+    f.scan(true, false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).candidate, null);
 });
-test('capture-disabled context cannot save a rendered readonly username',()=>{
-    const f=fixture();f.u.readOnly=true;f.u.value=username;f.scan(false);
-    f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(false).candidate,null);
+test('capture-disabled context cannot save a rendered readonly username', () => {
+    const f = fixture();
+    f.u.readOnly = true;
+    f.u.value = username;
+    f.scan(false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(false).candidate, null);
 });
-test('lease timer suspends capture until the same native scope rearms it',()=>{
-    const f=fixture();f.scan();f.enter();f.advance(3600);
-    f.emit('click',f.button);assert.equal(f.scan().candidate,null);
-    f.emit('click',f.button);assertCandidate(f.scan());
+test('lease timer suspends capture until the same native scope rearms it', () => {
+    const f = fixture();
+    f.scan();
+    f.enter();
+    f.advance(3600);
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
 });
-test('scan resumes prior typing after lease expiry before its timer runs',()=>{
-    const f=fixture();f.scan();f.enter();f.advance(3510);
-    f.scan();f.emit('click',f.button);assertCandidate(f.scan());
+test('scan resumes prior typing after lease expiry before its timer runs', () => {
+    const f = fixture();
+    f.scan();
+    f.enter();
+    f.advance(3510);
+    f.scan();
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
 });
-test('expired lease rejects an earlier autofill request without reauthorization',()=>{
-    const f=fixture();const result=f.scan();f.advance(3600);
-    assert.equal(f.fill(result).ok,false);assert.equal(f.u.value,'');assert.equal(f.p.value,'');
+test('expired lease rejects an earlier autofill request without reauthorization', () => {
+    const f = fixture();
+    const result = f.scan();
+    f.advance(3600);
+    assert.equal(f.fill(result).ok, false);
+    assert.equal(f.u.value, '');
+    assert.equal(f.p.value, '');
 });
-test('input received while the lease is expired cannot become trusted after rearming',()=>{
-    const f=fixture();f.scan();f.advance(3600);f.enter();f.scan();
-    f.emit('click',f.button);assert.equal(f.scan().candidate,null);
+test('input received while the lease is expired cannot become trusted after rearming', () => {
+    const f = fixture();
+    f.scan();
+    f.advance(3600);
+    f.enter();
+    f.scan();
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
 });
-test('new scope token and explicit disarm discard earlier trusted typing',()=>{
-    for (const disarm of [false,true]) {
-        const f=fixture();f.scan();f.enter();f.advance(3600);
-        if(disarm)f.agent.disarm();
-        const token=disarm?'test-token':'another-native-scope';
-        f.scan(true,true,false,origin,token);f.emit('click',f.button);
-        assert.equal(f.scan(true,true,false,origin,token).candidate,null);
-        f.type(f.p,password);f.emit('click',f.button);assertCandidate(f.scan(true,true,false,origin,token));
+test('new scope token and explicit disarm discard earlier trusted typing', () => {
+    for (const disarm of [false, true]) {
+        const f = fixture();
+        f.scan();
+        f.enter();
+        f.advance(3600);
+        if (disarm) f.agent.disarm();
+        const token = disarm ? 'test-token' : 'another-native-scope';
+        f.scan(true, true, false, origin, token);
+        f.emit('click', f.button);
+        assert.equal(f.scan(true, true, false, origin, token).candidate, null);
+        f.type(f.p, password);
+        f.emit('click', f.button);
+        assertCandidate(f.scan(true, true, false, origin, token));
     }
 });
-test('lease expiry wipes a deferred SPA snapshot before the same scope resumes',()=>{
-    const f=fixture({});f.scan();f.enter();f.emit('click',f.button);
-    f.emit('submit',f.form,{submitter:f.button,defaultPrevented:true});
-    f.advance(3600,false);f.scan();f.flush();assert.equal(f.scan().candidate,null);
+test('lease expiry wipes a deferred SPA snapshot before the same scope resumes', () => {
+    const f = fixture({});
+    f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    f.emit('submit', f.form, { submitter: f.button, defaultPrevented: true });
+    f.advance(3600, false);
+    f.scan();
+    f.flush();
+    assert.equal(f.scan().candidate, null);
 });
-test('lease expiry wipes a pending credential but retains monitoring metadata',()=>{
-    const f=fixture();f.scan();f.enter();f.emit('click',f.button);f.advance(3600);
-    const result=f.scan();assert.equal(result.candidate,null);assert.equal(result.state,'login');
+test('lease expiry wipes a pending credential but retains monitoring metadata', () => {
+    const f = fixture();
+    f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    f.advance(3600);
+    const result = f.scan();
+    assert.equal(result.candidate, null);
+    assert.equal(result.state, 'login');
 });
-test('lease expiry wipes a copied username step',()=>{
-    for (const expired of [false,true]) {
-        const f=fixture();f.p.remove();f.scan();f.type(f.u,username);f.emit('click',f.button);
-        if(expired){f.advance(3600);f.scan();}
-        f.u.remove();f.p.isConnected=true;f.type(f.p,password);f.emit('click',f.button);
-        const result=f.scan();if(expired)assert.equal(result.candidate,null);else assertCandidate(result);
+test('lease expiry wipes a copied username step', () => {
+    for (const expired of [false, true]) {
+        const f = fixture();
+        f.p.remove();
+        f.scan();
+        f.type(f.u, username);
+        f.emit('click', f.button);
+        if (expired) {
+            f.advance(3600);
+            f.scan();
+        }
+        f.u.remove();
+        f.p.isConnected = true;
+        f.type(f.p, password);
+        f.emit('click', f.button);
+        const result = f.scan();
+        if (expired) assert.equal(result.candidate, null);
+        else assertCandidate(result);
     }
 });
 
 function submittedUsername() {
-    const f=fixture();f.p.remove();f.scan(true,false);f.type(f.u,username);f.emit('click',f.button);
-    const result=f.scan(true,false);assert.equal(result.candidate,null);
-    assert.equal(result.usernameStep?.username,username);
-    assert.equal(result.usernameStep?.documentId,result.documentId);
-    assert.equal(result.usernameStep?.origin,origin);
-    assert.equal(f.scan(true,false).usernameStep,null,'export is consumed once');
+    const f = fixture();
+    f.p.remove();
+    f.scan(true, false);
+    f.type(f.u, username);
+    f.emit('click', f.button);
+    const result = f.scan(true, false);
+    assert.equal(result.candidate, null);
+    assert.equal(result.usernameStep?.username, username);
+    assert.equal(result.usernameStep?.documentId, result.documentId);
+    assert.equal(result.usernameStep?.origin, origin);
+    assert.equal(f.scan(true, false).usernameStep, null, 'export is consumed once');
     return result.usernameStep;
 }
-function stageHint(stage,documentId) {
-    return {token:'test-token',origin,documentId,sourceDocumentId:stage.documentId,
-        username:stage.username,submitted:stage.submitted,expires:stage.submitted+120000};
+function stageHint(stage, documentId) {
+    return {
+        token: 'test-token',
+        origin,
+        documentId,
+        sourceDocumentId: stage.documentId,
+        username: stage.username,
+        submitted: stage.submitted,
+        expires: stage.submitted + 120000
+    };
 }
-test('trusted username submission exports identity without a password candidate',()=>{
+test('trusted username submission exports identity without a password candidate', () => {
     submittedUsername();
 });
-test('a verified new main document captures a password using the native username handoff',()=>{
-    const stage=submittedUsername(),f=fixture();f.u.remove();const documentId=f.scan(true,false).documentId;
-    f.scan(true,false,false,origin,'test-token',stageHint(stage,documentId));
-    f.type(f.p,password);f.emit('click',f.button);assertCandidate(f.scan(true,false));
+test('a verified new main document captures a password using the native username handoff', () => {
+    const stage = submittedUsername(),
+        f = fixture();
+    f.u.remove();
+    const documentId = f.scan(true, false).documentId;
+    f.scan(true, false, false, origin, 'test-token', stageHint(stage, documentId));
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assertCandidate(f.scan(true, false));
 });
-test('username handoff rejects wrong scope, origin, document, expiry and disabled capture',()=>{
-    const stage={documentId:'previous-document',username,submitted:Date.now()-100};
-    for (const change of [h=>{h.token='foreign';},h=>{h.origin='https://foreign.test';},
-        h=>{h.documentId='unverified';},h=>{h.sourceDocumentId=h.documentId;},
-        (h,f)=>{h.expires=f.now()-1;},(h,f)=>{h.expires=f.now();},
-        h=>{h.expires=h.submitted+120001;},(h,f)=>{h.submitted=f.now()+10000;}]) {
-        const f=fixture();f.u.remove();const documentId=f.scan(true,false).documentId;
-        const hint=stageHint(stage,documentId);change(hint,f);f.scan(true,false,false,origin,'test-token',hint);
-        f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
+test('username handoff rejects wrong scope, origin, document, expiry and disabled capture', () => {
+    const stage = { documentId: 'previous-document', username, submitted: Date.now() - 100 };
+    for (const change of [
+        (h) => {
+            h.token = 'foreign';
+        },
+        (h) => {
+            h.origin = 'https://foreign.test';
+        },
+        (h) => {
+            h.documentId = 'unverified';
+        },
+        (h) => {
+            h.sourceDocumentId = h.documentId;
+        },
+        (h, f) => {
+            h.expires = f.now() - 1;
+        },
+        (h, f) => {
+            h.expires = f.now();
+        },
+        (h) => {
+            h.expires = h.submitted + 120001;
+        },
+        (h, f) => {
+            h.submitted = f.now() + 10000;
+        }
+    ]) {
+        const f = fixture();
+        f.u.remove();
+        const documentId = f.scan(true, false).documentId;
+        const hint = stageHint(stage, documentId);
+        change(hint, f);
+        f.scan(true, false, false, origin, 'test-token', hint);
+        f.type(f.p, password);
+        f.emit('click', f.button);
+        assert.equal(f.scan(true, false).candidate, null);
     }
-    const f=fixture();f.u.remove();const documentId=f.scan(false).documentId;
-    f.scan(false,true,false,origin,'test-token',stageHint(stage,documentId));
-    f.scan(true,false);f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
+    const f = fixture();
+    f.u.remove();
+    const documentId = f.scan(false).documentId;
+    f.scan(false, true, false, origin, 'test-token', stageHint(stage, documentId));
+    f.scan(true, false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).candidate, null);
 });
-test('username handoff is neither exported from nor imported into a subframe',()=>{
-    const source=fixture();source.window.top={};source.p.remove();source.scan(true,false);
-    source.type(source.u,username);source.emit('click',source.button);assert.equal(source.scan(true,false).usernameStep,null);
-    const f=fixture();f.window.top={};f.u.remove();const documentId=f.scan(true,false).documentId;
-    const hint=stageHint({documentId:'main-document',username,submitted:Date.now()-100},documentId);
-    f.scan(true,false,false,origin,'test-token',hint);f.type(f.p,password);f.emit('click',f.button);
-    assert.equal(f.scan(true,false).candidate,null);
+test('username handoff is neither exported from nor imported into a subframe', () => {
+    const source = fixture();
+    source.window.top = {};
+    source.p.remove();
+    source.scan(true, false);
+    source.type(source.u, username);
+    source.emit('click', source.button);
+    assert.equal(source.scan(true, false).usernameStep, null);
+    const f = fixture();
+    f.window.top = {};
+    f.u.remove();
+    const documentId = f.scan(true, false).documentId;
+    const hint = stageHint(
+        { documentId: 'main-document', username, submitted: Date.now() - 100 },
+        documentId
+    );
+    f.scan(true, false, false, origin, 'test-token', hint);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).candidate, null);
 });
-test('scripted username input cannot create a native handoff',()=>{
-    const f=fixture();f.p.remove();f.scan(true,false);f.u.value=username;
-    f.emit('input',f.u,{isTrusted:false});f.emit('click',f.button);assert.equal(f.scan(true,false).usernameStep,null);
+test('scripted username input cannot create a native handoff', () => {
+    const f = fixture();
+    f.p.remove();
+    f.scan(true, false);
+    f.u.value = username;
+    f.emit('input', f.u, { isTrusted: false });
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).usernameStep, null);
 });
-test('an imported username never overrides ambiguous live username fields',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'other',autocomplete:'username'}]);
-    const documentId=f.scan(true,false).documentId;
-    f.scan(true,false,false,origin,'test-token',stageHint({documentId:'previous',username,submitted:Date.now()-100},documentId));
-    f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
+test('an imported username never overrides ambiguous live username fields', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [
+        { id: 'other', autocomplete: 'username' }
+    ]);
+    const documentId = f.scan(true, false).documentId;
+    f.scan(
+        true,
+        false,
+        false,
+        origin,
+        'test-token',
+        stageHint({ documentId: 'previous', username, submitted: Date.now() - 100 }, documentId)
+    );
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).candidate, null);
 });
-test('an imported username expires with the lease and needs fresh native authorization',()=>{
-    const f=fixture();f.u.remove();const documentId=f.scan(true,false).documentId;
-    const hint=stageHint({documentId:'previous',username,submitted:Date.now()-100},documentId);
-    f.scan(true,false,false,origin,'test-token',hint);f.advance(3600);f.scan(true,false);
-    f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
-    f.scan(true,false,false,origin,'test-token',hint);f.emit('click',f.button);assertCandidate(f.scan(true,false));
+test('an imported username expires with the lease and needs fresh native authorization', () => {
+    const f = fixture();
+    f.u.remove();
+    const documentId = f.scan(true, false).documentId;
+    const hint = stageHint(
+        { documentId: 'previous', username, submitted: Date.now() - 100 },
+        documentId
+    );
+    f.scan(true, false, false, origin, 'test-token', hint);
+    f.advance(3600);
+    f.scan(true, false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).candidate, null);
+    f.scan(true, false, false, origin, 'test-token', hint);
+    f.emit('click', f.button);
+    assertCandidate(f.scan(true, false));
 });
-test('model-only username evidence supports the same username-first capture and fill target',()=>{
-    const f=fixture({method:'post'},{id:'field',type:'text',class:'login username'});f.p.remove();
-    f.scan();f.type(f.u,username);assert.equal(f.scan().login?.kind,'username');
-    f.emit('click',f.button);assert.equal(f.scan().usernameStep?.username,username);
+test('model-only username evidence supports the same username-first capture and fill target', () => {
+    const f = fixture({ method: 'post' }, { id: 'field', type: 'text', class: 'login username' });
+    f.p.remove();
+    f.scan();
+    f.type(f.u, username);
+    assert.equal(f.scan().login?.kind, 'username');
+    f.emit('click', f.button);
+    assert.equal(f.scan().usernameStep?.username, username);
 });
-test('the model resolves weak field metadata for capture and fill through the same target',()=>{
-    const make=()=>fixture({method:'post'},{id:'field',type:'text',class:'login username'},[{id:'other',type:'text'}]);
-    const filling=make(),target=filling.scan();assert.ok(target.login);assert.equal(filling.fill(target).ok,true);
-    assert.equal(filling.u.value,username);assert.equal(filling.others[0].value,'');
-    const capturing=make();capturing.scan();capturing.enter();capturing.emit('click',capturing.button);assertCandidate(capturing.scan());
+test('the model resolves weak field metadata for capture and fill through the same target', () => {
+    const make = () =>
+        fixture({ method: 'post' }, { id: 'field', type: 'text', class: 'login username' }, [
+            { id: 'other', type: 'text' }
+        ]);
+    const filling = make(),
+        target = filling.scan();
+    assert.ok(target.login);
+    assert.equal(filling.fill(target).ok, true);
+    assert.equal(filling.u.value, username);
+    assert.equal(filling.others[0].value, '');
+    const capturing = make();
+    capturing.scan();
+    capturing.enter();
+    capturing.emit('click', capturing.button);
+    assertCandidate(capturing.scan());
 });
-test('confident model evidence precedes weaker semantic heuristics',()=>{
-    const f=fixture({method:'post'},{id:'field',type:'text',class:'login username'},[{id:'email',type:'text'}]);
-    const target=f.scan();assert.ok(target.login);assert.equal(f.fill(target).ok,true);
-    assert.equal(f.u.value,username);assert.equal(f.others[0].value,'');
+test('confident model evidence precedes weaker semantic heuristics', () => {
+    const f = fixture({ method: 'post' }, { id: 'field', type: 'text', class: 'login username' }, [
+        { id: 'email', type: 'text' }
+    ]);
+    const target = f.scan();
+    assert.ok(target.login);
+    assert.equal(f.fill(target).ok, true);
+    assert.equal(f.u.value, username);
+    assert.equal(f.others[0].value, '');
 });
-test('explicit autocomplete username remains authoritative over model scores',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'other',class:'login username signin signon'}]);
-    const target=f.scan();assert.ok(target.login);assert.equal(f.fill(target).ok,true);
-    assert.equal(f.u.value,username);assert.equal(f.others[0].value,'');
+test('explicit autocomplete username remains authoritative over model scores', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [
+        { id: 'other', class: 'login username signin signon' }
+    ]);
+    const target = f.scan();
+    assert.ok(target.login);
+    assert.equal(f.fill(target).ok, true);
+    assert.equal(f.u.value, username);
+    assert.equal(f.others[0].value, '');
 });
-test('a readonly remembered identity must match before any password is filled',()=>{
-    for (const remembered of [username,'different@example.invalid']) {
-        const f=fixture();f.u.readOnly=true;f.u.value=remembered;const target=f.scan();assert.ok(target.login);
-        const result=f.fill(target);assert.equal(result.ok,remembered===username);
-        assert.equal(f.u.value,remembered);assert.equal(f.p.value,remembered===username?password:'');
+test('a readonly remembered identity must match before any password is filled', () => {
+    for (const remembered of [username, 'different@example.invalid']) {
+        const f = fixture();
+        f.u.readOnly = true;
+        f.u.value = remembered;
+        const target = f.scan();
+        assert.ok(target.login);
+        const result = f.fill(target);
+        assert.equal(result.ok, remembered === username);
+        assert.equal(f.u.value, remembered);
+        assert.equal(f.p.value, remembered === username ? password : '');
     }
 });
-test('an offscreen remembered identity must match before any password is filled',()=>{
-    const f=fixture();f.u.value='different@example.invalid';
-    f.u.getBoundingClientRect=()=>({left:20,right:180,top:-40,bottom:-20,width:160,height:20});
-    const target=f.scan();assert.ok(target.login);assert.equal(f.fill(target).ok,false);assert.equal(f.p.value,'');
+test('an offscreen remembered identity must match before any password is filled', () => {
+    const f = fixture();
+    f.u.value = 'different@example.invalid';
+    f.u.getBoundingClientRect = () => ({
+        left: 20,
+        right: 180,
+        top: -40,
+        bottom: -20,
+        width: 160,
+        height: 20
+    });
+    const target = f.scan();
+    assert.ok(target.login);
+    assert.equal(f.fill(target).ok, false);
+    assert.equal(f.p.value, '');
 });
-test('explicit native account choice may fill a username-only target without prior DOM interaction',()=>{
-    const f=fixture();f.p.remove();assert.equal(f.scan(false,true).login,null);
-    const target=f.scan(false,true,false,origin,'test-token',null,true);assert.equal(target.login?.kind,'username');
-    assert.equal(f.fill(target,{automatic:false}).ok,true);assert.equal(f.u.value,username);
-    assert.equal(f.scan(false,true).candidate,null);
+test('explicit native account choice may fill a username-only target without prior DOM interaction', () => {
+    const f = fixture();
+    f.p.remove();
+    assert.equal(f.scan(false, true).login, null);
+    const target = f.scan(false, true, false, origin, 'test-token', null, true);
+    assert.equal(target.login?.kind, 'username');
+    assert.equal(f.fill(target, { automatic: false }).ok, true);
+    assert.equal(f.u.value, username);
+    assert.equal(f.scan(false, true).candidate, null);
 });
-test('a manual fill lease cannot authorize an automatic username fill',()=>{
-    const f=fixture();f.p.remove();const target=f.scan(false,true,false,origin,'test-token',null,true);
-    assert.ok(target.login);assert.equal(f.fill(target,{automatic:true}).ok,false);assert.equal(f.u.value,'');
+test('a manual fill lease cannot authorize an automatic username fill', () => {
+    const f = fixture();
+    f.p.remove();
+    const target = f.scan(false, true, false, origin, 'test-token', null, true);
+    assert.ok(target.login);
+    assert.equal(f.fill(target, { automatic: true }).ok, false);
+    assert.equal(f.u.value, '');
 });
-test('username events cannot move or replace a password into another semantic form',()=>{
-    for (const replace of [false,true]) {
-        const f=fixture();
-        const first=new f.Element('div',{role:'form',id:'first'},f.body);
-        const second=new f.Element('div',{role:'form',id:'second'},f.body);
-        f.form.children=[];
-        for (const field of [f.u,f.p,f.button]) { field.parentElement=first;first.children.push(field); }
-        f.document.activeElement=f.u;
-        const target=f.scan();assert.ok(target.login);
-        let destination=f.p, changed=false;
-        f.u.dispatchEvent=()=>{
-            if(changed) return;changed=true;
-            first.children=first.children.filter(field=>field!==f.p);
-            if(replace) {
-                f.p.remove();destination=new f.p.constructor({...f.p.attributes},second);
+test('username events cannot move or replace a password into another semantic form', () => {
+    for (const replace of [false, true]) {
+        const f = fixture();
+        const first = new f.Element('div', { role: 'form', id: 'first' }, f.body);
+        const second = new f.Element('div', { role: 'form', id: 'second' }, f.body);
+        f.form.children = [];
+        for (const field of [f.u, f.p, f.button]) {
+            field.parentElement = first;
+            first.children.push(field);
+        }
+        f.document.activeElement = f.u;
+        const target = f.scan();
+        assert.ok(target.login);
+        let destination = f.p,
+            changed = false;
+        f.u.dispatchEvent = () => {
+            if (changed) return;
+            changed = true;
+            first.children = first.children.filter((field) => field !== f.p);
+            if (replace) {
+                f.p.remove();
+                destination = new f.p.constructor({ ...f.p.attributes }, second);
             } else {
-                f.p.parentElement=second;second.children.push(f.p);
+                f.p.parentElement = second;
+                second.children.push(f.p);
             }
         };
-        assert.equal(f.fill(target,{automatic:false}).ok,false);
-        assert.equal(destination.value,'');
+        assert.equal(f.fill(target, { automatic: false }).ok, false);
+        assert.equal(destination.value, '');
     }
 });
-test('a disconnected semantic form rejects a replacement password elsewhere',()=>{
-    const f=fixture();
-    const group=new f.Element('div',{role:'form'},f.body);
-    f.form.children=[];
-    for (const field of [f.u,f.p,f.button]) { field.parentElement=group;group.children.push(field); }
-    f.document.activeElement=f.u;
-    const target=f.scan();assert.ok(target.login);
-    let destination=null;
-    f.u.dispatchEvent=()=>{
-        if(destination) return;
-        group.children=group.children.filter(field=>field!==f.u);
-        f.u.parentElement=f.body;f.body.children.push(f.u);
-        group.remove();destination=new f.p.constructor({...f.p.attributes},f.body);
+test('a disconnected semantic form rejects a replacement password elsewhere', () => {
+    const f = fixture();
+    const group = new f.Element('div', { role: 'form' }, f.body);
+    f.form.children = [];
+    for (const field of [f.u, f.p, f.button]) {
+        field.parentElement = group;
+        group.children.push(field);
+    }
+    f.document.activeElement = f.u;
+    const target = f.scan();
+    assert.ok(target.login);
+    let destination = null;
+    f.u.dispatchEvent = () => {
+        if (destination) return;
+        group.children = group.children.filter((field) => field !== f.u);
+        f.u.parentElement = f.body;
+        f.body.children.push(f.u);
+        group.remove();
+        destination = new f.p.constructor({ ...f.p.attributes }, f.body);
     };
-    assert.equal(f.fill(target,{automatic:false}).ok,false);
-    assert.equal(destination.value,'');
+    assert.equal(f.fill(target, { automatic: false }).ok, false);
+    assert.equal(destination.value, '');
 });
-test('a password replacement in the same live semantic form still fills',()=>{
-    const f=fixture();
-    const group=new f.Element('div',{role:'form'},f.body);
-    f.form.children=[];
-    for (const field of [f.u,f.p,f.button]) { field.parentElement=group;group.children.push(field); }
-    f.document.activeElement=f.u;
-    const target=f.scan();assert.ok(target.login);
-    let destination=null;
-    f.u.dispatchEvent=()=>{
-        if(destination) return;
-        f.p.remove();destination=new f.p.constructor({...f.p.attributes},group);
+test('a password replacement in the same live semantic form still fills', () => {
+    const f = fixture();
+    const group = new f.Element('div', { role: 'form' }, f.body);
+    f.form.children = [];
+    for (const field of [f.u, f.p, f.button]) {
+        field.parentElement = group;
+        group.children.push(field);
+    }
+    f.document.activeElement = f.u;
+    const target = f.scan();
+    assert.ok(target.login);
+    let destination = null;
+    f.u.dispatchEvent = () => {
+        if (destination) return;
+        f.p.remove();
+        destination = new f.p.constructor({ ...f.p.attributes }, group);
     };
-    assert.equal(f.fill(target,{automatic:false}).ok,true);
-    assert.equal(destination.value,password);
+    assert.equal(f.fill(target, { automatic: false }).ok, true);
+    assert.equal(destination.value, password);
 });
 
-test('unrelated notification on a new document is not a login failure',()=>{
-    const f=fixture();f.form.remove();
-    const alert=new f.Element('div',{role:'alert'},f.body);alert.textContent='Your dashboard is ready';
-    assert.equal(f.scan(true,true,true).state,'gone');
-    alert.textContent='Incorrect username or password';
-    assert.equal(f.scan(true,true,true).state,'error');
+test('unrelated notification on a new document is not a login failure', () => {
+    const f = fixture();
+    f.form.remove();
+    const alert = new f.Element('div', { role: 'alert' }, f.body);
+    alert.textContent = 'Your dashboard is ready';
+    assert.equal(f.scan(true, true, true).state, 'gone');
+    alert.textContent = 'Incorrect username or password';
+    assert.equal(f.scan(true, true, true).state, 'error');
 });
-test('OTP challenge without autocomplete keeps login pending',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'app_totp',type:'text'}]);
-    f.p.remove();f.u.remove();
-    assert.equal(f.scan(true,true,true).state,'login');
+test('OTP challenge without autocomplete keeps login pending', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [
+        { id: 'app_totp', type: 'text' }
+    ]);
+    f.p.remove();
+    f.u.remove();
+    assert.equal(f.scan(true, true, true).state, 'login');
 });
-test('hidden password or OTP does not block a completed document',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[{id:'app_totp',type:'text'}]);
-    f.p.attributes['aria-hidden']='true';f.others[0].attributes.hidden='';
-    assert.equal(f.scan(true,true,true).state,'gone');
+test('hidden password or OTP does not block a completed document', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [
+        { id: 'app_totp', type: 'text' }
+    ]);
+    f.p.attributes['aria-hidden'] = 'true';
+    f.others[0].attributes.hidden = '';
+    assert.equal(f.scan(true, true, true).state, 'gone');
 });
-test('late WebChannel initialization delivers an already submitted candidate with original timestamp',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[],true);f.scan();
-    f.enter();f.emit('click',f.button);assert.equal(f.bridgeCalls.length,0);
-    f.connectBridge();assert.equal(f.bridgeCalls.length,1);
-    const result=f.scan();assertCandidate(result);
-    assert.equal(f.bridgeCalls[0][0],'test-token');
-    assert.equal(f.bridgeCalls[0][1],result.documentId);
-    assert.equal(f.bridgeCalls[0][2],origin);
-    assert.equal(f.bridgeCalls[0][3],username);
-    assert.equal(f.bridgeCalls[0][4],password);
-    assert.equal(f.bridgeCalls[0][5],result.candidate.submitted);
+test('late WebChannel initialization delivers an already submitted candidate with original timestamp', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [], true);
+    f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    assert.equal(f.bridgeCalls.length, 0);
+    f.connectBridge();
+    assert.equal(f.bridgeCalls.length, 1);
+    const result = f.scan();
+    assertCandidate(result);
+    assert.equal(f.bridgeCalls[0][0], 'test-token');
+    assert.equal(f.bridgeCalls[0][1], result.documentId);
+    assert.equal(f.bridgeCalls[0][2], origin);
+    assert.equal(f.bridgeCalls[0][3], username);
+    assert.equal(f.bridgeCalls[0][4], password);
+    assert.equal(f.bridgeCalls[0][5], result.candidate.submitted);
 });
-test('late WebChannel initialization cannot deliver after disarm',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[],true);f.scan();
-    f.enter();f.emit('click',f.button);f.agent.disarm();f.connectBridge();
-    assert.equal(f.bridgeCalls.length,0);
+test('late WebChannel initialization cannot deliver after disarm', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [], true);
+    f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    f.agent.disarm();
+    f.connectBridge();
+    assert.equal(f.bridgeCalls.length, 0);
 });
-test('late WebChannel initialization delivers a trusted username step with its original scope and timestamp',()=>{
-    const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[],true);f.p.remove();
-    const first=f.scan(true,false);f.type(f.u,username);f.emit('click',f.button);
-    assert.equal(f.usernameBridgeCalls.length,0);f.connectBridge();
-    assert.equal(f.usernameBridgeCalls.length,1);
-    const result=f.scan(true,false);
-    assert.deepEqual(f.usernameBridgeCalls[0],['test-token',first.documentId,origin,username,result.usernameStep.submitted]);
-    assert.equal(result.usernameStep.username,username);assert.equal(result.candidate,null);
-    assert.equal(f.bridgeCalls.length,0);
+test('late WebChannel initialization delivers a trusted username step with its original scope and timestamp', () => {
+    const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [], true);
+    f.p.remove();
+    const first = f.scan(true, false);
+    f.type(f.u, username);
+    f.emit('click', f.button);
+    assert.equal(f.usernameBridgeCalls.length, 0);
+    f.connectBridge();
+    assert.equal(f.usernameBridgeCalls.length, 1);
+    const result = f.scan(true, false);
+    assert.deepEqual(f.usernameBridgeCalls[0], [
+        'test-token',
+        first.documentId,
+        origin,
+        username,
+        result.usernameStep.submitted
+    ]);
+    assert.equal(result.usernameStep.username, username);
+    assert.equal(result.candidate, null);
+    assert.equal(f.bridgeCalls.length, 0);
 });
-test('late username delivery rejects disarm, changed scope/origin, disabled capture, expired lease and future timestamp',()=>{
-    for (const change of [f=>f.agent.disarm(),
-        f=>f.scan(true,false,false,origin,'new-token'),f=>{f.location.origin='https://foreign.test';},
-        f=>f.scan(false,true),f=>f.advance(3600,false),f=>f.advance(-500,false)]) {
-        const f=fixture({method:'post'},{id:'u',autocomplete:'username'},[],true);f.p.remove();
-        f.scan(true,false);f.type(f.u,username);f.emit('click',f.button);
-        change(f);f.connectBridge();
-        assert.equal(f.usernameBridgeCalls.length,0);assert.equal(f.bridgeCalls.length,0);
+test('late username delivery rejects disarm, changed scope/origin, disabled capture, expired lease and future timestamp', () => {
+    for (const change of [
+        (f) => f.agent.disarm(),
+        (f) => f.scan(true, false, false, origin, 'new-token'),
+        (f) => {
+            f.location.origin = 'https://foreign.test';
+        },
+        (f) => f.scan(false, true),
+        (f) => f.advance(3600, false),
+        (f) => f.advance(-500, false)
+    ]) {
+        const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [], true);
+        f.p.remove();
+        f.scan(true, false);
+        f.type(f.u, username);
+        f.emit('click', f.button);
+        change(f);
+        f.connectBridge();
+        assert.equal(f.usernameBridgeCalls.length, 0);
+        assert.equal(f.bridgeCalls.length, 0);
     }
 });

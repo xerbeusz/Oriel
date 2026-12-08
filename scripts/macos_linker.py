@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Keep the first explicit Qt SDK rpath; forward everything else to Apple clang."""
+
 import os
 import sys
 
@@ -16,7 +17,7 @@ def deduplicate_qt_rpath(args, qt_lib):
         ("-rpath", qt_lib),
     )
     while i < len(args):
-        match = next((p for p in patterns if tuple(args[i:i + len(p)]) == p), None)
+        match = next((p for p in patterns if tuple(args[i : i + len(p)]) == p), None)
         if match is None:
             result.append(args[i])
             i += 1

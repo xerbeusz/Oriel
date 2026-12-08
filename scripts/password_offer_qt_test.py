@@ -9,6 +9,7 @@ The harness wires TabSurface's navigation/loading callbacks; it does not launch
 the complete Main/TabSurface application or the Rust backend.
 No real credentials, installed profile, Keychain, or external sites are used.
 """
+
 import json
 import ssl
 import subprocess
@@ -50,7 +51,9 @@ class Driver(QObject):
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.hostname:
             return ""
-        return f"https://{parsed.hostname}" + (f":{parsed.port}" if parsed.port and parsed.port != 443 else "")
+        return f"https://{parsed.hostname}" + (
+            f":{parsed.port}" if parsed.port and parsed.port != 443 else ""
+        )
 
     @Slot(str, str)
     def vaultCall(self, operation, args):
@@ -96,16 +99,23 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 <input id=p name=password type=password autocomplete=current-password>
                 <button id=go>Sign in</button></form>{auxiliary}''')
         elif self.path.startswith("/done"):
-            frames = "".join(f'<iframe src="/blank?frame={i}" width=80 height=40></iframe>' for i in range(30)) if "frames" in self.path else ""
+            frames = (
+                "".join(
+                    f'<iframe src="/blank?frame={i}" width=80 height=40></iframe>'
+                    for i in range(30)
+                )
+                if "frames" in self.path
+                else ""
+            )
             self.send("<!doctype html><h1>Signed in</h1>" + frames)
         elif self.path == "/identifier":
-            self.send('''<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
+            self.send("""<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
                 <form method=post action=/identity-session><input id=u name=username autocomplete=username>
-                <button id=go>Continue</button></form>''')
+                <button id=go>Continue</button></form>""")
         elif self.path == "/password":
-            self.send('''<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
+            self.send("""<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
                 <form method=post action=/session><input id=p name=password type=password autocomplete=current-password>
-                <button id=go>Sign in</button></form>''')
+                <button id=go>Sign in</button></form>""")
         elif self.path == "/iframe-host":
             self.send('<!doctype html><iframe src="/login" width=800 height=600></iframe>')
         elif self.path.startswith("/blank"):
@@ -133,6 +143,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
 class NativeOfferTests(unittest.TestCase):
     HARNESS = ROOT / "scripts/fixtures/LoginOfferHarness.qml"
     SERVER_HANDLER = FixtureHandler
+
     @classmethod
     def setUpClass(cls):
         qInstallMessageHandler(qt_message)
@@ -142,9 +153,29 @@ class NativeOfferTests(unittest.TestCase):
         cls.addClassCleanup(cls.directory.cleanup)
         folder = Path(cls.directory.name)
         cert, key = folder / "cert.pem", folder / "key.pem"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key),
-                        "-out", str(cert), "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                str(key),
+                "-out",
+                str(cert),
+                "-days",
+                "1",
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), cls.SERVER_HANDLER)
         cls.server.daemon_threads = True
         cls.server.submissions = []
@@ -164,7 +195,9 @@ class NativeOfferTests(unittest.TestCase):
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("fixtureOrigin", self.origin)
         self.engine.rootContext().setContextProperty("fixtureDriver", self.driver)
-        self.engine.rootContext().setContextProperty("fixtureWebAuthGuardEnabled", getattr(self, "WEB_AUTH_GUARD", True))
+        self.engine.rootContext().setContextProperty(
+            "fixtureWebAuthGuardEnabled", getattr(self, "WEB_AUTH_GUARD", True)
+        )
         self.engine.load(QUrl.fromLocalFile(str(self.HARNESS)))
         self.assertTrue(self.engine.rootObjects(), "QML harness failed to load: " + "\n".join(LOGS))
         self.window = self.engine.rootObjects()[0]
@@ -194,29 +227,52 @@ class NativeOfferTests(unittest.TestCase):
         return result.get("value")
 
     def click(self, selector, child=False):
-        point = self.evaluate(f"(()=>{{const r=document.querySelector({json.dumps(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}})()", child=child)
+        point = self.evaluate(
+            f"(()=>{{const r=document.querySelector({json.dumps(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}})()",
+            child=child,
+        )
         if child:
-            offset = self.evaluate("(()=>{const f=document.querySelector('iframe'),r=f.getBoundingClientRect();return [r.x+f.clientLeft,r.y+f.clientTop]})()")
+            offset = self.evaluate(
+                "(()=>{const f=document.querySelector('iframe'),r=f.getBoundingClientRect();return [r.x+f.clientLeft,r.y+f.clientTop]})()"
+            )
             point = [point[0] + offset[0], point[1] + offset[1]]
-        QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(round(point[0]), round(point[1])))
+        QTest.mouseClick(
+            self.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            QPoint(round(point[0]), round(point[1])),
+        )
         QTest.qWait(50)
 
     def type(self, selector, text, child=False):
         self.click(selector, child=child)
         for character in text:
-            QTest.keyClick(self.window, Qt.Key(ord(character.upper())), Qt.KeyboardModifier.NoModifier)
+            QTest.keyClick(
+                self.window, Qt.Key(ord(character.upper())), Qt.KeyboardModifier.NoModifier
+            )
         QTest.qWait(50)
 
     def load(self, path):
         self.window.navigate(path)
-        self.wait(lambda: not self.window.property("pageLoading") and str(self.window.property("pageUrl")).endswith(path), "Login page loads")
+        self.wait(
+            lambda: (
+                not self.window.property("pageLoading")
+                and str(self.window.property("pageUrl")).endswith(path)
+            ),
+            "Login page loads",
+        )
         self.wait(lambda: bool(self.offer.property("scopeToken")), "Controller armed")
-        self.wait(lambda: self.evaluate("Boolean(globalThis.__orielPasswordAgent)", 2), "Isolated agent installed")
+        self.wait(
+            lambda: self.evaluate("Boolean(globalThis.__orielPasswordAgent)", 2),
+            "Isolated agent installed",
+        )
         self.assertIsNone(self.evaluate("globalThis.__orielPasswordAgent"))
         self.assertEqual(self.evaluate("typeof QWebChannel", 2), "function")
         self.assertTrue(self.evaluate("typeof qt === 'object' && !!qt.webChannelTransport", 2))
         self.assertEqual(self.evaluate("typeof qt"), "undefined")
-        self.assertTrue(self.evaluate("document.hasFocus()"), "Native WebEngine view must have focus")
+        self.assertTrue(
+            self.evaluate("document.hasFocus()"), "Native WebEngine view must have focus"
+        )
 
     def login(self, query="", polling_gap=False):
         path = "/login" + ("?" + query if query else "")
@@ -233,17 +289,29 @@ class NativeOfferTests(unittest.TestCase):
         self.click("#go")
         destination = "/login" if "rejected" in query else "/done"
         destination += "?" + query if query else ""
-        self.wait(lambda: len(self.server.submissions) > previous_submissions and
-                  str(self.window.property("pageUrl")).endswith(destination) and
-                  not self.window.property("pageLoading"), "Actual POST and redirect complete")
+        self.wait(
+            lambda: (
+                len(self.server.submissions) > previous_submissions
+                and str(self.window.property("pageUrl")).endswith(destination)
+                and not self.window.property("pageLoading")
+            ),
+            "Actual POST and redirect complete",
+        )
         self.assertEqual(self.server.submissions[-1], {"username": [USER], "password": [PASSWORD]})
 
     def popup_visible(self):
-        popups = [obj for obj in self.offer.findChildren(QObject) if obj.metaObject().indexOfProperty("popupType") >= 0]
+        popups = [
+            obj
+            for obj in self.offer.findChildren(QObject)
+            if obj.metaObject().indexOfProperty("popupType") >= 0
+        ]
         return any(obj.property("visible") for obj in popups)
 
     def expect_offer(self, classification="new"):
-        self.wait(lambda: self.offer.property("classification") == classification, "Vault classification reached")
+        self.wait(
+            lambda: self.offer.property("classification") == classification,
+            "Vault classification reached",
+        )
         self.assertTrue(self.popup_visible(), "Native password popup must be visible")
 
     def test_real_post_navigation_shows_native_offer(self):
@@ -255,13 +323,23 @@ class NativeOfferTests(unittest.TestCase):
         self.assertEqual(record["username"], USER)
         self.assertEqual(record["password"], PASSWORD)
 
-        buttons = [obj for obj in self.offer.findChildren(QQuickItem)
-                   if obj.metaObject().indexOfProperty("down") >= 0 and obj.property("text") == "Zapisz" and obj.isVisible()]
+        buttons = [
+            obj
+            for obj in self.offer.findChildren(QQuickItem)
+            if obj.metaObject().indexOfProperty("down") >= 0
+            and obj.property("text") == "Zapisz"
+            and obj.isVisible()
+        ]
         self.assertEqual(len(buttons), 1)
         button = buttons[0]
         center = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
-        QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center.toPoint())
-        self.wait(lambda: any(operation == "frame_login_save" for operation, _ in self.driver.calls), "Explicit native Save sends vault request")
+        QTest.mouseClick(
+            self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center.toPoint()
+        )
+        self.wait(
+            lambda: any(operation == "frame_login_save" for operation, _ in self.driver.calls),
+            "Explicit native Save sends vault request",
+        )
         self.assertEqual(self.driver.calls[-1][1]["record"], record)
         self.wait(lambda: not self.popup_visible(), "Successful save closes native popup")
 
@@ -308,13 +386,25 @@ class NativeOfferTests(unittest.TestCase):
         self.load("/identifier")
         self.type("#u", USER)
         self.click("#go")
-        self.wait(lambda: str(self.window.property("pageUrl")).endswith("/password") and not self.window.property("pageLoading"), "Username step navigates to password document")
+        self.wait(
+            lambda: (
+                str(self.window.property("pageUrl")).endswith("/password")
+                and not self.window.property("pageLoading")
+            ),
+            "Username step navigates to password document",
+        )
         QTest.qWait(900)
         self.assertFalse(self.popup_visible())
         self.assertEqual(self.driver.calls, [])
         self.type("#p", PASSWORD)
         self.click("#go")
-        self.wait(lambda: str(self.window.property("pageUrl")).endswith("/done") and not self.window.property("pageLoading"), "Password step completes POST navigation")
+        self.wait(
+            lambda: (
+                str(self.window.property("pageUrl")).endswith("/done")
+                and not self.window.property("pageLoading")
+            ),
+            "Password step completes POST navigation",
+        )
         self.expect_offer()
         self.assertEqual(self.driver.calls[0][1]["record"]["username"], USER)
         self.assertEqual(self.driver.calls[0][1]["record"]["password"], PASSWORD)
@@ -324,26 +414,45 @@ class NativeOfferTests(unittest.TestCase):
         # queries or fill requests before the page finishes loading.
         self.window.setAutofillEnabled(True)
         self.window.navigate("/login?slow=1")
-        self.wait(lambda: self.evaluate("!!document.querySelector('#p')"), "Main form is usable before auxiliary frame load")
+        self.wait(
+            lambda: self.evaluate("!!document.querySelector('#p')"),
+            "Main form is usable before auxiliary frame load",
+        )
         self.assertTrue(self.window.property("pageLoading"))
-        self.wait(lambda: self.window.mainHasScan(), "Main document scanned while auxiliary frame is loading", timeout=2000)
+        self.wait(
+            lambda: self.window.mainHasScan(),
+            "Main document scanned while auxiliary frame is loading",
+            timeout=2000,
+        )
         self.assertTrue(self.window.property("pageLoading"))
         self.assertEqual(self.driver.calls, [], "No autofill/vault operations while loading")
         self.type("#u", USER)
         self.type("#p", PASSWORD)
         QTest.qWait(900)
         self.assertTrue(self.window.property("pageLoading"))
-        self.assertEqual(self.driver.calls, [], "Focused fields still cannot trigger autofill while loading")
+        self.assertEqual(
+            self.driver.calls, [], "Focused fields still cannot trigger autofill while loading"
+        )
         if finish_before_submit:
             self.server.slow_frame_release.set()
-            self.wait(lambda: not self.window.property("pageLoading"), "Auxiliary frame completes before submit")
+            self.wait(
+                lambda: not self.window.property("pageLoading"),
+                "Auxiliary frame completes before submit",
+            )
             QTest.qWait(900)
         self.click("#go")
         self.server.slow_frame_release.set()
-        self.wait(lambda: str(self.window.property("pageUrl")).endswith("/done?slow=1") and
-                  not self.window.property("pageLoading"), "Actual POST completes despite original slow frame")
+        self.wait(
+            lambda: (
+                str(self.window.property("pageUrl")).endswith("/done?slow=1")
+                and not self.window.property("pageLoading")
+            ),
+            "Actual POST completes despite original slow frame",
+        )
         self.expect_offer()
-        inspections = [args for operation, args in self.driver.calls if operation == "frame_login_inspect"]
+        inspections = [
+            args for operation, args in self.driver.calls if operation == "frame_login_inspect"
+        ]
         self.assertEqual(len(inspections), 1)
         self.assertEqual(inspections[0]["record"]["username"], USER)
         self.assertEqual(inspections[0]["record"]["password"], PASSWORD)
@@ -363,7 +472,10 @@ class NativeOfferTests(unittest.TestCase):
         self.type("#u", USER, child=True)
         self.type("#p", PASSWORD, child=True)
         self.click("#go", child=True)
-        self.wait(lambda: self.evaluate("location.pathname", child=True) == "/done", "Iframe POST navigation completes")
+        self.wait(
+            lambda: self.evaluate("location.pathname", child=True) == "/done",
+            "Iframe POST navigation completes",
+        )
         self.expect_offer()
 
     def test_rejected_login_does_not_offer_to_save(self):
@@ -377,35 +489,68 @@ class NativeOfferTests(unittest.TestCase):
         self.window.setProperty("fillUsername", username)
         self.window.setPrivate(private)
         self.window.navigate(path)
-        self.wait(lambda: not self.window.property("pageLoading") and
-                  str(self.window.property("pageUrl")).endswith(path), "Manual-fill target loads")
-        self.wait(lambda: self.evaluate("!!document.querySelector('form')") and not self.window.property("pageLoading"), "Actual manual-fill form document is loaded")
+        self.wait(
+            lambda: (
+                not self.window.property("pageLoading")
+                and str(self.window.property("pageUrl")).endswith(path)
+            ),
+            "Manual-fill target loads",
+        )
+        self.wait(
+            lambda: (
+                self.evaluate("!!document.querySelector('form')")
+                and not self.window.property("pageLoading")
+            ),
+            "Actual manual-fill form document is loaded",
+        )
         QTest.qWait(900)
         self.assertEqual(self.driver.calls, [], "Disabled automatic fill makes no vault queries")
         submissions = len(self.server.submissions)
         button = self.window.findChild(QQuickItem, "manualFillButton")
         point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
-        QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint())
-        self.wait(lambda: any(operation == "frame_fill" for operation, _ in self.driver.calls), "Explicit native action requests the selected account")
+        QTest.mouseClick(
+            self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint()
+        )
+        self.wait(
+            lambda: any(operation == "frame_fill" for operation, _ in self.driver.calls),
+            "Explicit native action requests the selected account",
+        )
         self.wait(lambda: "toast" in self.driver.events, "Manual fill finishes")
         self.assertEqual([operation for operation, _ in self.driver.calls], ["frame_fill"])
         self.assertTrue(self.driver.calls[0][1]["manual"])
-        self.assertEqual(len(self.server.submissions), submissions, "Manual fill never submits the form")
+        self.assertEqual(
+            len(self.server.submissions), submissions, "Manual fill never submits the form"
+        )
 
     def test_manual_fill_works_with_automatic_fill_disabled(self):
         self.manual_fill()
-        self.assertEqual(self.evaluate("[document.querySelector('#u').value,document.querySelector('#p').value]"), [USER, PASSWORD])
+        self.assertEqual(
+            self.evaluate(
+                "[document.querySelector('#u').value,document.querySelector('#p').value]"
+            ),
+            [USER, PASSWORD],
+        )
 
     def test_private_tab_explicit_fill_does_not_enable_automatic_capture(self):
         self.manual_fill(private=True)
-        self.assertEqual(self.evaluate("[document.querySelector('#u').value,document.querySelector('#p').value]"), [USER, PASSWORD])
+        self.assertEqual(
+            self.evaluate(
+                "[document.querySelector('#u').value,document.querySelector('#p').value]"
+            ),
+            [USER, PASSWORD],
+        )
         self.assertFalse(self.offer.property("captureEnabled"))
         self.assertFalse(self.offer.property("fillEnabled"))
         self.assertFalse(self.popup_visible())
 
     def test_manual_fill_rejects_mismatched_readonly_identity(self):
         self.manual_fill(path="/login?readonly=1", username="differentuser")
-        self.assertEqual(self.evaluate("[document.querySelector('#u').value,document.querySelector('#p').value]"), [USER, ""])
+        self.assertEqual(
+            self.evaluate(
+                "[document.querySelector('#u').value,document.querySelector('#p').value]"
+            ),
+            [USER, ""],
+        )
 
     def test_manual_fill_supports_username_only_stage(self):
         self.manual_fill(path="/identifier")

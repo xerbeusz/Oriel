@@ -19,16 +19,28 @@ import ui_localization
 
 MACHO_MAGIC = {
     bytes.fromhex(value)
-    for value in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")
+    for value in (
+        "feedface",
+        "cefaedfe",
+        "feedfacf",
+        "cffaedfe",
+        "cafebabe",
+        "bebafeca",
+        "cafebabf",
+        "bfbafeca",
+    )
 }
 SYSTEM_PREFIXES = ("/System/Library/", "/usr/lib/")
 
 
 def run(arguments, *, capture=False, env=None):
     return subprocess.run(
-        [str(argument) for argument in arguments], check=True, text=True,
+        [str(argument) for argument in arguments],
+        check=True,
+        text=True,
         stdout=subprocess.PIPE if capture else None,
-        stderr=subprocess.PIPE if capture else None, env=env,
+        stderr=subprocess.PIPE if capture else None,
+        env=env,
     ).stdout
 
 
@@ -80,14 +92,16 @@ def check_minimum_macos(binary, declared):
     versions = []
     for index, line in enumerate(lines):
         if line.strip() in {"cmd LC_BUILD_VERSION", "cmd LC_VERSION_MIN_MACOSX"}:
-            for following in lines[index + 1:index + 7]:
+            for following in lines[index + 1 : index + 7]:
                 match = re.match(r"\s*(?:minos|version) ([\d.]+)$", following)
                 if match:
                     versions.append(match.group(1))
                     break
     for value in versions:
         if version_tuple(value) > version_tuple(declared):
-            raise RuntimeError(f"{binary.name} requires macOS {value}, above the advertised {declared}")
+            raise RuntimeError(
+                f"{binary.name} requires macOS {value}, above the advertised {declared}"
+            )
 
 
 def nearest_app(path, outer_bundle):
@@ -104,7 +118,7 @@ def rpaths(path):
     result = []
     for index, line in enumerate(lines):
         if line.strip() == "cmd LC_RPATH":
-            for value in lines[index + 1:index + 5]:
+            for value in lines[index + 1 : index + 5]:
                 match = re.match(r"\s*path (.+) \(offset \d+\)", value)
                 if match:
                     result.append(match.group(1))
@@ -139,8 +153,11 @@ def check_dependencies(bundle, binaries):
             if reference.startswith(SYSTEM_PREFIXES):
                 continue
             if reference.startswith("@rpath/"):
-                tail = reference[len("@rpath/"):]
-                candidates = [expand_path(value, loader, executable) / tail for value, loader, executable in paths]
+                tail = reference[len("@rpath/") :]
+                candidates = [
+                    expand_path(value, loader, executable) / tail
+                    for value, loader, executable in paths
+                ]
             else:
                 candidates = [expand_path(reference, binary.parent, executable_dir)]
             valid = False
@@ -156,7 +173,10 @@ def check_dependencies(bundle, binaries):
             if not valid:
                 unresolved.append(f"{binary.relative_to(bundle)} -> {reference}")
     if unresolved:
-        raise RuntimeError("Dependencies still refer outside the application or cannot be resolved:\n" + "\n".join(unresolved[:30]))
+        raise RuntimeError(
+            "Dependencies still refer outside the application or cannot be resolved:\n"
+            + "\n".join(unresolved[:30])
+        )
 
 
 def webengine_sdk_resources(qt_root, architecture):
@@ -180,7 +200,11 @@ def webengine_sdk_resources(qt_root, architecture):
             if not source.is_file():
                 continue
             name = source.name
-            if name.startswith("v8_context_snapshot") and name.endswith(".bin") and ".debug." not in name:
+            if (
+                name.startswith("v8_context_snapshot")
+                and name.endswith(".bin")
+                and ".debug." not in name
+            ):
                 snapshots[name] = source
                 continue
             is_pack = name.startswith("qtwebengine_") and name.endswith(".pak")
@@ -222,11 +246,18 @@ def verify_webengine_resources(bundle, qt_root, architecture):
     missing = []
     for name, source in expected.items():
         original_size = source.stat().st_size
-        candidates = [path for path in deployed.get(name, []) if path.stat().st_size == original_size]
-        if not candidates or not any(sha256_file(path) == sha256_file(source) for path in candidates):
+        candidates = [
+            path for path in deployed.get(name, []) if path.stat().st_size == original_size
+        ]
+        if not candidates or not any(
+            sha256_file(path) == sha256_file(source) for path in candidates
+        ):
             missing.append(name)
     if missing:
-        raise RuntimeError("Missing or altered WebEngine resources from the selected SDK: " + ", ".join(sorted(missing)))
+        raise RuntimeError(
+            "Missing or altered WebEngine resources from the selected SDK: "
+            + ", ".join(sorted(missing))
+        )
     return len(expected)
 
 
@@ -240,7 +271,10 @@ def verify_bundle(bundle, architecture, *, verify_signature=True, qt_root=None):
         raise RuntimeError("The deployed application is missing the Cocoa Qt platform plugin")
     if not any("QtWebEngineCore.framework" in str(path) for path in binaries):
         raise RuntimeError("The deployed application is missing Qt WebEngine Core")
-    if not any(path.name in {"qtwebengine_resources.pak", "qtwebengine_resources_100p.pak"} for path in bundle.rglob("*.pak")):
+    if not any(
+        path.name in {"qtwebengine_resources.pak", "qtwebengine_resources_100p.pak"}
+        for path in bundle.rglob("*.pak")
+    ):
         raise RuntimeError("The deployed application is missing Chromium resource packs")
     if qt_root is not None:
         verify_webengine_resources(bundle, qt_root, architecture)
@@ -281,7 +315,9 @@ def sign(bundle, root, identity):
         helper_app = nearest_app(helper, bundle)
         candidates = list((helper_app / "Contents/Resources").glob("*.entitlements"))
         if len(candidates) != 1:
-            raise RuntimeError(f"Expected one Qt-supplied WebEngine entitlement file in {helper_app}")
+            raise RuntimeError(
+                f"Expected one Qt-supplied WebEngine entitlement file in {helper_app}"
+            )
         with candidates[0].open("rb") as source:
             if not isinstance(plistlib.load(source), dict):
                 raise RuntimeError("Invalid Qt WebEngine entitlements")
@@ -304,7 +340,13 @@ def sign(bundle, root, identity):
 
     for binary in binaries:
         sign_one(binary)
-    containers = [path for path in bundle.rglob("*") if path.is_dir() and not path.is_symlink() and path.suffix in {".framework", ".app", ".xpc", ".bundle"}]
+    containers = [
+        path
+        for path in bundle.rglob("*")
+        if path.is_dir()
+        and not path.is_symlink()
+        and path.suffix in {".framework", ".app", ".xpc", ".bundle"}
+    ]
     for container in sorted(containers, key=lambda path: len(path.parts), reverse=True):
         sign_one(container)
     sign_one(bundle)
@@ -328,7 +370,9 @@ def main():
     check_architecture(binary, arguments.arch)
     identity = os.environ.get("ORIEL_SIGN_IDENTITY", "-").strip()
     if not identity:
-        raise RuntimeError("ORIEL_SIGN_IDENTITY must be a signing identity or '-' for local ad-hoc signing")
+        raise RuntimeError(
+            "ORIEL_SIGN_IDENTITY must be a signing identity or '-' for local ad-hoc signing"
+        )
     deployment_tool = qt_root / "bin/macdeployqt"
     if not deployment_tool.is_file():
         raise RuntimeError(f"Missing deployment tool: {deployment_tool}")
@@ -357,7 +401,13 @@ def main():
         icon(root, resources, staging)
         # Include available project notices in the bundle as well as Qt's own
         # framework resources. License obligations remain visible to distributors.
-        for filename in ("LICENSE", "THIRD-PARTY-NOTICES.md", "ORIEL-RELEASE-NOTICES.md", "FEATURES.md", "PRIVACY.md"):
+        for filename in (
+            "LICENSE",
+            "THIRD-PARTY-NOTICES.md",
+            "ORIEL-RELEASE-NOTICES.md",
+            "FEATURES.md",
+            "PRIVACY.md",
+        ):
             source = root / filename
             if source.is_file():
                 shutil.copy2(source, resources / filename)
@@ -367,7 +417,13 @@ def main():
             # report, local paths, private files or unreviewed evidence.
             license_dest = resources / "Licenses"
             license_dest.mkdir(exist_ok=True)
-            for filename in ("GPL-3.0.txt", "LGPL-3.0.txt", "LGPL-2.1.txt", "MPL-2.0.txt", "Apache-2.0.txt"):
+            for filename in (
+                "GPL-3.0.txt",
+                "LGPL-3.0.txt",
+                "LGPL-2.1.txt",
+                "MPL-2.0.txt",
+                "Apache-2.0.txt",
+            ):
                 shutil.copy2(legal / filename, license_dest / filename)
         bergamot = root / "assets/translation/vendor/bergamot"
         if bergamot.is_dir():
@@ -376,8 +432,9 @@ def main():
             for filename in ("LICENSE", "GLASS-NOTICE.txt"):
                 shutil.copy2(bergamot / filename, notices / filename)
             shutil.copy2(root / "assets/translation/ORIEL-NOTICE.md", notices / "ORIEL-NOTICE.md")
-        modules, qml_files = runtime.deploy(bundle, qt_root, root, logs, is_macho,
-                                            arguments.arch, check_architecture)
+        modules, qml_files = runtime.deploy(
+            bundle, qt_root, root, logs, is_macho, arguments.arch, check_architecture
+        )
         ui_localization.stage_qt_catalogs(qt_root, resources, languages)
         with (contents / "Info.plist").open("rb") as source:
             if plistlib.load(source).get("CFBundleLocalizations") != languages:
@@ -409,26 +466,42 @@ def main():
             runtime.verify_links(output_bundle)
             runtime.verify_modules(output_bundle, qml_files, modules, is_macho)
             verify_bundle(output_bundle, arguments.arch, qt_root=qt_root)
-            runtime.verify_clean_launch(output_bundle, logs, qt_root,
-                {lang: ui_localization.load_catalog(root / "qml/i18n" / (lang + ".json")) for lang in languages})
+            runtime.verify_clean_launch(
+                output_bundle,
+                logs,
+                qt_root,
+                {
+                    lang: ui_localization.load_catalog(root / "qml/i18n" / (lang + ".json"))
+                    for lang in languages
+                },
+            )
             # Recheck the exact copy after its real startup, before publication.
             runtime.clean_metadata(output_bundle)
             run(["codesign", "--verify", "--deep", "--strict", output_bundle])
         except BaseException as build_error:
             # Report the primary failure before best-effort cleanup. A delayed
             # Chromium helper or filesystem writer must not mask that failure.
-            print(f"Candidate verification failed: {build_error}; diagnostics: {logs}",
-                  file=sys.stderr, flush=True)
+            print(
+                f"Candidate verification failed: {build_error}; diagnostics: {logs}",
+                file=sys.stderr,
+                flush=True,
+            )
             try:
                 shutil.rmtree(output_folder)
             except OSError as cleanup_error:
-                print(f"NOTE: failed candidate cleanup: {cleanup_error}; unpublished candidate: {output_folder}",
-                      file=sys.stderr, flush=True)
+                print(
+                    f"NOTE: failed candidate cleanup: {cleanup_error}; unpublished candidate: {output_folder}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             raise
         report = {
-            "application": "Oriel Browser", "architecture": arguments.arch,
+            "application": "Oriel Browser",
+            "architecture": arguments.arch,
             "ui_languages": languages,
-            "qt_version": run([qt_root / "bin/qmake", "-query", "QT_VERSION"], capture=True).strip(),
+            "qt_version": run(
+                [qt_root / "bin/qmake", "-query", "QT_VERSION"], capture=True
+            ).strip(),
             "minimum_macos": arguments.minimum_macos,
             "native_macho_files_verified": len(binaries),
             "qml_modules_verified": len(modules),
@@ -462,7 +535,10 @@ def main():
             raise
         print(f"PASS — standalone candidate: {output_bundle}", flush=True)
         print(f"ZIP: {archive}\nDiagnostics: {logs}", flush=True)
-        print("Existing installed application has not been replaced. Visual/manual acceptance remains required.", flush=True)
+        print(
+            "Existing installed application has not been replaced. Visual/manual acceptance remains required.",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
