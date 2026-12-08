@@ -34,7 +34,9 @@ This is a continuation of Oriel, with existing state and file formats retained.
    retained history and bookmark records without cloning their strings.
 3. Items 10–12: native backend build, actual-app regression and sustained workload,
    including actual PDF/embed pixels and optional verified model inference.
-4. Reproducible source archive, clean-extraction checks, final evidence and handoff.
+4. Source-only inventory and local build handoff.
+5. User-requested advanced regression gate in the ordinary Mac build (Task 6).
+6. Final review, native CI, reproducible source archive and clean-extraction checks.
 
 The first two changes share the command boundary and must be implemented
 sequentially. The native task tests the resulting producer/consumer contracts.
@@ -259,6 +261,51 @@ a draft completion branch/PR, preserve verified source provenance, and deliver a
 actual source download plus separate evidence. Git-backed source stays in Git;
 standalone private evidence is saved separately.
 
+Implementation scope for this task is the source-only handoff. Root owns the
+final measurements, publication, archive creation and independent verification.
+Use the bounded design in
+`/workspace/scratch/effcfeb2da68/verification/completion-source-handoff-design.md`.
+Add one small `scripts/source_inventory.py` shared by `check-source.py`,
+`full_app_auth_qt_test.py` and the native runner's source provenance. Use Git only
+when its actual top-level root is exactly this project (including worktrees);
+preserve working-file behavior in that case and never silently fall back on a
+Git error. Otherwise require and verify `SOURCE-MANIFEST.json`. An enclosing
+unrelated Git repository must not supply this project's inventory.
+
+The export manifest has exactly `schema_version`, `commit`, `tree`, `files`.
+Version is integer 1. Commit and tree are full lowercase 40-hex IDs. Files are
+sorted by path; each has exactly `path`, `mode`, `size`, `sha256`, with mode
+string `100644` or `100755`, a nonnegative integer size and full lowercase
+SHA-256. The manifest excludes itself. Verify unique safe normalized relative
+paths, regular files, no symlink components, byte sizes/hashes and executable
+classification. Malformed/missing/mismatched exports fail clearly; no silent
+empty inventory or blanket filesystem walk. Return only recorded sources, so
+unlisted private/download/build files cannot enter auth's copy. Preserve
+`copy2` executable behavior and its explicit PackageSmoke replacement; verify
+the original before copying, and do not copy the manifest into the derived
+auth-driver tree. Normal builds may compile local edits; integrity-dependent
+checks must say an edited export is no longer the unchanged archived source.
+
+Propagate setup's selected Python through `ORIEL_PYTHON` into the build. Resolve
+and validate `${ORIEL_PYTHON:-python3}` once in build-macos and use it for its
+Python invocations. Keep the linker's PATH `python3` prerequisite, with no new
+shim/environment framework. Polish guide: Python 3.11+ as `python3`, native
+Terminal without Rosetta, macOS 14.4+, Xcode 16/macOS 15 SDK+, rustup choosing
+pinned Rust 1.100.1, Qt 6.12.1/WebEngine 6.140.0 installed by setup or a complete
+existing Qt 6.12.x, and first-build network access. Commands are
+`bash scripts/setup-macos.sh --build`, then `bash scripts/build-macos.sh`.
+Explain the exact printed `PASS — standalone candidate:` path under
+`~/Applications/Oriel Builds/`, unique `dist` ZIP/build record, and the implemented
+isolated native runner commands. Label history replay/release provenance as
+Git-only; preserve the existing formal version numbers. Task 6 will add the
+newly requested mandatory advanced build gate after this source-only task.
+
+Focused tests use real temporary trees for Git/no-Git inventory, parent-repo
+confusion, malformed/duplicate/unsafe paths, missing/wrong bytes/modes, symlinks,
+unlisted private exclusion and auth's copied executable. Root creates the ZIP
+from the final immutable commit using git archive plus this one generated
+manifest. No generic export framework is needed in the product repository.
+
 ## Task 5 — Share retained history and bookmark records
 
 This bounded addition follows Tasks 1–2 and precedes Task 3's final native runs.
@@ -306,3 +353,83 @@ Root will rerun the same public-Core cases with the unchanged harness and the
 same baseline-generated seeds, including no-op, active/inactive profiles and
 full history. Stop after the concrete measured cost is addressed; do not broaden
 this into a new data architecture. Self-review, commit and report.
+
+## Task 6 — Gate ordinary builds on the reconstruction's regressions
+
+The user explicitly requested an advanced test inside the source build script.
+Implement it after Task 4, using the bounded design at
+`/workspace/scratch/effcfeb2da68/verification/completion-rebuild-gate-design.md`.
+This is an automatic build gate, not a browser setting or an optional claim.
+The existing normal startup, privacy and lifecycle policy remain authoritative.
+
+Add a standard-library `scripts/validate_rebuild.py` taking mutually exclusive
+`--app` or `--binary`, required new/empty `--output`, and optional
+`--fixture-cache`. The packager uses the exact signed, relocated `.app` already
+verified by its existing clean-launch check. The binary form runs the same gate
+on Linux. Do not add duration/skip/private-document/command overrides to this
+build interface. Use the selected Python interpreter and ordinary Cargo.
+Run `cargo test --locked -p oriel-core` once, then the strict native runner for
+180 observation seconds with required verified PDF.js and real enpl fixtures.
+Core tests cover persistence/flush/restart/privacy and structural sharing;
+native tests cover the actual app and its controls. Do not replace either with
+spelling assertions, simulated outcomes, universal timing or memory thresholds.
+
+Add one native `local-page-publication` phase after the loaded background title
+and pin settle, before closing that tab. Through production `app.updatePage`,
+change only its title and verify exactly one revision, the target record/surface
+update, and stable root-state, tab-array and unrelated surface-state identity.
+Require this phase in the existing runner; do not duplicate its pixel/lifecycle
+oracle or marker parser in the coordinator. Pass both external fixture paths so
+the four PDF modes and two real inference jobs cannot be silently skipped.
+
+Record a small atomic `rebuild.json` with source identity, tested executable
+SHA-256, finite phase states/elapsed times/actual child exit codes, concise
+failure and relative diagnostic paths. Require child success plus fresh native
+summary `result=passed`, `exitCode=0`, performance mode, 180 seconds, matching
+binary and provenance, no skipped phases, and the runner's complete result.
+Missing/malformed/stale summaries fail. A killed parent may leave running state,
+which must not be accepted. Bound subprocess waits and output; preserve failure
+diagnostics and reap only owned children. No personal profile is used.
+
+Fixture acquisition is specific to these four public immutable objects. Use a
+private cache outside source (`~/Library/Caches/OrielBuild` on Mac, XDG cache on
+Linux), recheck size/SHA on every hit, fetch misses/corruption once to private
+temporary files with finite network/total deadlines, and atomically replace only
+verified complete bytes. A fully verified preseeded cache uses no network.
+Pin official PDF.js tarball 5.4.624 at
+`https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-5.4.624.tgz`, 9,968,929 bytes,
+SHA256 `5c387457cd03cc2e7b9c9b1ed642e8148d1ba44c3b8e5b5b771526feb24b61b9`.
+Copy only regular package.json, the runner's two pinned build modules and its
+single-level standard_fonts/cmaps/wasm resources into a fresh per-run directory,
+using extractfile and bounded safe paths rather than whole-archive extraction.
+Read the model/lex/vocab enpl URL/size/SHA from the production registry; preserve
+its `<sha>.bin` naming. Verify all three before passing them to the existing
+runner. No new npm, Node, PySide or model installation in real browser storage.
+
+Invoke the gate inside macos_bundle.py's existing candidate-cleanup try, after
+verify_clean_launch and before final codesign/hash recheck and publication.
+Use sys.executable and the actual output_bundle path; no console/path scraping.
+Only then may the packager atomically publish its unique ZIP/build.json and
+print final PASS. Embed a compact advanced_rebuild summary and gate-report hash
+in the build record without circular report dependencies. A failed gate or final
+signature/hash check must preserve diagnostics, remove its failed candidate,
+publish no new final artifacts, and retain prior successful outputs. Retain the
+existing signature/security controls and manual visual-acceptance boundary.
+
+Share verified acquisition with the Linux workflow; run this gate in place of
+its prior 180-second step, then retain the separate 900-second sustained run.
+Use only public synthetic data in CI and allowlist bounded diagnostics. Update
+the Polish guide with default coverage, roughly five minutes for a warm native
+run plus Core tests, first-use 31,574,527-byte fixture download, offline-cache
+instructions and report location. Longer Mac profiling remains a separate run.
+
+Focused tests use real temp files/loopback and small child processes: good/offline
+cache, truncated/oversize/mismatched/corrupt objects, unsafe/duplicate selected
+tar entries, required phase failure/missing/wrong summary and target digest,
+nonempty outputs, spaces in paths, and actual filesystem publication/cleanup.
+Mac operations may be replaced only at the platform boundary for portable tests;
+exercise the real publication control flow, not an independent mock packager.
+Run the common coordinator on the real ordinary Linux binary and all verified
+fixtures after its changed QML driver is rebuilt; root repeats it from the final
+fresh source extraction. Mac packaging/hardware acceptance remains unmeasured
+until the user runs the supplied build on a supported Mac. Self-review and commit.
