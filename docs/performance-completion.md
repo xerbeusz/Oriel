@@ -285,10 +285,15 @@ unlisted private/download/build files cannot enter auth's copy. Preserve
 the original before copying, and do not copy the manifest into the derived
 auth-driver tree. Normal builds may compile local edits; integrity-dependent
 checks must say an edited export is no longer the unchanged archived source.
+The native workload's provenance is observational: it may run locally edited
+source while explicitly reporting an unverified manifest, the integrity reason
+and IDs as declarations, or unknown identity if no manifest exists. Strict
+checking/copying still fails; it never reads unsafe or unlisted file contents.
 
 Propagate setup's selected Python through `ORIEL_PYTHON` into the build. Resolve
 and validate `${ORIEL_PYTHON:-python3}` once in build-macos and use it for its
-Python invocations. Keep the linker's PATH `python3` prerequisite, with no new
+Python invocations. Enforce Python 3.11+ in both setup and build, rejecting an
+explicit invalid override. Keep the linker's PATH `python3` prerequisite, with no new
 shim/environment framework. Polish guide: Python 3.11+ as `python3`, native
 Terminal without Rosetta, macOS 14.4+, Xcode 16/macOS 15 SDK+, rustup choosing
 pinned Rust 1.100.1, Qt 6.12.1/WebEngine 6.140.0 installed by setup or a complete
@@ -433,3 +438,29 @@ Run the common coordinator on the real ordinary Linux binary and all verified
 fixtures after its changed QML driver is rebuilt; root repeats it from the final
 fresh source extraction. Mac packaging/hardware acceptance remains unmeasured
 until the user runs the supplied build on a supported Mac. Self-review and commit.
+
+Include one public-Core allocation regression integration test at
+`crates/oriel-core/tests/page_update_allocations.rs`, as detailed in the read-only
+design addendum. Use a small nonallocating TLS System-allocator counter only in
+that test binary: alloc/alloc_zeroed/realloc requests and requested bytes on the
+calling thread, prebuilt inputs, unwind-safe scope, black_box and publication
+drop inside the count. Warmup, setup, assertions, snapshots, flush and worker IO
+are outside it. A known allocating control must prove the counter works.
+Test each event rather than an average: repeated identical title is zero
+requests/bytes; changed short title or loading toggle at160tabs is at most128
+requests/32KiB; insertion at3000history cap or late correction after eviction is
+at most256requests/192KiB. Verify Local/Unchanged, target, cap, order and same
+corrected visit through public APIs outside the measured scope. Record a full
+snapshot calibration without requiring future snapshots to stay expensive.
+These coarse structural bounds must be checked in Linux debug and release;
+Mac acceptance remains explicit. Any adjustment needs evidence, preserving
+sensitivity to hidden whole snapshots/deep string clones. Core's one build-gate
+invocation may use `-- --nocapture` to retain observations; no benchmark framework
+or production instrumentation, timing or whole-process-memory threshold.
+
+Provision Python3.12 explicitly in the Ubuntu22.04 native job before creating
+its installer venv, using the verified immutable setup-python v7.1.0 revision
+`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`. Its upstream action.yml uses node24
+and README requires hosted runner v2.327.1+. Preserve the sandbox-compatible
+image and record the actual Python patch. The source is the official immutable
+release at https://github.com/actions/setup-python/releases/tag/v7.1.0.
