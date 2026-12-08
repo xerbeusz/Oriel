@@ -126,11 +126,16 @@ ApplicationWindow {
         id: orielPackageSmokeLoader
         active: Qt.application.arguments.indexOf("--oriel-package-smoke-test") >= 0 && browserBackend.ready
         visible: false
-        sourceComponent: Component {
-            PackageSmoke {
-                app: root
-            }
+        property bool selected: false
+        function selectDriver() {
+            if (!active || selected)
+                return
+            selected = true
+            const performance = Qt.application.arguments.indexOf("--oriel-performance-check") >= 0
+            setSource(Qt.resolvedUrl(performance ? "PerformanceSmoke.qml" : "PackageSmoke.qml"), {app: root})
         }
+        onActiveChanged: selectDriver()
+        Component.onCompleted: selectDriver()
     }
     header: Item {
         id: frameHeader
