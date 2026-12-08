@@ -1101,7 +1101,14 @@ fn saves_replace_one_pending_version_during_commit_and_restart_at_last_durable_r
         let normal = core.profile().active_id.clone();
         core.dispatch("page_update", json!({"id":normal,"title":"in flight"}))
             .unwrap();
-        at_gate.recv().unwrap();
+        at_gate
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("writer did not take the in-flight page update");
+        if !finish_with_flush {
+            // Queue the hold before the burst. Drop will submit Stop before the
+            // worker can observe a quiet deadline for the replacement version.
+            core.writer.hold_pending_until_stop();
+        }
         assert_eq!(core.writer.pending_revision(), None);
         let mut versions = Vec::new();
         for n in 0..128 {

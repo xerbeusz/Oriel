@@ -119,3 +119,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           "$RUNNER_TEMP/pdf-qt/bin/python" scripts/lifecycle_qt_test.py
+      - name: Verify localized page publication in the tab model and delegates
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/page_publication_qt_test.py

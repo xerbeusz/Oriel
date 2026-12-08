@@ -182,6 +182,8 @@ enum Command {
     Stop,
     #[cfg(test)]
     GateNextCommit(mpsc::SyncSender<()>, mpsc::Receiver<()>),
+    #[cfg(test)]
+    WaitForStop(mpsc::Receiver<()>),
 }
 
 type Stamps = (Option<Stamp>, Option<Stamp>);
@@ -217,6 +219,8 @@ pub(crate) struct Writer {
     pending: Arc<Mutex<Option<PendingSave>>>,
     error: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
+    #[cfg(test)]
+    release_after_stop: Option<mpsc::Sender<()>>,
 }
 
 impl Writer {
@@ -251,6 +255,13 @@ impl Writer {
                         #[cfg(test)]
                         Ok(Command::GateNextCommit(reached, resume)) => {
                             gate = Some((reached, resume));
+                            continue;
+                        }
+                        #[cfg(test)]
+                        Ok(Command::WaitForStop(resume)) => {
+                            resume
+                                .recv_timeout(Duration::from_secs(5))
+                                .expect("Drop did not queue Stop while a save was pending");
                             continue;
                         }
                         Ok(Command::Flush(reply)) => (slot().take(), Some(reply), false),
@@ -291,6 +302,8 @@ impl Writer {
             pending,
             error,
             thread: Some(worker),
+            #[cfg(test)]
+            release_after_stop: None,
         })
     }
 
@@ -331,6 +344,13 @@ impl Writer {
     }
 
     #[cfg(test)]
+    pub(crate) fn hold_pending_until_stop(&mut self) {
+        let (release, resume) = mpsc::channel();
+        self.sender.send(Command::WaitForStop(resume)).unwrap();
+        self.release_after_stop = Some(release);
+    }
+
+    #[cfg(test)]
     pub(crate) fn pending_revision(&self) -> Option<u64> {
         self.pending
             .lock()
@@ -357,6 +377,10 @@ impl Writer {
 impl Drop for Writer {
     fn drop(&mut self) {
         let _ = self.sender.send(Command::Stop);
+        #[cfg(test)]
+        if let Some(release) = self.release_after_stop.take() {
+            let _ = release.send(());
+        }
         if let Some(worker) = self.thread.take() {
             let _ = worker.join();
         }
@@ -379,7 +403,9 @@ mod tests {
         let backup = directory.0.join(BACKUP_FILE);
         let (at_gate, release) = core.writer.gate_next_commit();
         core.dispatch("new_tab", json!({})).unwrap();
-        at_gate.recv().unwrap();
+        at_gate
+            .recv_timeout(Duration::from_secs(5))
+            .expect("writer did not reach the gated pre-edit commit");
         assert_eq!(core.writer.pending_revision(), None);
         let barrier = core.writer.request_flush().unwrap();
         assert_eq!(
@@ -388,7 +414,10 @@ mod tests {
         );
         fs::write(&backup, b"external backup").unwrap();
         release.send(()).unwrap();
-        let error = barrier.recv().unwrap().unwrap_err();
+        let error = barrier
+            .recv_timeout(Duration::from_secs(5))
+            .expect("flush did not acknowledge the failed backup commit")
+            .unwrap_err();
         let rev = core.data.revision;
         let next = core.dispatch("new_tab", json!({})).unwrap();
         assert_eq!(next["revision"], rev + 1);

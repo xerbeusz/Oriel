@@ -12,6 +12,7 @@ import time
 import unittest
 
 import validate_rebuild as gate
+from python_test_launcher import python_launcher
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -133,13 +134,12 @@ class GateTests(unittest.TestCase):
                         "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-qm", "fixture"],
                        cwd=checkout, check=True)
         git = self.root / "git"
-        git.write_text(
-            f"#!{sys.executable}\n"
+        git.write_text(python_launcher(
             "import os,sys,time\nfrom pathlib import Path\n"
-            "if sys.argv[1] != 'status': os.execv(os.environ['REAL_GIT'], sys.argv)\n"
+            "if sys.argv[1] != 'status': os.execv(os.environ['REAL_GIT'], [os.environ['REAL_GIT'], *sys.argv[1:]])\n"
             "Path(os.environ['READY']).write_text(str(os.getpid()))\n"
             "time.sleep(60)\n"
-        )
+        ))
         git.chmod(0o700)
         wrapper = (
             "import os; from pathlib import Path; import performance_smoke,source_inventory,validate_rebuild\n"

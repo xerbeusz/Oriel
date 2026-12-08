@@ -215,7 +215,9 @@ fn retained_library_records_share_unchanged_entries_across_live_edits() {
     let mut view = core
         .dispatch("zoom", json!({"id":first,"value":1.5}))
         .unwrap();
-    at_gate.recv().unwrap();
+    at_gate
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("writer did not retain the profile for the in-flight zoom commit");
     let in_flight = Arc::downgrade(&core.data.profiles[0]);
 
     assert_eq!(

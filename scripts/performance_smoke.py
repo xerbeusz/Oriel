@@ -27,6 +27,7 @@ from pdf_render_fixture import PDFJS_HASHES, VIEWER, font_pdf
 from source_inventory import source_provenance
 
 ROOT = Path(__file__).resolve().parents[1]
+PROCESS_SAMPLE_SECONDS = 3
 ATTACHMENT = bytes(range(256)) * 1024
 ENGLISH = "The dog is in the garden."
 PACKAGE_MARKERS = {
@@ -231,8 +232,29 @@ def valid_public_capture(record):
             and all(type(n) in (float, int) and 0 < n < float("inf") for n in scale))
 
 
-def sample(group, phase, elapsed, tab_renderers):
-    listing = subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,pgid=,rss=,time=,args="], text=True)
+def sample(group, phase, elapsed, tab_renderers, check_stop=lambda: None):
+    deadline = time.monotonic() + PROCESS_SAMPLE_SECONDS
+    with subprocess.Popen(["ps", "-ww", "-axo", "pid=,ppid=,pgid=,rss=,time=,args="],
+                          stdout=subprocess.PIPE, text=True, start_new_session=True) as sampler:
+        try:
+            while True:
+                check_stop()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("ps exceeded the process sampling deadline")
+                try:
+                    listing, _ = sampler.communicate(timeout=min(.1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            if sampler.returncode:
+                raise RuntimeError(f"ps exited {sampler.returncode}")
+        finally:
+            if sampler.returncode is None:
+                # The sampler owns a separate session, including any child holding stdout.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(sampler.pid, signal.SIGKILL)
+                sampler.wait()
     members = []
     for line in listing.splitlines():
         parts = line.split(None, 5)
@@ -382,7 +404,7 @@ def run(args, check_stop):
                     if now >= deadline:
                         raise RuntimeError(f"application deadline in {phase}")
                     if now >= next_sample:
-                        row = sample(proc.pid, phase, now - started, tab_renderers)
+                        row = sample(proc.pid, phase, now - started, tab_renderers, check_stop)
                         if row:
                             samples.append(row)
                             series.write(json.dumps(row) + "\n")
@@ -424,7 +446,7 @@ def run(args, check_stop):
                         if kind == "pass":
                             passed.add(phase)
                             if phase.startswith("quiet-"):
-                                row = sample(proc.pid, phase, time.monotonic() - started, tab_renderers)
+                                row = sample(proc.pid, phase, time.monotonic() - started, tab_renderers, check_stop)
                                 if row:
                                     samples.append(row)
                                     series.write(json.dumps(row) + "\n")

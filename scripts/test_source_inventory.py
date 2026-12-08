@@ -17,6 +17,7 @@ from unittest.mock import patch
 import full_app_auth_qt_test as auth
 import performance_smoke as smoke
 import source_inventory as inventory
+from python_test_launcher import python_launcher
 from source_inventory import MANIFEST, SourceInventoryError, source_files, source_provenance
 
 
@@ -96,11 +97,13 @@ class SourceInventoryTests(unittest.TestCase):
         })
 
     def test_identity_git_drains_large_status_without_retaining_the_listing(self):
-        self.write("git", f"#!{sys.executable}\n"
-                   "import os,sys\n"
-                   "sys.stderr.buffer.write(b'diagnostic' * 100000)\n"
-                   "sys.stdout.buffer.write(b' M fixture\\n' * 100000)\n"
-                   "sys.exit(int(os.environ['GIT_FIXTURE_EXIT']))\n", executable=True)
+        launcher = python_launcher(
+            "import os,sys\n"
+            "sys.stderr.buffer.write(b'diagnostic' * 100000)\n"
+            "sys.stdout.buffer.write(b' M fixture\\n' * 100000)\n"
+            "sys.exit(int(os.environ['GIT_FIXTURE_EXIT']))\n"
+        )
+        self.write("git", launcher, executable=True)
         env = {"PATH": str(self.root) + os.pathsep + os.environ["PATH"], "GIT_FIXTURE_EXIT": "0"}
         with patch.dict(os.environ, env):
             result = inventory._identity_git(self.root, "status", "--porcelain", check_stop=lambda: None)
