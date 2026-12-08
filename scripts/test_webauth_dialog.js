@@ -324,7 +324,7 @@ test('new navigation, profile, container or private context cancels and clears t
 test('replacing the native view cancels immediately through its production property handler', () => {
     const env = fixture();
     env.pageSurface.webView = { url: env.boundAddress };
-    const handler = source.match(/^    onContextViewChanged:\s*(.+)$/m);
+    const handler = source.match(/^    onContextViewChanged:[ \t]*([^\r\n]*(?:\r?\n[ \t]{8,}[^\r\n]*)*)/m);
     assert.ok(
         handler,
         'view replacement must be observed even if the URL and profile stay the same'

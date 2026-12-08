@@ -240,7 +240,7 @@ function controller() {
 }
 function fireScanTimeout(e) {
     // Execute the actual timer binding, so a timer that discards results fails too.
-    const handler = src.match(/Timer \{ id: scanTimeout;[^\n]*onTriggered: ([^\n]+) \}/);
+    const handler = src.match(/Timer\s*\{\s*id:\s*scanTimeout\b[^{}]*?onTriggered:[ \t]*([^\r\n;}]+)\s*;?\s*\}/);
     assert.ok(handler, 'missing production scan timeout');
     new Function('env', 'with(env){' + handler[1] + '}')(e);
 }
