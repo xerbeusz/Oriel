@@ -640,7 +640,7 @@ ApplicationWindow {
     property var profiles: ({})
     property string lastApplied: ""
     property bool applying: false
-    property string pendingSnapshot: ""
+    property bool snapshotPending: false
     property bool quitConfirmed: false
     property bool shutdownComplete: false
     property bool findVisible: false
@@ -742,7 +742,9 @@ ApplicationWindow {
                 toast(UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się wykonać polecenia."))
                 return null
             }
-            applySnapshot(raw, result)
+            // A signal handler can dispatch another command before this one returns.
+            if (raw === browserBackend.stateJson)
+                applySnapshot(raw, result)
             return result
         } catch (error) {
             toast(qsTranslate("OrielUI", "Nie udało się wykonać polecenia: ") + error)
@@ -753,7 +755,7 @@ ApplicationWindow {
         if (!raw || raw === lastApplied)
             return
         if (applying) {
-            pendingSnapshot = raw
+            snapshotPending = true
             return
         }
         applying = true
@@ -826,11 +828,10 @@ ApplicationWindow {
             toast(qsTranslate("OrielUI", "Błąd aktualizacji interfejsu: ") + error)
         } finally {
             applying = false
-            if (pendingSnapshot) {
-                var pending = pendingSnapshot
-                pendingSnapshot = ""
+            if (snapshotPending) {
+                snapshotPending = false
                 Qt.callLater(function () {
-                    root.applySnapshot(pending)
+                    root.applySnapshot(browserBackend.stateJson)
                 })
             }
         }

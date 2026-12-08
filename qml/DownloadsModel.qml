@@ -5,13 +5,17 @@ QtObject {
     id: manager
     required property var app
     property var entries: []
+    readonly property var activeEntries: entries.filter(isActive)
     function accept(download, profileId, profileKey, privateMode) {
         // Qt owns this request and deletes it after the signal unless accepted now.
         // The profile's Downloads directory and collision-safe file name remain intact.
+        // Snapshot the origin here so closing a known view cannot turn its request into an unknown-origin download.
+        const originView = download.view || null
         download.accept()
         entries = [
             {
                 request: download,
+                originView: originView,
                 startedAt: Date.now(),
                 profileId: profileId,
                 profileKey: profileKey,
@@ -29,7 +33,7 @@ QtObject {
         return !!entry.request && !entry.request.isFinished
     }
     function activeCount() {
-        return entries.filter(isActive).length
+        return activeEntries.length
     }
     function cancelAll() {
         for (const entry of entries) {
@@ -45,8 +49,11 @@ QtObject {
         else
             request.pause()
     }
+    function hasActiveForView(key, view) {
+        return activeEntries.some(entry => entry.profileKey === key && entry.originView === view)
+    }
     function hasActiveForProfileKey(key) {
-        return entries.some(entry => entry.profileKey === key && isActive(entry))
+        return activeEntries.some(entry => entry.profileKey === key)
     }
     function forgetProfile(key) {
         entries = entries.filter(function (e) {

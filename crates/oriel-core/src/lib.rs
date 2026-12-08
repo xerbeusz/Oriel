@@ -17,7 +17,7 @@ mod validation;
 
 use model::{Document, Mode, Profile};
 pub use navigation::normalize_input;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
 pub struct Core {
@@ -72,51 +72,65 @@ impl Core {
         &mut self.data.profiles[index]
     }
 
+    fn effective_notice(&self) -> String {
+        match self.writer.error() {
+            Some(error) => format!("Zapis wstrzymany: {error}"),
+            None => self.notice.clone(),
+        }
+    }
+
     pub fn snapshot(&self) -> Value {
         let profile = self.profile();
-        let error = self.writer.error();
-        let notice = match (self.notice.is_empty(), error) {
-            (_, Some(error)) => format!("Zapis wstrzymany: {error}"),
-            (false, None) => self.notice.clone(),
-            (true, None) => String::new(),
+        let notice = self.effective_notice();
+        let tabs = profile
+            .tabs
+            .iter()
+            .map(|tab| {
+                json!({
+                    "id": tab.id,
+                    "title": tab.title,
+                    "url": tab.url,
+                    "profile_id": tab.profile_id,
+                    "container_id": tab.container_id,
+                    "space_id": tab.space_id,
+                    "pinned": tab.pinned,
+                    "private": tab.private,
+                    "loading": tab.loading,
+                    "muted": tab.muted,
+                    "zoom": tab.zoom,
+                    "navigation_seq": tab.navigation_seq,
+                })
+            })
+            .collect();
+        let profiles = self
+            .data
+            .profiles
+            .iter()
+            .map(|profile| json!({"id": profile.id, "name": profile.name}))
+            .collect();
+        let history = if self.route == "history" {
+            serde_json::to_value(&profile.history).unwrap_or(Value::Array(Vec::new()))
+        } else {
+            Value::Array(Vec::new())
         };
-        json!({
-            "revision": self.data.revision,
-            "tabs": profile.tabs.iter().map(|tab| json!({
-                "id": tab.id,
-                "title": tab.title,
-                "url": tab.url,
-                "profile_id": tab.profile_id,
-                "container_id": tab.container_id,
-                "space_id": tab.space_id,
-                "pinned": tab.pinned,
-                "private": tab.private,
-                "loading": tab.loading,
-                "muted": tab.muted,
-                "zoom": tab.zoom,
-                "navigation_seq": tab.navigation_seq,
-            })).collect::<Vec<_>>(),
-            "active_id": profile.active_id,
-            "panes": profile.panes,
-            "mode": profile.mode,
-            "split_ratio": profile.split_ratio,
-            "active_profile": self.data.active_profile,
-            "profiles": self.data.profiles.iter().map(|profile| json!({
-                "id": profile.id,
-                "name": profile.name,
-            })).collect::<Vec<_>>(),
-            "active_space": profile.active_space,
-            "spaces": profile.spaces,
-            "route": self.route,
-            "bookmarks": profile.bookmarks,
-            "history": if self.route == "history" {
-                serde_json::to_value(&profile.history).unwrap_or(Value::Array(Vec::new()))
-            } else {
-                Value::Array(Vec::new())
-            },
-            "settings": profile.settings,
-            "notice": notice,
-        })
+
+        Value::Object(Map::from_iter([
+            ("revision".into(), json!(self.data.revision)),
+            ("tabs".into(), Value::Array(tabs)),
+            ("active_id".into(), json!(profile.active_id)),
+            ("panes".into(), json!(profile.panes)),
+            ("mode".into(), json!(profile.mode)),
+            ("split_ratio".into(), json!(profile.split_ratio)),
+            ("active_profile".into(), json!(self.data.active_profile)),
+            ("profiles".into(), Value::Array(profiles)),
+            ("active_space".into(), json!(profile.active_space)),
+            ("spaces".into(), json!(profile.spaces)),
+            ("route".into(), json!(self.route)),
+            ("bookmarks".into(), json!(profile.bookmarks)),
+            ("history".into(), history),
+            ("settings".into(), json!(profile.settings)),
+            ("notice".into(), Value::String(notice)),
+        ]))
     }
 
     pub fn flush(&mut self) -> Result<(), String> {

@@ -1,4 +1,7 @@
-use super::{model::NEW_TAB, normalize_input, storage, Core};
+use super::{
+    model::{MAX_TABS, NEW_TAB},
+    normalize_input, storage, Core,
+};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use uuid::Uuid;
@@ -225,6 +228,48 @@ fn profile_isolation_rejects_cross_profile_commands_and_inherits_popup_container
 }
 
 #[test]
+fn snapshot_projects_active_profile_tabs_and_profile_summaries() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let personal = core.snapshot();
+    let work = core
+        .dispatch("profile_create", json!({"name":"Work"}))
+        .unwrap();
+    let private = core.dispatch("new_tab", json!({"private":true})).unwrap();
+    let snapshot = core
+        .dispatch("navigate", json!({"input":"https://example.com/"}))
+        .unwrap();
+
+    assert_eq!(
+        snapshot["profiles"],
+        json!([
+            {"id": personal["active_profile"], "name": "Osobisty"},
+            {"id": work["active_profile"], "name": "Work"},
+        ])
+    );
+    assert_eq!(
+        snapshot["tabs"],
+        json!([
+            work["tabs"][0],
+            {
+                "id": private["active_id"],
+                "title": "Ładowanie…",
+                "url": "https://example.com/",
+                "profile_id": work["active_profile"],
+                "container_id": work["tabs"][0]["container_id"],
+                "space_id": work["active_space"],
+                "pinned": false,
+                "private": true,
+                "loading": true,
+                "muted": false,
+                "zoom": 1.0,
+                "navigation_seq": 2,
+            },
+        ])
+    );
+}
+
+#[test]
 fn tab_close_reopen_and_last_tab_keep_a_valid_active_view() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
@@ -282,6 +327,82 @@ fn layouts_and_space_switches_never_refer_to_missing_or_other_space_tabs() {
 }
 
 #[test]
+fn space_selection_respects_the_tab_limit_across_restarts() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let first_space = core.snapshot()["active_space"].clone();
+    let second = core
+        .dispatch("space_create", json!({"name":"Reading"}))
+        .unwrap();
+    let second_space = &second["active_space"];
+    let private_url = "https://private.example/empty-space";
+    let private_id = active(
+        &core
+            .dispatch("new_tab", json!({"url":private_url,"private":true}))
+            .unwrap(),
+    );
+    core.dispatch("close", json!({"id":second["active_id"]}))
+        .unwrap();
+    core.dispatch("space_select", json!({"id":first_space}))
+        .unwrap();
+    core.flush().unwrap();
+    for name in [storage::STATE_FILE, storage::BACKUP_FILE] {
+        let bytes = fs::read_to_string(directory.0.join(name)).unwrap();
+        assert!(!bytes.contains(private_url));
+        assert!(!bytes.contains(&private_id));
+    }
+    drop(core);
+
+    let mut core = directory.core();
+    let restored = core.snapshot();
+    assert_eq!(restored["spaces"], second["spaces"]);
+    assert_eq!(restored["active_space"], first_space);
+    assert_eq!(restored["tabs"].as_array().unwrap().len(), 1);
+    for _ in 1..MAX_TABS {
+        core.dispatch("new_tab", json!({})).unwrap();
+    }
+    let expected = core.dispatch("set_mode", json!({"mode":"two"})).unwrap();
+    let before = core.dispatch("route", json!({"route":"settings"})).unwrap();
+    assert_eq!(before["tabs"].as_array().unwrap().len(), MAX_TABS);
+    assert_eq!(
+        core.dispatch("space_select", json!({"id":second_space}))
+            .unwrap_err(),
+        "Osiągnięto limit kart."
+    );
+    assert_eq!(core.snapshot(), before);
+    core.flush().unwrap();
+    drop(core);
+
+    let mut core = directory.core();
+    assert_eq!(core.snapshot(), expected);
+
+    core.dispatch("close", json!({"id":expected["active_id"]}))
+        .unwrap();
+    let selected = core
+        .dispatch("space_select", json!({"id":second_space}))
+        .unwrap();
+    assert_eq!(&selected["active_space"], second_space);
+    let tabs = selected["tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), MAX_TABS);
+    let new_tab = tabs
+        .iter()
+        .find(|tab| tab["id"] == selected["active_id"])
+        .unwrap();
+    assert_eq!(&new_tab["space_id"], second_space);
+    assert_eq!(new_tab["url"], NEW_TAB);
+    assert_eq!(new_tab["private"], false);
+
+    let selected = core
+        .dispatch("space_select", json!({"id":first_space}))
+        .unwrap();
+    assert_eq!(selected["active_space"], first_space);
+    assert_eq!(selected["tabs"].as_array().unwrap().len(), MAX_TABS);
+    core.flush().unwrap();
+    drop(core);
+    assert_eq!(directory.core().snapshot(), selected);
+}
+
+#[test]
 fn reorder_is_exact_and_does_not_change_other_spaces() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
@@ -299,6 +420,11 @@ fn reorder_is_exact_and_does_not_change_other_spaces() {
         .unwrap();
     assert_eq!(core.snapshot()["tabs"][0]["id"], old[1]);
     let before = core.snapshot();
+    assert_eq!(
+        core.dispatch_if_changed("reorder_tabs", json!({"ids":reversed}), "")
+            .unwrap(),
+        None
+    );
     assert!(core
         .dispatch("reorder_tabs", json!({"ids":[old[0],old[0]]}))
         .is_err());
@@ -359,6 +485,33 @@ fn external_file_change_blocks_writes_and_flush_reports_failure() {
 }
 
 #[test]
+fn unchanged_command_publishes_async_writer_notice_once() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    core.flush().unwrap();
+    let published = core.snapshot();
+    fs::write(directory.0.join(storage::STATE_FILE), b"external edit").unwrap();
+    core.writer.save(core.data.persistent()).unwrap();
+    assert!(core.flush().is_err());
+    let route = json!({"route":"browser"});
+    let failed = core
+        .dispatch_if_changed(
+            "route",
+            route.clone(),
+            published["notice"].as_str().unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed["revision"], published["revision"]);
+    let notice = failed["notice"].as_str().unwrap();
+    assert!(notice.contains("Zapis wstrzymany"));
+    assert_eq!(
+        core.dispatch_if_changed("route", route, notice).unwrap(),
+        None
+    );
+}
+
+#[test]
 fn corrupted_state_is_preserved_and_valid_backup_can_recover() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
@@ -367,10 +520,15 @@ fn corrupted_state_is_preserved_and_valid_backup_can_recover() {
     drop(core);
     fs::write(directory.0.join(storage::STATE_FILE), b"damaged main").unwrap();
     let mut restored = directory.core();
-    assert!(restored.snapshot()["notice"]
-        .as_str()
-        .unwrap()
-        .contains("Przywrócono"));
+    let published = restored.snapshot();
+    let notice = published["notice"].as_str().unwrap();
+    assert!(notice.contains("Przywrócono"));
+    assert_eq!(
+        restored
+            .dispatch_if_changed("route", json!({"route":"browser"}), notice)
+            .unwrap(),
+        None
+    );
     assert_eq!(history(&restored)[0]["url"], "https://recovery.example/");
     restored.flush().unwrap();
     drop(restored);
@@ -496,6 +654,209 @@ fn rename_profile_preserves_identity_and_data() {
             .unwrap()["name"],
         "Moja przestrzeń"
     );
+}
+
+#[test]
+fn change_aware_dispatch_skips_repeated_metadata_but_publishes_navigation() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let opened = core
+        .dispatch_if_changed("new_tab", json!({}), "")
+        .unwrap()
+        .unwrap();
+    let id = active(&opened);
+    assert_eq!(opened["tabs"][1]["id"], id);
+    let metadata = json!({"id": id, "title": "Changed title", "loading": false});
+    let updated = core
+        .dispatch_if_changed("page_update", metadata.clone(), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated["tabs"][1]["title"], "Changed title");
+    assert_eq!(
+        core.dispatch_if_changed("page_update", metadata.clone(), "")
+            .unwrap(),
+        None
+    );
+    assert_eq!(core.dispatch("page_update", metadata).unwrap(), updated);
+    assert!(core
+        .dispatch_if_changed("activate", json!({"id":"missing"}), "")
+        .is_err());
+    assert_eq!(core.snapshot(), updated);
+
+    let navigation = json!({"id":id, "input":"https://example.com/"});
+    let first = core
+        .dispatch_if_changed("navigate", navigation.clone(), "")
+        .unwrap()
+        .unwrap();
+    let second = core
+        .dispatch_if_changed("navigate", navigation, "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        second["tabs"][1]["navigation_seq"].as_u64().unwrap(),
+        first["tabs"][1]["navigation_seq"].as_u64().unwrap() + 1
+    );
+}
+
+#[test]
+fn page_update_truncates_titles_at_240_unicode_scalars() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let id = active(&core.snapshot());
+    let prefix = format!(" {}e\u{301}", "ą".repeat(237));
+    let updated = core
+        .dispatch_if_changed("page_update", json!({"id":id,"title":prefix}), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated["tabs"][0]["title"], prefix);
+
+    for equivalent in [String::new(), prefix.clone(), format!("{prefix}ignored")] {
+        assert_eq!(
+            core.dispatch_if_changed("page_update", json!({"id":id,"title":equivalent}), "")
+                .unwrap(),
+            None
+        );
+    }
+    assert_eq!(core.snapshot(), updated);
+
+    let replacement = format!("{}🙂 ", "猫".repeat(238));
+    let changed = core
+        .dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":format!("{replacement}ignored")}),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(changed["tabs"][0]["title"], replacement);
+    assert_eq!(
+        changed["revision"].as_u64().unwrap(),
+        updated["revision"].as_u64().unwrap() + 1
+    );
+}
+
+#[test]
+fn page_update_with_an_unchanged_title_still_validates_and_records_navigation() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let original = core.snapshot();
+    let id = active(&original);
+    let title = &original["tabs"][0]["title"];
+    let invalid = json!({"id":id,"title":title,"url":"https://","loading":0});
+    assert_eq!(
+        core.dispatch_if_changed("page_update", invalid.clone(), "")
+            .unwrap_err(),
+        "Nieprawidłowy adres strony."
+    );
+    assert_eq!(core.snapshot(), original);
+
+    let loading = core
+        .dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":title,"url":"https://example.com","loading":true}),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(loading["tabs"][0]["loading"], true);
+    assert_eq!(loading["tabs"][0]["url"], "https://example.com/");
+    assert_eq!(history(&core), json!([]));
+
+    let complete = core
+        .dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":title,"loading":false,"visited":true}),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(complete["tabs"][0]["loading"], false);
+    let visits = history(&core);
+    assert_eq!(visits.as_array().unwrap().len(), 1);
+    assert_eq!(visits[0]["title"], *title);
+    assert_eq!(visits[0]["url"], "https://example.com/");
+
+    let closed = core.dispatch("close", json!({"id":id})).unwrap();
+    assert_eq!(
+        core.dispatch_if_changed("page_update", invalid, "")
+            .unwrap_err(),
+        "Nieprawidłowy adres strony."
+    );
+    assert_eq!(
+        core.dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":title,"visited":true}),
+            "",
+        )
+        .unwrap(),
+        None
+    );
+    assert_eq!(history(&core), visits);
+    assert_eq!(core.snapshot(), closed);
+}
+
+#[test]
+fn reselecting_current_profile_space_or_tab_publishes_only_a_route_change() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let start = core.snapshot();
+    for (action, field) in [
+        ("profile_select", "active_profile"),
+        ("space_select", "active_space"),
+        ("activate", "active_id"),
+    ] {
+        let routed = core
+            .dispatch_if_changed("route", json!({"route":"history"}), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(routed["route"], "history");
+        let selection = json!({"id":start[field]});
+        let selected = core
+            .dispatch_if_changed(action, selection.clone(), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected["route"], "browser");
+        assert_eq!(
+            selected["revision"].as_u64().unwrap(),
+            routed["revision"].as_u64().unwrap() + 1
+        );
+        assert_eq!(
+            core.dispatch_if_changed(action, selection, "").unwrap(),
+            None
+        );
+        assert_eq!(core.snapshot(), selected);
+    }
+    core.flush().unwrap();
+    drop(core);
+    assert_eq!(directory.core().snapshot(), start);
+}
+
+#[test]
+fn repeated_split_mode_publishes_when_the_active_pane_moves_to_first() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let mode = json!({"mode":"two"});
+    let split = core
+        .dispatch_if_changed("set_mode", mode.clone(), "")
+        .unwrap()
+        .unwrap();
+    let first = &split["panes"][0];
+    let second = &split["panes"][1];
+    let activated = core
+        .dispatch_if_changed("activate", json!({"id":second}), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(activated["panes"], split["panes"]);
+    let reordered = core
+        .dispatch_if_changed("set_mode", mode.clone(), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(reordered["panes"], json!([second, first]));
+    assert_eq!(
+        core.dispatch_if_changed("set_mode", mode, "").unwrap(),
+        None
+    );
+    assert_eq!(core.snapshot(), reordered);
 }
 
 #[test]

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { start, status, forget } from '../../../assets/translation/engine.mjs';
+import { LocalBacking, start, status, forget } from '../../../assets/translation/engine.mjs';
 
 const assetRoot = new URL('../../../assets/translation/', import.meta.url);
 const registry = JSON.parse(await readFile(new URL('translation-models.json', assetRoot), 'utf8'));
@@ -117,3 +117,213 @@ test(
         forget('release-worker');
     }
 );
+
+// These tiny, checksum-valid files exercise the real backing and batcher. The
+// adapter emulates worker RPCs and uses the platform's actual transfer semantics.
+function syntheticEngine(t, beforeReply) {
+    const registry = {};
+    const files = new Map();
+    const reads = [];
+    const workers = [];
+    for (const [pair, roles] of [
+        ['deen', ['model', 'lex', 'vocab']],
+        ['enpl', ['model', 'lex', 'vocab', 'qualityModel']]
+    ]) {
+        registry[pair] = {};
+        for (const role of roles) {
+            const bytes = Buffer.from(`${pair}-${role}`);
+            const hash = createHash('sha256').update(bytes).digest('hex');
+            const name = `models/${hash}.bin`;
+            files.set(new URL(name, assetRoot).href, bytes);
+            registry[pair][role] = { name, expectedSha256Hash: hash };
+        }
+    }
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        if (url.href === new URL('registry.json', assetRoot).href)
+            return new Response(JSON.stringify(registry));
+        const bytes = files.get(url.href);
+        assert.ok(bytes, 'Only local fixture URLs can be fetched');
+        reads.push(bytes.toString());
+        return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
+    });
+
+    class TransferWorker extends EventTarget {
+        loaded = new Map();
+        terminated = false;
+
+        constructor() {
+            super();
+            workers.push(this);
+        }
+
+        postMessage(message, transfer) {
+            const { id, name, args } = structuredClone(message, { transfer });
+            const reply = (data) => this.dispatchEvent(new MessageEvent('message', { data }));
+            const receive = async () => {
+                await beforeReply?.(name);
+                switch (name) {
+                    case 'initialize':
+                        return;
+                    case 'hasTranslationModel':
+                        return this.loaded.has(args[0].from + args[0].to);
+                    case 'loadTranslationModel':
+                        this.loaded.set(args[0].from + args[0].to, args[1]);
+                        return;
+                    case 'translate': {
+                        const { models, texts } = args[0];
+                        for (const { from, to } of models)
+                            assert.ok(this.loaded.has(from + to), 'Both pivot legs must be ready');
+                        return texts.map(({ text }) => ({ target: { text: text.toUpperCase() } }));
+                    }
+                    default:
+                        throw new Error(`Unexpected worker method ${name}`);
+                }
+            };
+            receive().then(
+                (result) => reply({ id, result }),
+                (error) => reply({ id, error: { message: error.message } })
+            );
+        }
+
+        terminate() {
+            this.terminated = true;
+        }
+    }
+    const savedWorker = globalThis.Worker;
+    globalThis.Worker = TransferWorker;
+
+    const jobIds = [];
+    t.after(() => {
+        globalThis.Worker = savedWorker;
+        for (const id of jobIds) forget(id);
+        if (jobIds.length) {
+            // Cancelling a running job also releases a worker kept warm by the last job.
+            start({ id: 'release-fixture', from: 'en', to: 'en', texts: ['end'] });
+            forget('release-fixture');
+        }
+    });
+    function submit(id, from = 'en', texts = ['hello']) {
+        assert.equal(start({ id, from, to: 'pl', texts }).accepted, true);
+        jobIds.push(id);
+    }
+    return { workers, reads, submit };
+}
+
+test('verified model buffers transfer once per identity and leave the backing cache', async (t) => {
+    const { workers, reads } = syntheticEngine(t);
+    const backing = new LocalBacking();
+    t.after(() => backing.dispose());
+    const { exports: worker } = await backing.loadWorker();
+    const pair = { from: 'en', to: 'pl' };
+    const buffers = await backing.getTranslationModel(pair);
+    buffers.vocabs.push(buffers.vocabs[0]);
+    // A synchronous clone failure leaves ownership with the sender.
+    buffers.config.bad = () => {};
+    await assert.rejects(worker.loadTranslationModel(pair, buffers), { name: 'DataCloneError' });
+    assert.equal(await backing.getTranslationModel(pair), buffers);
+    delete buffers.config.bad;
+
+    await worker.loadTranslationModel(pair, buffers);
+    const received = workers[0].loaded.get('enpl');
+    assert.equal(received.vocabs[0], received.vocabs[1]);
+    for (const [sent, owned, expected] of [
+        [buffers.model, received.model, 'enpl-model'],
+        [buffers.shortlist, received.shortlist, 'enpl-lex'],
+        [buffers.vocabs[0], received.vocabs[0], 'enpl-vocab'],
+        [buffers.qualityModel, received.qualityModel, 'enpl-qualityModel']
+    ]) {
+        assert.equal(sent.byteLength, 0);
+        assert.equal(Buffer.from(owned).toString(), expected);
+    }
+    assert.equal(backing.buffers.size, 0);
+    assert.equal(reads.length, 4);
+});
+
+test('one warm worker serves multiple pivot batches and jobs without new reads', async (t) => {
+    const { workers, reads, submit } = syntheticEngine(t);
+    const texts = Array.from({ length: 10 }, (_, i) => `  line ${i}  `);
+    submit('pivot', 'de', texts);
+    const first = await finished('pivot', 5000);
+    assert.equal(first.status, 'done', first.error);
+    assert.deepEqual(
+        first.texts,
+        texts.map((text) => text.toUpperCase())
+    );
+    assert.deepEqual([...reads].sort(), [
+        'deen-lex',
+        'deen-model',
+        'deen-vocab',
+        'enpl-lex',
+        'enpl-model',
+        'enpl-qualityModel',
+        'enpl-vocab'
+    ]);
+    const worker = workers[0];
+    for (const pair of ['deen', 'enpl'])
+        assert.equal(Buffer.from(worker.loaded.get(pair).model).toString(), `${pair}-model`);
+
+    forget('pivot');
+    submit('warm', 'de');
+    assert.deepEqual((await finished('warm', 5000)).texts, ['HELLO']);
+    assert.equal(reads.length, 7);
+    assert.equal(workers.length, 1);
+    assert.equal(worker.terminated, false);
+});
+
+test('a worker model-load error reaches the job and a retry fetches fresh bytes', async (t) => {
+    let fail = true;
+    const { workers, reads, submit } = syntheticEngine(t, (name) => {
+        if (name === 'loadTranslationModel' && fail) {
+            fail = false;
+            throw new Error('fixture model rejected');
+        }
+    });
+    submit('rejected');
+    const result = await finished('rejected', 5000);
+    assert.equal(result.status, 'error');
+    assert.equal(result.error, 'fixture model rejected');
+    assert.equal(workers[0].terminated, true);
+    assert.equal(reads.length, 4);
+
+    submit('retried');
+    assert.deepEqual((await finished('retried', 5000)).texts, ['HELLO']);
+    assert.equal(workers.length, 2);
+    assert.equal(reads.length, 8);
+});
+
+for (const stage of ['initialize', 'loadTranslationModel']) {
+    test(
+        `cancelling during ${stage} releases the worker and permits a retry`,
+        {
+            timeout: 5000
+        },
+        async (t) => {
+            let signalReached;
+            const reached = new Promise((resolve) => {
+                signalReached = resolve;
+            });
+            let resume;
+            const gate = new Promise((resolve) => {
+                resume = resolve;
+            });
+            const { workers, reads, submit } = syntheticEngine(t, (name) => {
+                if (name === stage) {
+                    signalReached();
+                    return gate;
+                }
+            });
+            submit('interrupted');
+            await reached;
+            assert.equal(forget('interrupted'), true);
+            assert.equal(workers[0].terminated, true);
+            assert.equal(status('interrupted').error, 'unknown_translation_job');
+            const readsBeforeRetry = stage === 'initialize' ? 0 : 4;
+            assert.equal(reads.length, readsBeforeRetry);
+            resume();
+            submit('after-interruption');
+            assert.deepEqual((await finished('after-interruption', 5000)).texts, ['HELLO']);
+            assert.equal(reads.length, readsBeforeRetry + 4);
+            assert.equal(workers.length, 2);
+        }
+    );
+}

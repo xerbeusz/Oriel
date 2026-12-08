@@ -171,6 +171,60 @@ fn invalid_records_and_external_changes_do_not_mutate_current_credentials() {
 }
 
 #[test]
+fn vault_read_checks_changes_removals_and_additions_for_each_copy() {
+    let changed = "Pliki sejfu zmieniono poza aplikacją. Ponownie otwórz sejf; istniejące dane nie zostały nadpisane.";
+    for name in [files::MAIN, files::BACKUP] {
+        let directory = Directory::new();
+        let mut vault = unlocked_for_storage_tests(&directory);
+        vault.lock();
+        let path = directory.0.join(name);
+        let original = fs::read(&path).unwrap();
+        let mut edited = original.clone();
+        edited.push(b' '); // Valid JSON with the same envelope but a different fingerprint.
+        fs::write(&path, edited).unwrap();
+        assert_eq!(vault.unlock("example-password").unwrap_err(), changed);
+
+        fs::remove_file(&path).unwrap();
+        assert_eq!(vault.unlock("example-password").unwrap_err(), changed);
+        drop(vault);
+
+        let mut reopened = Vault::open(directory.0.clone()).unwrap();
+        let (main, backup) = reopened.files.read().unwrap();
+        assert_eq!(main.transpose().unwrap().is_none(), name == files::MAIN);
+        assert_eq!(backup.transpose().unwrap().is_none(), name == files::BACKUP);
+        fs::write(&path, original).unwrap();
+        assert_eq!(reopened.unlock("example-password").unwrap_err(), changed);
+    }
+}
+
+#[test]
+fn vault_read_rejects_oversized_and_nonregular_copies() {
+    let directory = Directory::new();
+    let mut vault = unlocked_for_storage_tests(&directory);
+    vault.lock();
+    let backup = directory.0.join(files::BACKUP);
+    let invalid = "Nieprawidłowy plik sejfu.";
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&backup)
+        .unwrap()
+        .set_len(crypto::MAX_FILE as u64 + 1)
+        .unwrap();
+    assert_eq!(vault.unlock("example-password").unwrap_err(), invalid);
+
+    fs::remove_file(&backup).unwrap();
+    fs::create_dir(&backup).unwrap();
+    assert_eq!(vault.unlock("example-password").unwrap_err(), invalid);
+
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&backup).unwrap();
+        std::os::unix::fs::symlink(directory.0.join(files::MAIN), &backup).unwrap();
+        assert_eq!(vault.unlock("example-password").unwrap_err(), invalid);
+    }
+}
+
+#[test]
 fn two_writers_and_unrecoverable_corruption_are_rejected() {
     let directory = Directory::new();
     let vault = unlocked_for_storage_tests(&directory);

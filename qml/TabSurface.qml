@@ -78,9 +78,16 @@ Rectangle {
     readonly property string readerCapture: "() => {\n  if (window.top !== window || !document.body) return null;\n  const excluded = 'nav,header,footer,aside,form,dialog,[role=navigation],[role=dialog],[aria-hidden=true],button,template,script,style';\n  const clean = s => (s || '').replace(/\\s+/g, ' ').trim();\n  function capture(container) {\n    const result = []; let length = 0, inspected = 0;\n    for (const node of container.querySelectorAll('h1,h2,h3,h4,p,blockquote,pre,li')) {\n      if (++inspected > 2400 || result.length >= 180 || length >= 100000) break;\n      if (node.closest(excluded) || !node.getClientRects().length || getComputedStyle(node).visibility !== 'visible') continue;\n      if (node.tagName === 'LI' && node.querySelector('p,li')) continue;\n      if (node.tagName === 'BLOCKQUOTE' && node.querySelector('p')) continue;\n      const isHeading = /^H[1-4]$/.test(node.tagName);\n      const value = clean(node.innerText).slice(0, Math.min(6000, 100000-length));\n      if (value.length < (isHeading ? 2 : 20)) continue;\n      const kind = isHeading ? 'heading' : node.tagName === 'LI' ? 'list' : node.tagName === 'PRE' ? 'code' : 'paragraph';\n      if (result.length && result[result.length-1].text === value) continue;\n      result.push({kind, text:value}); length += value.length;\n    }\n    const paragraphs = result.filter(x=>x.kind === 'paragraph' || x.kind === 'list');\n    return {blocks:result, score:paragraphs.reduce((sum,x)=>sum+x.text.length,0), paragraphs:paragraphs.length};\n  }\n  const candidates = [...document.querySelectorAll('article,main,[role=main]')].slice(0,12).filter(x=>x.getClientRects().length);\n  if (!candidates.length) candidates.push(document.body);\n  let best = null;\n  for (const candidate of candidates) { const value = capture(candidate); if (!best || value.score > best.score) best = value; }\n  if (!best || best.score < 350 || best.paragraphs < 2) return null;\n  const title = clean(document.title || '').slice(0,240);\n  if (best.blocks.length && best.blocks[0].kind === 'heading' && best.blocks[0].text === title) best.blocks.shift();\n  return {title, site:location.hostname.slice(0,253), blocks:best.blocks};\n}"
     onInPictureInPictureChanged: if (inPictureInPicture)
         closeReader()
-    readonly property bool maySleep: app.smartSleep && !!webView && !visible && !selected && !inPictureInPicture && app.pipPendingTabId !== tabId && !homeShown && !readerActive && !readerPending && !webView.loading && !webView.recentlyAudible && webView.recommendedState !== WebEngineView.LifecycleState.Active && !app.downloads.hasActiveForProfileKey(app.profileKey(tabState)) && !app.translation.busy
+    readonly property bool requiresActive: !!webView && (
+        !app.smartSleep || visible || selected || inPictureInPicture || app.pipPendingTabId === tabId
+        || homeShown || readerActive || readerPending || webView.loading || webView.recentlyAudible
+        || webView.recommendedState === WebEngineView.LifecycleState.Active
+        || app.translation.hasJobForView(tabState.profile_id, tabId, webView)
+        || app.downloads.hasActiveForView(app.profileKey(tabState), webView))
+    // An unknown origin defers new freezing throughout its profile.
+    readonly property bool maySleep: !!webView && !requiresActive && !app.downloads.hasActiveForView(app.profileKey(tabState), null)
     property double frozenSince: 0
-    readonly property bool mayDeepSleep: !!webView && MemoryPolicy.eligible({
+    readonly property bool mayDeepSleep: app.deepSleep && !!webView && MemoryPolicy.eligible({
         enabled: app.deepSleep,
         canFreeze: maySleep,
         frozen: webView.lifecycleState === WebEngineView.LifecycleState.Frozen,
@@ -117,16 +124,15 @@ Rectangle {
     function reconsiderSleep() {
         if (!initialized)
             return
-        if (maySleep) {
-            if (webView.lifecycleState === WebEngineView.LifecycleState.Active && !sleepDelay.running)
-                sleepDelay.start()
-        } else {
+        if (requiresActive && webView && webView.lifecycleState === WebEngineView.LifecycleState.Frozen)
+            webView.lifecycleState = WebEngineView.LifecycleState.Active
+        if (!maySleep)
             sleepDelay.stop()
-            if (webView && webView.lifecycleState === WebEngineView.LifecycleState.Frozen)
-                webView.lifecycleState = WebEngineView.LifecycleState.Active
-        }
+        else if (webView.lifecycleState === WebEngineView.LifecycleState.Active && !sleepDelay.running)
+            sleepDelay.start()
     }
     onMaySleepChanged: reconsiderSleep()
+    onRequiresActiveChanged: reconsiderSleep()
     Timer {
         id: sleepDelay
         interval: 120000

@@ -46,10 +46,11 @@ impl Core {
         if !self.data.profiles.iter().any(|p| p.id == id) {
             return Err("Nie znaleziono profilu.".into());
         }
-        let changed = self.data.active_profile != id;
+        let selection_changed = self.data.active_profile != id;
+        let route_changed = self.route != "browser";
         self.data.active_profile = id.to_owned();
         self.route = "browser".into();
-        Ok((changed, changed))
+        Ok((selection_changed || route_changed, selection_changed))
     }
 
     pub(super) fn create_space(
@@ -80,18 +81,23 @@ impl Core {
         args: &Map<String, Value>,
     ) -> Result<(bool, bool), String> {
         let id = string(args, "id")?;
+        let route_changed = self.route != "browser";
         let profile = self.profile_mut();
         if !profile.spaces.iter().any(|s| s.id == id) {
             return Err("Nie znaleziono przestrzeni w tym profilu.".into());
         }
-        let changed = profile.active_space != id;
-        if changed {
+        let selection_changed = profile.active_space != id;
+        if selection_changed {
+            if profile.tabs.len() >= MAX_TABS && !profile.tabs.iter().any(|tab| tab.space_id == id)
+            {
+                return Err("Osiągnięto limit kart.".into());
+            }
             profile.active_space = id.to_owned();
             profile.mode = Mode::Single;
             profile.panes.clear();
             profile.ensure_active();
         }
         self.route = "browser".into();
-        Ok((changed, changed))
+        Ok((selection_changed || route_changed, selection_changed))
     }
 }
