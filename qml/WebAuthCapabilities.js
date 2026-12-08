@@ -10,34 +10,41 @@
 // https://doc.qt.io/qtwebengine/qml-qtwebengine-webenginewebauthuxrequest.html
 
 (() => {
-  'use strict';
-  const credential = globalThis.PublicKeyCredential;
-  if (typeof credential !== 'function') return;
-  const apply = Reflect.apply, then = Promise.prototype.then;
-  const descriptor = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
-  const hasOwn = Object.prototype.hasOwnProperty;
+    'use strict';
+    const credential = globalThis.PublicKeyCredential;
+    if (typeof credential !== 'function') return;
+    const apply = Reflect.apply,
+        then = Promise.prototype.then;
+    const descriptor = Object.getOwnPropertyDescriptor,
+        define = Object.defineProperty;
+    const hasOwn = Object.prototype.hasOwnProperty;
 
-  function wrap(name, transform) {
-    const property = descriptor(credential, name);
-    if (!property || typeof property.value !== 'function') return;
-    const native = property.value;
-    const value = { [name](...args) {
-      // Invoke the engine first: receiver checks, policy errors, rejections and
-      // pending queries retain their native behavior. Only success is masked.
-      return apply(then, apply(native, this, args), [transform]);
-    } }[name];
-    try { define(credential, name, { ...property, value }); }
-    catch (_) { /* A nonreplaceable native property must not break the page. */ }
-  }
-
-  wrap('isConditionalMediationAvailable', () => false);
-  wrap('getClientCapabilities', capabilities => {
-    if (!capabilities || typeof capabilities !== 'object') return capabilities;
-    const result = { ...capabilities };
-    // Do not invent capabilities omitted by this engine or modify other flags.
-    for (const key of ['conditionalGet', 'hybridTransport']) {
-      if (apply(hasOwn, capabilities, [key])) result[key] = false;
+    function wrap(name, transform) {
+        const property = descriptor(credential, name);
+        if (!property || typeof property.value !== 'function') return;
+        const native = property.value;
+        const value = {
+            [name](...args) {
+                // Invoke the engine first: receiver checks, policy errors, rejections and
+                // pending queries retain their native behavior. Only success is masked.
+                return apply(then, apply(native, this, args), [transform]);
+            }
+        }[name];
+        try {
+            define(credential, name, { ...property, value });
+        } catch (_) {
+            /* A nonreplaceable native property must not break the page. */
+        }
     }
-    return result;
-  });
+
+    wrap('isConditionalMediationAvailable', () => false);
+    wrap('getClientCapabilities', (capabilities) => {
+        if (!capabilities || typeof capabilities !== 'object') return capabilities;
+        const result = { ...capabilities };
+        // Do not invent capabilities omitted by this engine or modify other flags.
+        for (const key of ['conditionalGet', 'hybridTransport']) {
+            if (apply(hasOwn, capabilities, [key])) result[key] = false;
+        }
+        return result;
+    });
 })();
