@@ -442,9 +442,10 @@ def main():
             "launched_for_visual_testing": False,
             "archive": archive.name,
             "sha256": sha256_file(staged_archive),
-            "application_path": str(output_bundle),
-            "diagnostics": str(logs),
         }
+        if os.environ.get("CI") != "true":
+            report["application_path"] = str(output_bundle)
+            report["diagnostics"] = str(logs)
         # Use unique versioned local output; never overwrite installed .app.
         # A previous archive/report pair is never overwritten.
         report_path = archive.with_suffix(".build.json")

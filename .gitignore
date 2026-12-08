@@ -36,3 +36,8 @@ state.lock
 __pycache__/
 *.pyc
 .qmlls.ini
+
+# Private AI working files and prompt drafts
+/.codex/
+/.claude/
+/.prompts/

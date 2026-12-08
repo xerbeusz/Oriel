@@ -1,0 +1,59 @@
+name: Source quality and security
+
+on:
+  push:
+    branches:
+      - main
+      - ci/codemagic-macos
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history for secrets
+        run: |
+          docker run --rm --network none \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --redact=100 --log-opts=--all /repo
+      - name: Audit locked Rust dependencies
+        if: ${{ !cancelled() }}
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cd "$RUNNER_TEMP"
+          cargo audit --file "$GITHUB_WORKSPACE/Cargo.lock" --deny warnings
+          cargo audit --file "$GITHUB_WORKSPACE/scripts/auth_backend_probe/Cargo.lock" --deny warnings
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: JavaScript and Python regressions
+        run: |
+          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Platform-independent Rust regressions
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p oriel-core -p oriel-translation
+          cargo test --locked --release -p oriel-vault
+      - name: Rust formatting
+        if: ${{ !cancelled() }}
+        run: cargo fmt --all -- --check
+      - name: Rust lint
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p oriel-core -p oriel-translation -p oriel-vault --all-targets -- -D warnings
