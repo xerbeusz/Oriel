@@ -438,7 +438,15 @@ Rectangle {
                                 Qt.callLater(strip.ensureActiveVisible)
                             onXChanged: if (current)
                                 Qt.callLater(strip.ensureActiveVisible)
-                            readonly property color orielTabSurface: beingDragged ? strip.app.theme.listSelected : current ? strip.app.theme.orielActiveTabColor : closingTab || hovered ? strip.app.theme.subtle : strip.app.theme.orielTabsColor
+                            readonly property color orielTabSurface: {
+                                if (beingDragged)
+                                    return strip.app.theme.listSelected
+                                if (current)
+                                    return strip.app.theme.orielActiveTabColor
+                                if (closingTab || hovered)
+                                    return strip.app.theme.subtle
+                                return strip.app.theme.orielTabsColor
+                            }
                             readonly property color orielTabInk: beingDragged || current || closingTab || hovered ? strip.app.theme.readableOn(strip.app.theme.ink, orielTabSurface) : strip.app.theme.orielTabsInk
                             background: Item {
                                 id: tabBackground
@@ -516,7 +524,15 @@ Rectangle {
                                     Layout.minimumWidth: 0
                                     Layout.alignment: Qt.AlignVCenter
                                     text: tabButton.tabTitle || qsTranslate("OrielUI", "Nowa karta")
-                                    color: tabButton.beingDragged ? strip.app.theme.tabTitleDrag : tabButton.current ? strip.app.theme.orielActiveTabTitle : tabButton.hovered || tabButton.closingTab ? strip.app.theme.tabTitleHover : strip.app.theme.orielIdleTabTitle
+                                    color: {
+                                        if (tabButton.beingDragged)
+                                            return strip.app.theme.tabTitleDrag
+                                        if (tabButton.current)
+                                            return strip.app.theme.orielActiveTabTitle
+                                        if (tabButton.hovered || tabButton.closingTab)
+                                            return strip.app.theme.tabTitleHover
+                                        return strip.app.theme.orielIdleTabTitle
+                                    }
                                     font.pixelSize: 12
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText

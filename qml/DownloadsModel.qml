@@ -9,7 +9,13 @@ QtObject {
         // Qt owns this request and deletes it after the signal unless accepted now.
         // The profile's Downloads directory and collision-safe file name remain intact.
         download.accept()
-        entries = [{request:download,startedAt:Date.now(),profileId:profileId,profileKey:profileKey,privateMode:privateMode}].concat(entries)
+        entries = [{
+            request: download,
+            startedAt: Date.now(),
+            profileId: profileId,
+            profileKey: profileKey,
+            privateMode: privateMode
+        }].concat(entries)
         app.toast(qsTranslate("OrielUI", "Pobieranie: ") + download.downloadFileName)
     }
     function visibleEntries(profileId, privateMode) {
@@ -17,14 +23,20 @@ QtObject {
             return e.request && e.profileId === profileId && !!e.privateMode === !!privateMode
         })
     }
+    function isActive(entry) {
+        return !!entry.request && !entry.request.isFinished
+    }
     function activeCount() {
-        return entries.filter(function(e) { return e.request && !e.request.isFinished }).length
+        return entries.filter(isActive).length
     }
     function cancelAll() {
-        entries.forEach(function(e) { if (e.request && !e.request.isFinished) e.request.cancel() })
+        for (const entry of entries) {
+            if (isActive(entry))
+                entry.request.cancel()
+        }
     }
     function hasActiveForProfileKey(key) {
-        return entries.some(function(e) { return e.profileKey === key && e.request && !e.request.isFinished })
+        return entries.some(entry => entry.profileKey === key && isActive(entry))
     }
     function forgetProfile(key) {
         entries = entries.filter(function(e) { return e.profileKey !== key })

@@ -389,7 +389,16 @@ Item {
         }
         background: Rectangle {
             radius: 7
-            color: !button.enabled ? page.app.theme.subtle : button.primary ? (button.down ? page.app.theme.primaryPressed : button.hovered ? page.app.theme.primaryHover : page.app.theme.primary) : button.down ? page.app.theme.listPressed : button.hovered ? page.app.theme.listHover : page.app.theme.subtle
+            color: {
+                const theme = page.app.theme
+                if (!button.enabled)
+                    return theme.subtle
+                if (button.down)
+                    return button.primary ? theme.primaryPressed : theme.listPressed
+                if (button.hovered)
+                    return button.primary ? theme.primaryHover : theme.listHover
+                return button.primary ? theme.primary : theme.subtle
+            }
             border.width: button.visualFocus ? 2 : 1
             border.color: button.primary || button.visualFocus ? page.app.theme.accent : page.app.theme.border
         }
@@ -543,7 +552,16 @@ Item {
                         id: sectionLabel
                         text: sectionLink.text
                         wrapMode: Text.WordWrap
-                        color: sectionLink.isCurrentSection ? page.app.theme.readableOn(page.app.theme.accent, page.app.theme.listSelected) : sectionLink.down ? page.app.theme.readableOn(page.app.theme.muted, page.app.theme.listPressed) : sectionLink.hovered ? page.app.theme.readableOn(page.app.theme.muted, page.app.theme.listHover) : page.app.theme.muted
+                        color: {
+                            const theme = page.app.theme
+                            if (sectionLink.isCurrentSection)
+                                return theme.readableOn(theme.accent, theme.listSelected)
+                            if (sectionLink.down)
+                                return theme.readableOn(theme.muted, theme.listPressed)
+                            if (sectionLink.hovered)
+                                return theme.readableOn(theme.muted, theme.listHover)
+                            return theme.muted
+                        }
                         font.pixelSize: 12
                         font.weight: sectionLink.isCurrentSection ? Font.DemiBold : Font.Normal
                         verticalAlignment: Text.AlignVCenter

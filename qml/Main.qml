@@ -183,9 +183,27 @@ ApplicationWindow {
             ToolTip.visible: hovered && !down && !profileMenu.visible
             ToolTip.text: root.profileName()
             ToolTip.delay: 650
-            readonly property var frameRegionStyle: themeTokens.orielGradientVisible("frame") ? themeTokens.orielFrameRegionStyle(frameHeader.parent.mapToItem(frameCanvas, frameHeader.x + x, 0).x / Math.max(1, frameCanvas.width), frameHeader.parent.mapToItem(frameCanvas, frameHeader.x + x + width, 0).x / Math.max(1, frameCanvas.width)) : null
+            readonly property var frameRegionStyle: {
+                if (!themeTokens.orielGradientVisible("frame"))
+                    return null
+                const canvasWidth = Math.max(1, frameCanvas.width)
+                const left = frameHeader.parent.mapToItem(frameCanvas, frameHeader.x + x, 0).x
+                const right = frameHeader.parent.mapToItem(frameCanvas, frameHeader.x + x + width, 0).x
+                return themeTokens.orielFrameRegionStyle(left / canvasWidth, right / canvasWidth)
+            }
             readonly property bool frameInteracting: down || profileMenu.visible || hovered || visualFocus
-            readonly property color surfaceColor: frameRegionStyle ? (frameInteracting ? themeTokens.mixColor(frameRegionStyle.base, frameRegionStyle.ink, down || profileMenu.visible ? 0.18 : 0.10) : frameRegionStyle.base) : (down || profileMenu.visible ? themeTokens.sidebarPressed : hovered ? themeTokens.sidebarHover : themeTokens.shell)
+            readonly property color surfaceColor: {
+                const pressed = down || profileMenu.visible
+                if (frameRegionStyle) {
+                    if (!frameInteracting)
+                        return frameRegionStyle.base
+                    return themeTokens.mixColor(frameRegionStyle.base, frameRegionStyle.ink,
+                                                pressed ? 0.18 : 0.10)
+                }
+                if (pressed)
+                    return themeTokens.sidebarPressed
+                return hovered ? themeTokens.sidebarHover : themeTokens.shell
+            }
             readonly property color labelColor: frameRegionStyle && !frameInteracting ? frameRegionStyle.ink : themeTokens.readableOn(frameRegionStyle ? frameRegionStyle.ink : themeTokens.sidebarText, surfaceColor)
             onClicked: profileMenu.popup(frameProfileButton, frameProfileButton.width - profileMenu.width, frameProfileButton.height + 4)
             onVisibleChanged: if (!visible && profileMenu.visible)

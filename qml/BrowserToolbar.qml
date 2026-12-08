@@ -30,13 +30,28 @@ Rectangle {
         }
         return null
     }
-    function clearCompletion() { completionPrefix = ""; completionValue = ""; completionUrl = ""; acceptedValue = ""; acceptedUrl = "" }
+    function clearCompletion() {
+        completionPrefix = ""
+        completionValue = ""
+        completionUrl = ""
+        acceptedValue = ""
+        acceptedUrl = ""
+    }
     function acceptCompletion() {
-        if (!completionValue || addressInput.text !== completionValue || addressInput.selectionStart !== completionPrefix.length || addressInput.selectionEnd !== completionValue.length) return false
-        var value = completionValue, url = completionUrl
-        addressInput.deselect(); addressInput.cursorPosition = addressInput.length
-        clearCompletion(); acceptedValue = value; acceptedUrl = url
-        suggestionPopup.close(); return true
+        if (!completionValue || addressInput.text !== completionValue ||
+                addressInput.selectionStart !== completionPrefix.length ||
+                addressInput.selectionEnd !== completionValue.length)
+            return false
+
+        const value = completionValue
+        const url = completionUrl
+        addressInput.deselect()
+        addressInput.cursorPosition = addressInput.length
+        clearCompletion()
+        acceptedValue = value
+        acceptedUrl = url
+        suggestionPopup.close()
+        return true
     }
     color: app.theme.orielToolbarColor
     gradient: toolbar.app.theme.orielGradientVisible("toolbar") ? orielToolbarGradient : null
@@ -48,10 +63,20 @@ Rectangle {
         GradientStop { position: 1; color: toolbar.app.theme.orielToolbarStops[4] }
     }
     implicitHeight: 48
-    function focusAddress() { clearCompletion(); addressInput.forceActiveFocus(); addressInput.selectAll() }
+    function focusAddress() {
+        clearCompletion()
+        addressInput.forceActiveFocus()
+        addressInput.selectAll()
+    }
     function submit(value) {
-        var target = value === completionValue && completionUrl ? completionUrl : value === acceptedValue && acceptedUrl ? acceptedUrl : value
-        clearCompletion(); suggestionPopup.close()
+        let target = value
+        if (value === completionValue && completionUrl)
+            target = completionUrl
+        else if (value === acceptedValue && acceptedUrl)
+            target = acceptedUrl
+
+        clearCompletion()
+        suggestionPopup.close()
         app.act("navigate", {input:target})
         app.focusPage()
     }

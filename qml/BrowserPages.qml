@@ -10,7 +10,15 @@ Rectangle {
         active: pages.visible
         anchors.fill: parent
         anchors.margins: Math.min(40, pages.width * 0.05)
-        sourceComponent: pages.app.state.route === "bookmarks" ? bookmarksPage : pages.app.state.route === "history" ? historyPage : pages.app.state.route === "downloads" ? downloadsPage : pages.app.state.route === "vault" ? vaultPage : settingsPage
+        sourceComponent: {
+            switch (pages.app.state.route) {
+            case "bookmarks": return bookmarksPage
+            case "history": return historyPage
+            case "downloads": return downloadsPage
+            case "vault": return vaultPage
+            default: return settingsPage
+            }
+        }
     }
     Component { id: bookmarksPage; LibraryPage { app: pages.app } }
     Component { id: historyPage; LibraryPage { app: pages.app; history: true } }
