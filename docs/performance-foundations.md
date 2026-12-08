@@ -290,7 +290,32 @@ cancellation and distinct pivot buffers. Use real WASM/model fixtures if already
 available; if absent, state that limitation without claiming renderer/RSS
 numbers. Run relevant JS/translation tests. Commit and report.
 
-## Task 7 — Integrated evidence, measured follow-up and finish
+## Task 7 — Remove the two measured remaining no-op allocations
+
+This is a measured follow-up to audit item 5, after Task 3 and the initial
+release after-run. At 160 tabs the new no-op path requested 85 bytes through two
+allocations and two reallocations. Source inspection accounts for them:
+temporary title collection (8 + 16 + 32 bytes) and parsing a 29-byte stored URL for
+a history operation that cannot happen in the fixture. The analysis is at
+`/workspace/scratch/effcfeb2da68/verification/noop-allocation-followup.md`.
+
+In `crates/oriel-core/src/tabs.rs`, keep the optional title borrowed, truncate
+it at a Unicode character boundary with identical 240-character semantics,
+compare first and use existing String capacity only when the title changes.
+Do not trim or normalize differently. Skip history URL parsing/search only
+when neither a visit is requested nor a previous visit ID exists. Preserve all
+validation order, loading/URL changes, inactive-profile behavior, late closed
+events and previous-visit title correction. Do not short-circuit the whole
+handler just because the title matches. No new cache, parser or abstraction.
+
+Add focused coverage for empty/Unicode/overlong title equivalence, a changed
+title using the same semantic truncation, and unchanged-title events that still
+must validate or update loading/history. Run the core suite and self-review.
+Root repeats the exact no-op allocation and uninstrumented timing scenarios
+only after this code is reviewed. Zero allocations is a hypothesis until then.
+Commit and report separately from the already reviewed Task 3.
+
+## Task 8 — Integrated evidence, measured follow-up and finish
 
 Root coordinates this task after all production tasks and reviews. Re-run the
 same release core probes against the new worktree with timing and allocation
