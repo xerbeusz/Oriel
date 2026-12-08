@@ -45,7 +45,7 @@ class PerformanceSupervisorTests(unittest.TestCase):
                     "create = subprocess.Popen\n"
                     "def spawn(*args, **kwargs):\n"
                     "    proc = create(*args, **kwargs)\n"
-                    "    if kwargs.get('start_new_session'):\n"
+                    "    if kwargs.get('start_new_session') and args[0][0] == os.environ['FIXTURE_BROWSER']:\n"
                     "        Path(os.environ['HANDOFF']).write_text(str(proc.pid))\n"
                     "        os.kill(os.getpid(), int(os.environ['STOP_SIGNAL']))\n"
                     "    return proc\n"
@@ -54,7 +54,7 @@ class PerformanceSupervisorTests(unittest.TestCase):
                     "sys.argv = sys.argv[1:]\n"
                     "runpy.run_path(sys.argv[0], run_name='__main__')\n"
                 )
-                env.update(HANDOFF=str(handoff), STOP_SIGNAL=str(int(signum)))
+                env.update(HANDOFF=str(handoff), STOP_SIGNAL=str(int(signum)), FIXTURE_BROWSER=str(browser.resolve()))
                 command = [sys.executable, "-c", wrapper, runner]
             command += ["--binary", str(browser), "--seconds", "1", "--output", str(output)]
             proc = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

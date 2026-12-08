@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -35,13 +36,16 @@ class GateTests(unittest.TestCase):
         elif name == "native":
             output = Path(command[command.index("--output")+1])
             self.assertEqual(command[:2], [sys.executable, gate.ROOT / "scripts/performance_smoke.py"])
-            self.assertEqual(command[command.index("--binary")+1], self.binary)
+            target = command[command.index("--binary")+1]
+            self.assertEqual(target, self.binary.resolve())
             self.assertEqual(command[command.index("--seconds")+1], "180")
             self.assertIn("--pdfjs-dir", command)
             self.assertIn("--model-fixtures", command)
             required, captures = gate.expected_workload(True, True, False)
-            summary = dict(gate.provenance(self.binary, None, None), run=env["ORIEL_REBUILD_RUN_ID"],
-                           passed=sorted(required), captures=dict.fromkeys(captures, {}),
+            records = {name: {"width": 800, "height": 600, "pageScale": [1.0, 1.0],
+                              "bodyDarkPixels": 0 if "control-empty" in name else 130} for name in captures}
+            summary = dict(gate.provenance(target, None, None), run=env["ORIEL_REBUILD_RUN_ID"],
+                           passed=sorted(required), captures=records,
                            requestedSeconds=180, result="passed", exitCode=0, mode="performance")
             edit = {"failed": ("result", "failed"), "stale": ("run", "0"*32), "wrongsha": ("binarySha256", "f"*64),
                     "duration": ("requestedSeconds", 179), "mode": ("mode", "package"), "exit": ("exitCode", 1),
@@ -94,6 +98,93 @@ class GateTests(unittest.TestCase):
                 if mode == "core-error":
                     self.assertEqual(self.calls, ["core"])
                     self.assertEqual(report["phases"][2]["status"], "pending")
+
+    def test_public_capture_records_require_dimensions_body_count_and_scale(self):
+        record = {"width": 800, "height": 600, "bodyDarkPixels": 130, "pageScale": [1.0, 1.0]}
+        identity = gate.provenance(self.binary.resolve(), None, None)
+        required, captures = gate.expected_workload(True, True, False)
+        summary = dict(identity, run="a"*32, result="passed", exitCode=0, mode="performance",
+                       requestedSeconds=180, passed=sorted(required), captures=dict.fromkeys(captures, record))
+        path = self.root / "summary.json"
+        for bad in (None, {}, {"privateCapture": True}, dict(record, width=True), dict(record, height=0),
+                    dict(record, bodyDarkPixels=-1), dict(record, bodyDarkPixels=500000),
+                    dict(record, pageScale=[1.0]), dict(record, pageScale=[0, 1]),
+                    dict(record, pageScale=[float("nan"), 1]), dict(record, pageScale=[1, float("inf")])):
+            with self.subTest(record=bad):
+                summary["captures"]["initial-raw-0"] = bad
+                path.write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, "invalid public capture record: initial-raw-0"):
+                    gate.read_native(path, identity, summary["run"])
+
+    def test_valid_under_symlinked_tmpdir(self):
+        alias = self.root / "aliased temp"
+        alias.symlink_to(self.root, target_is_directory=True)
+        command = [sys.executable, "-m", "unittest",
+                   "test_validate_rebuild.GateTests.test_valid_and_reject_nonempty_before_launch"]
+        result = subprocess.run(command, cwd=SCRIPTS, env=dict(os.environ, TMPDIR=str(alias)),
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_git_identity_deadline_and_interrupt_reap_stalled_status(self):
+        # Even from a verified export this child observes a real disposable checkout.
+        checkout = self.root / "checkout"
+        subprocess.run(["git", "init", "-q", checkout], check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.test",
+                        "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-qm", "fixture"],
+                       cwd=checkout, check=True)
+        git = self.root / "git"
+        git.write_text(
+            f"#!{sys.executable}\n"
+            "import os,sys,time\nfrom pathlib import Path\n"
+            "if sys.argv[1] != 'status': os.execv(os.environ['REAL_GIT'], sys.argv)\n"
+            "Path(os.environ['READY']).write_text(str(os.getpid()))\n"
+            "time.sleep(60)\n"
+        )
+        git.chmod(0o700)
+        wrapper = (
+            "import os; from pathlib import Path; import performance_smoke,source_inventory,validate_rebuild\n"
+            "performance_smoke.ROOT=Path(os.environ['CHECKOUT'])\n"
+            "source_inventory.GIT_IDENTITY_SECONDS=float(os.environ['DEADLINE'])\n"
+            "validate_rebuild.main()\n"
+        )
+        for mode, signum in (("deadline", None), ("term", signal.SIGTERM), ("hangup", signal.SIGHUP)):
+            with self.subTest(mode=mode):
+                output, ready = self.root / mode, self.root / (mode + ".ready")
+                env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
+                           REAL_GIT=shutil.which("git"), READY=str(ready), CHECKOUT=str(checkout),
+                           DEADLINE="0.75" if signum is None else "30")
+                command = [sys.executable, "-c", wrapper, "--binary", self.binary, "--output", output]
+                with subprocess.Popen(command, cwd=SCRIPTS, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT) as proc:
+                    group = None
+                    try:
+                        deadline = time.monotonic() + 5
+                        while not ready.exists() or not ready.stat().st_size:
+                            self.assertIsNone(proc.poll(), "gate exited before git status")
+                            self.assertLess(time.monotonic(), deadline)
+                            time.sleep(.01)
+                        group = int(ready.read_text())
+                        self.assertEqual(os.getpgid(group), group)
+                        if signum is not None:
+                            proc.send_signal(signum)
+                        stdout, _ = proc.communicate(timeout=5)
+                        self.assertNotEqual(proc.returncode, 0, stdout)
+                        with self.assertRaises(ProcessLookupError):
+                            os.killpg(group, 0)
+                        group = None
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+                        if group is not None:
+                            try:
+                                os.killpg(group, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                report = json.loads((output / "rebuild.json").read_bytes())
+                state = "interrupted" if signum is not None else "failed"
+                self.assertEqual(report["result"], state)
+                self.assertEqual([p["status"] for p in report["phases"]], [state, "pending", "pending", "pending"])
+                self.assertIn(signum.name if signum is not None else "provenance deadline", report["reason"])
 
     def test_signal_propagation_to_disposable_process_group(self):
         for signum in (signal.SIGHUP, signal.SIGTERM):

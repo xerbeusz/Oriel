@@ -42,9 +42,11 @@ class PublicationTests(unittest.TestCase):
             " if binary.read_bytes()==b'fail workload': sys.exit(8)\n"
             " output=Path(sys.argv[sys.argv.index('--output')+1]); output.mkdir()\n"
             " phases,captures=expected_workload(True,True,False)\n"
-            " summary=dict(provenance(binary,app,None),run=os.environ['ORIEL_REBUILD_RUN_ID'],\n"
+            " records={name:dict(width=800,height=600,pageScale=[1.0,1.0],"
+            "bodyDarkPixels=0 if 'control-empty' in name else 130) for name in captures}\n"
+            " summary=dict(provenance(binary.resolve(),app,None),run=os.environ['ORIEL_REBUILD_RUN_ID'],\n"
             "   mode='performance',result='passed',exitCode=0,requestedSeconds=180,\n"
-            "   passed=sorted(phases),captures=dict.fromkeys(captures,{}))\n"
+            "   passed=sorted(phases),captures=records)\n"
             " write_json(output/'summary.json',summary)\n"
         )
         # A small local crate and verified tar/model objects keep these filesystem

@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 
-from performance_smoke import ROOT, digest, expected_workload, provenance
+from performance_smoke import ROOT, digest, expected_workload, provenance, valid_public_capture
 from rebuild_fixtures import default_cache
 
 
@@ -107,6 +107,9 @@ def read_native(path, identity, run_id):
     required, expected_captures = expected_workload(True, True, False)
     if required.difference(passed) or set(captures) != expected_captures:
         raise ValueError("incomplete native phases or captures")
+    for name, record in captures.items():
+        if not valid_public_capture(record):
+            raise ValueError(f"invalid public capture record: {name}")
     return {"passedPhases": passed, "captures": len(captures), "summarySha256": digest(path)}
 
 
@@ -148,7 +151,7 @@ def validate(args, check, child=run_child):
                 binary = (args.binary or args.app / "Contents/MacOS/oriel-browser").resolve(strict=True)
                 if not binary.is_file() or not os.access(binary, os.X_OK):
                     raise ValueError("expected an executable file")
-                identity = provenance(binary, args.app, None)
+                identity = provenance(binary, args.app, None, check)
                 report["identity"] = identity
             else:
                 log = output / (name + ".log")

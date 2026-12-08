@@ -7,12 +7,16 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import time
 
 
+GIT_IDENTITY_SECONDS = 30
 MANIFEST = "SOURCE-MANIFEST.json"
 GIT_ID = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -34,14 +38,67 @@ def _git(root, *args):
     raise SourceInventoryError(f"Git {' '.join(args)} failed for the project checkout: {reason}")
 
 
-def _has_project_checkout(root):
+def _identity_git(root, *args, check_stop):
+    # Only status needs arbitrary-length output. Keep its first byte for the
+    # dirty flag and drain the rest, still requiring a successful Git exit.
+    status = args[0] == "status"
+    output = bytearray()
+    errors = bytearray()
+    deadline = time.monotonic() + GIT_IDENTITY_SECONDS
+    check_stop()
+    try:
+        proc = subprocess.Popen(
+            ["git", *args], cwd=root, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as error:
+        raise SourceInventoryError(f"Git {' '.join(args)} failed for the project checkout: {error}") from error
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            selector.register(proc.stderr, selectors.EVENT_READ)
+            while selector.get_map() or proc.poll() is None:
+                check_stop()
+                if time.monotonic() >= deadline:
+                    raise SourceInventoryError(f"Git {' '.join(args)} exceeded the provenance deadline")
+                for key, _ in selector.select(.1):
+                    block = os.read(key.fd, 65536)
+                    if not block:
+                        selector.unregister(key.fileobj)
+                    elif key.fileobj is proc.stderr:
+                        errors.extend(block[:4096 - len(errors)])
+                    elif status:
+                        output.extend(block[:1 - len(output)])
+                    elif len(output) + len(block) > 65536:
+                        raise SourceInventoryError(f"Git {' '.join(args)} returned oversized identity data")
+                    else:
+                        output.extend(block)
+        if proc.returncode:
+            detail = os.fsdecode(bytes(errors)).strip() or f"exit {proc.returncode}"
+            raise SourceInventoryError(f"Git {' '.join(args)} failed for the project checkout: {detail}")
+        return bytes(output)
+    finally:
+        # Reap the owned Git group even when a descendant holds a pipe open.
+        # The parent hasn't been reaped while any registered pipe is open.
+        if proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=5)
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+def _has_project_checkout(root, git=_git):
     # An export can sit inside an unrelated repository. A checkout (including a
     # worktree) has its own .git marker, although the marker alone is not proof.
     try:
         (root / ".git").lstat()
     except FileNotFoundError:
         return False
-    top = os.fsdecode(_git(root, "rev-parse", "--show-toplevel").removesuffix(b"\n"))
+    top = os.fsdecode(git(root, "rev-parse", "--show-toplevel").removesuffix(b"\n"))
     return Path(top).resolve() == root.resolve()
 
 
@@ -267,13 +324,16 @@ def copy_source_files(root, destination, *, required):
             shutil.copy2(source, target)
 
 
-def source_provenance(root):
+def source_provenance(root, check_stop=lambda: None):
     """Record what the runner can establish without requiring an unchanged export."""
-    if _has_project_checkout(root):
+    def git(directory, *args):
+        return _identity_git(directory, *args, check_stop=check_stop)
+
+    if _has_project_checkout(root, git):
         return {
-            "sourceRevision": _git(root, "rev-parse", "HEAD").decode().strip(),
-            "sourceTree": _git(root, "rev-parse", "HEAD^{tree}").decode().strip(),
-            "sourceDirty": bool(_git(root, "status", "--porcelain")),
+            "sourceRevision": git(root, "rev-parse", "HEAD").decode().strip(),
+            "sourceTree": git(root, "rev-parse", "HEAD^{tree}").decode().strip(),
+            "sourceDirty": bool(git(root, "status", "--porcelain")),
         }
 
     evidence = {"sourceManifestVerified": False, "sourceRevision": "unknown"}

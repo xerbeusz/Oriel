@@ -220,6 +220,17 @@ def image_score(path, empty):
     return {"width": width, "height": height, "bodyDarkPixels": dark, "pageScale": [sx, sy]}
 
 
+def valid_public_capture(record):
+    if not isinstance(record, dict) or set(record) != {"width", "height", "bodyDarkPixels", "pageScale"}:
+        return False
+    width, height, dark = record["width"], record["height"], record["bodyDarkPixels"]
+    scale = record["pageScale"]
+    return (all(type(n) is int for n in (width, height, dark))
+            and width > 0 and height > 0 and 0 <= dark <= width * height
+            and isinstance(scale, list) and len(scale) == 2
+            and all(type(n) in (float, int) and 0 < n < float("inf") for n in scale))
+
+
 def sample(group, phase, elapsed, tab_renderers):
     listing = subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,pgid=,rss=,time=,args="], text=True)
     members = []
@@ -275,16 +286,26 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
-def provenance(binary, app, build_report):
+def provenance(binary, app, build_report, check_stop=lambda: None):
     env = clean_env() if app else os.environ
-    build = {"binary": str(binary), "binarySha256": digest(binary), "machine": platform.machine(),
-             "platform": platform.platform(), "python": platform.python_version(),
+    # platform.platform() shells out to uname/file on supported Unix hosts.
+    # Use the kernel's own identity so only our supervised Git queries start children.
+    system = os.uname()
+    platform_label = f"{system.sysname}-{system.release}-{system.machine}"
+    if system.sysname == "Darwin" and (mac_version := platform.mac_ver()[0]):
+        platform_label = f"macOS-{mac_version}-{system.machine}"
+    elif system.sysname == "Linux" and "CS_GNU_LIBC_VERSION" in os.confstr_names:
+        libc = os.confstr("CS_GNU_LIBC_VERSION")
+        if libc:
+            platform_label += "-with-" + libc.replace(" ", "")
+    build = {"binary": str(binary), "binarySha256": digest(binary), "machine": system.machine,
+             "platform": platform_label, "python": platform.python_version(),
              "session": env.get("QT_QPA_PLATFORM", "default"), "backend": env.get("QT_QUICK_BACKEND", "default")}
     if app:
         build["app"] = str(app.resolve())
     if build_report:
         build["suppliedBuildReportSha256"] = digest(build_report)
-    build.update(source_provenance(ROOT))
+    build.update(source_provenance(ROOT, check_stop))
     return build
 
 
@@ -318,7 +339,7 @@ def run(args, check_stop):
     if not re.fullmatch(r"[0-9a-f]{32}", run_id):
         raise ValueError("invalid native run identity")
     fixture = validated_fixtures(args, run_id)
-    info = provenance(binary, args.app, args.build_report)
+    info = provenance(binary, args.app, args.build_report, check_stop)
     info.update(run=run_id, requestedSeconds=args.seconds, mode="package" if args.package else "performance")
     events, samples, passed, captures, markers = [], [], set(), {}, set()
     started = time.monotonic()

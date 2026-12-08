@@ -95,6 +95,23 @@ class SourceInventoryTests(unittest.TestCase):
             "sourceDirty": True,
         })
 
+    def test_identity_git_drains_large_status_without_retaining_the_listing(self):
+        self.write("git", f"#!{sys.executable}\n"
+                   "import os,sys\n"
+                   "sys.stderr.buffer.write(b'diagnostic' * 100000)\n"
+                   "sys.stdout.buffer.write(b' M fixture\\n' * 100000)\n"
+                   "sys.exit(int(os.environ['GIT_FIXTURE_EXIT']))\n", executable=True)
+        env = {"PATH": str(self.root) + os.pathsep + os.environ["PATH"], "GIT_FIXTURE_EXIT": "0"}
+        with patch.dict(os.environ, env):
+            result = inventory._identity_git(self.root, "status", "--porcelain", check_stop=lambda: None)
+            self.assertEqual(result, b" ")
+            with self.assertRaisesRegex(SourceInventoryError, "oversized identity"):
+                inventory._identity_git(self.root, "rev-parse", "HEAD", check_stop=lambda: None)
+            with patch.dict(os.environ, GIT_FIXTURE_EXIT="7"):
+                with self.assertRaisesRegex(SourceInventoryError, "diagnostic") as caught:
+                    inventory._identity_git(self.root, "status", "--porcelain", check_stop=lambda: None)
+                self.assertLess(len(str(caught.exception)), 4500)
+
     def test_project_git_error_does_not_fall_back_to_valid_manifest(self):
         path = self.write("source.py", "pass\n")
         self.write_manifest(self.manifest(path.name))
