@@ -34,8 +34,28 @@ pub(crate) fn bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(bytes))
 }
 
-fn stamp(path: &Path) -> Result<Stamp, String> {
-    Ok(bytes(path)?.map(|data| Sha256::digest(data).into()))
+struct VaultCopy {
+    bytes: Option<Vec<u8>>,
+    stamp: Stamp,
+}
+
+impl VaultCopy {
+    fn read(path: &Path) -> Result<Self, String> {
+        let bytes = bytes(path)?;
+        let stamp = bytes.as_ref().map(|data| Sha256::digest(data).into());
+        Ok(Self { bytes, stamp })
+    }
+
+    fn parse(self) -> StoredEnvelope {
+        self.bytes.map(|data| Envelope::parse(&data, FORMAT, false))
+    }
+}
+
+fn read_copies(directory: &Path) -> Result<(VaultCopy, VaultCopy), String> {
+    Ok((
+        VaultCopy::read(&directory.join(MAIN))?,
+        VaultCopy::read(&directory.join(BACKUP))?,
+    ))
 }
 
 pub(crate) struct Files {
@@ -74,43 +94,38 @@ impl Files {
         let lock = options.open(lock_path).map_err(|e| e.to_string())?;
         fs2::FileExt::try_lock_exclusive(&lock)
             .map_err(|_| "Ten sejf jest już otwarty w innej instancji.")?;
-        let expected = (
-            stamp(&directory.join(MAIN))?,
-            stamp(&directory.join(BACKUP))?,
-        );
-        let files = Self {
-            directory,
-            _lock: lock,
-            expected,
-        };
-        let (main, backup) = files.read()?;
+        let (main, backup) = read_copies(&directory)?;
+        let expected = (main.stamp, backup.stamp);
+        let (main, backup) = (main.parse(), backup.parse());
         if main.as_ref().is_some_and(Result::is_err) && !backup.as_ref().is_some_and(Result::is_ok)
             || main.is_none() && backup.as_ref().is_some_and(Result::is_err)
         {
             return Err("Pliki sejfu są uszkodzone. Zachowano je bez zmian.".into());
         }
-        Ok(files)
+        Ok(Self {
+            directory,
+            _lock: lock,
+            expected,
+        })
     }
     pub fn exists(&self) -> bool {
         self.expected.0.is_some() || self.expected.1.is_some()
     }
-    pub fn check(&self) -> Result<(), String> {
-        if (
-            stamp(&self.directory.join(MAIN))?,
-            stamp(&self.directory.join(BACKUP))?,
-        ) != self.expected
-        {
+    fn check(&self) -> Result<(), String> {
+        let main = VaultCopy::read(&self.directory.join(MAIN))?.stamp;
+        let backup = VaultCopy::read(&self.directory.join(BACKUP))?.stamp;
+        self.check_stamps(main, backup)
+    }
+    fn check_stamps(&self, main: Stamp, backup: Stamp) -> Result<(), String> {
+        if (main, backup) != self.expected {
             return Err("Pliki sejfu zmieniono poza aplikacją. Ponownie otwórz sejf; istniejące dane nie zostały nadpisane.".into());
         }
         Ok(())
     }
     pub fn read(&self) -> Result<(StoredEnvelope, StoredEnvelope), String> {
-        self.check()?;
-        let parse = |name: &str| -> Result<_, String> {
-            Ok(bytes(&self.directory.join(name))?
-                .map(|bytes| Envelope::parse(&bytes, FORMAT, false)))
-        };
-        Ok((parse(MAIN)?, parse(BACKUP)?))
+        let (main, backup) = read_copies(&self.directory)?;
+        self.check_stamps(main.stamp, backup.stamp)?;
+        Ok((main.parse(), backup.parse()))
     }
     pub fn preserve_damaged_main(&self) -> Result<(), String> {
         if let Some(data) = bytes(&self.directory.join(MAIN))? {
