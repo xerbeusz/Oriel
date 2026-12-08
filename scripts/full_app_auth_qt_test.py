@@ -28,7 +28,7 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 import uuid
 
-from source_inventory import MANIFEST, SourceInventoryError, source_files
+from source_inventory import SourceInventoryError, copy_source_files
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,27 +174,9 @@ def make_certificates(work: Path):
 
 def copy_sources(destination: Path):
     """Copy the source inventory before substituting the test-only QML driver."""
-    names = source_files(ROOT)
     driver = "scripts/fixtures/FullAppAuthSmoke.qml"
     package_smoke = "qml/PackageSmoke.qml"
-    if driver not in names or package_smoke not in names:
-        raise SourceInventoryError(
-            "Source inventory must include both authentication and package QML drivers"
-        )
-    for name in names:
-        if name == MANIFEST:
-            continue
-        relative = Path(name)
-        if relative.is_absolute() or ".." in relative.parts:
-            raise RuntimeError("Invalid source path in Git index")
-        source, target = ROOT / relative, destination / relative
-        if not source.is_file() and not source.is_symlink():
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_symlink():
-            target.symlink_to(os.readlink(source))
-        else:
-            shutil.copy2(source, target)
+    copy_source_files(ROOT, destination, required=(driver, package_smoke))
     shutil.copy2(destination / driver, destination / package_smoke)
 
 

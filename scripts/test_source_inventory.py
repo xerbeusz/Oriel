@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import full_app_auth_qt_test as auth
 import performance_smoke as smoke
+import source_inventory as inventory
 from source_inventory import MANIFEST, SourceInventoryError, source_files, source_provenance
 
 
@@ -171,6 +172,46 @@ class SourceInventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(SourceInventoryError, reason):
                     source_files(self.root)
 
+    def test_exact_spelling_is_checked_in_the_directory_used_for_each_lookup(self):
+        self.write("Sources/Cargo.lock", "contents\n")
+        original_open = os.open
+        for declared, actual, incorrect_path in (
+            ("sources", "Sources", "sources/Cargo.lock"),
+            ("cargo.lock", "Cargo.lock", "Sources/cargo.lock"),
+        ):
+            with self.subTest(path=incorrect_path):
+                record = self.manifest("Sources/Cargo.lock")
+                record["files"][0]["path"] = incorrect_path
+                self.write_manifest(record)
+
+                def aliased_open(name, flags, *, dir_fd=None):
+                    # Model a successful case-insensitive lookup against these
+                    # real files even when the test volume distinguishes case.
+                    if dir_fd is not None and name == declared:
+                        name = actual
+                    return original_open(name, flags, dir_fd=dir_fd)
+
+                with patch.object(inventory.os, "open", side_effect=aliased_open):
+                    with self.assertRaisesRegex(SourceInventoryError, "no entry with exact spelling"):
+                        source_files(self.root)
+
+    def test_case_insensitive_volume_rejects_alias_records_and_case_only_rename(self):
+        lockfile = self.write("Cargo.lock", "contents\n")
+        lower = self.root / "cargo.lock"
+        if not lower.is_file():
+            self.skipTest("temporary volume distinguishes case")
+        record = self.manifest(lockfile.name)
+        alias = record["files"][0] | {"path": lower.name}
+        self.write_manifest(record | {"files": [*record["files"], alias]})
+        with self.assertRaisesRegex(SourceInventoryError, "no entry with exact spelling"):
+            source_files(self.root)
+        self.write_manifest(record)
+        temporary = self.root / "renaming"
+        lockfile.rename(temporary)
+        temporary.rename(lower)
+        with self.assertRaisesRegex(SourceInventoryError, "no entry with exact spelling"):
+            source_files(self.root)
+
     def test_missing_file_changed_size_bytes_or_executable_class_are_rejected(self):
         path = self.write(LINKER, "original\n", executable=True)
         self.write_manifest(self.manifest(LINKER))
@@ -222,6 +263,7 @@ class SourceInventoryTests(unittest.TestCase):
         self.write("profiles/private-data", "a disposable unlisted fixture\n")
         self.write(".build-tools/download", "generated\n")
         destination = self.parent / "copy"
+        destination.mkdir()
         with patch.object(auth, "ROOT", self.root), redirect_stdout(io.StringIO()):
             auth.copy_sources(destination)
             copied = sorted(
@@ -240,9 +282,107 @@ class SourceInventoryTests(unittest.TestCase):
                 auth.copy_sources(unchanged)
             self.assertEqual(list(unchanged.iterdir()), [])
             self.write_manifest(self.manifest(PACKAGE, LINKER))
-            with self.assertRaisesRegex(SourceInventoryError, "authentication and package QML drivers"):
+            with self.assertRaisesRegex(SourceInventoryError, "missing required files: .*FullAppAuthSmoke.qml"):
                 auth.copy_sources(unchanged)
             self.assertEqual(list(unchanged.iterdir()), [])
+
+    def assert_auth_rejects_copy_change(self, interfere, reason):
+        self.write(PACKAGE, "original package smoke\n")
+        driver = self.write(DRIVER, "auth smoke\n")
+        self.write(LINKER, "linker\n", executable=True)
+        self.write_manifest(self.manifest(PACKAGE, DRIVER, LINKER))
+        destination = self.parent / "empty"
+        destination.mkdir()
+        verified = False
+        copying = False
+        original_verify = inventory._verify_files
+
+        def verify_then_interfere(root, paths, destination=None):
+            nonlocal verified, copying
+            if destination is None:
+                original_verify(root, paths)
+                verified = True
+            else:
+                self.assertTrue(verified)
+                copying = True
+                interfere(driver)
+                original_verify(root, paths, destination)
+
+        with patch.object(auth, "ROOT", self.root), patch.object(
+            inventory, "_verify_files", side_effect=verify_then_interfere
+        ):
+            with self.assertRaisesRegex(SourceInventoryError, reason):
+                auth.copy_sources(destination)
+        self.assertTrue(copying)
+        self.assertEqual(list(destination.iterdir()), [])
+        self.assertEqual(list(self.parent.glob(".source-copy-*")), [])
+        self.assertEqual((self.root / PACKAGE).read_text(), "original package smoke\n")
+
+    def test_auth_rejects_symlink_substituted_after_archive_verification(self):
+        unlisted = self.parent / "unlisted"
+        unlisted.mkdir()
+        (unlisted / "FullAppAuthSmoke.qml").write_text("auth smoke\n")
+
+        def substitute(driver):
+            driver.parent.rename(self.parent / "original-driver")
+            driver.parent.symlink_to(unlisted, target_is_directory=True)
+
+        self.assert_auth_rejects_copy_change(substitute, "without symlinks")
+
+    def test_auth_rejects_changed_bytes_after_archive_verification(self):
+        self.assert_auth_rejects_copy_change(
+            lambda driver: driver.write_text("fake smoke\n"), "SHA-256 mismatch"
+        )
+
+    def test_auth_checks_the_bytes_read_from_the_open_copy_descriptor(self):
+        self.write(PACKAGE, "original package smoke\n")
+        driver = self.write(DRIVER, "auth smoke\n")
+        self.write_manifest(self.manifest(PACKAGE, DRIVER))
+        destination = self.parent / "empty"
+        destination.mkdir()
+        original_copy = inventory._copy_regular_file
+
+        def mutate_open_file(source, info, entry, target):
+            if entry["path"] == DRIVER:
+                self.assertEqual(os.fstat(source.fileno()).st_ino, driver.stat().st_ino)
+                driver.write_text("fake smoke\n")
+            return original_copy(source, info, entry, target)
+
+        with patch.object(auth, "ROOT", self.root), patch.object(
+            inventory, "_copy_regular_file", side_effect=mutate_open_file
+        ):
+            with self.assertRaisesRegex(SourceInventoryError, "SHA-256 mismatch"):
+                auth.copy_sources(destination)
+        self.assertEqual(list(destination.iterdir()), [])
+        self.assertEqual(list(self.parent.glob(".source-copy-*")), [])
+
+    def test_auth_rejects_file_removed_after_archive_verification(self):
+        self.assert_auth_rejects_copy_change(Path.unlink, "cannot read .*FullAppAuthSmoke.qml")
+
+    def test_auth_rejects_changed_mode_after_archive_verification(self):
+        self.assert_auth_rejects_copy_change(
+            lambda driver: driver.chmod(0o755), "executable mode mismatch"
+        )
+
+    def test_auth_checkout_copy_uses_edited_working_files(self):
+        self.write(PACKAGE, "original package smoke\n")
+        self.write(DRIVER, "auth smoke\n")
+        self.write(LINKER, "linker\n", executable=True)
+        removed = self.write("removed.py", "pass\n")
+        self.git(self.root, "init", "-q")
+        self.git(self.root, "add", ".")
+        self.write(DRIVER, "edited working driver\n")
+        self.write(LINKER, "edited working linker\n", executable=True)
+        removed.unlink()
+        self.write("unlisted.py", "pass\n")
+        destination = self.parent / "copy"
+        with patch.object(auth, "ROOT", self.root), redirect_stdout(io.StringIO()):
+            auth.copy_sources(destination)
+        self.assertEqual((destination / PACKAGE).read_text(), "edited working driver\n")
+        self.assertEqual((destination / LINKER).read_text(), "edited working linker\n")
+        self.assertTrue((destination / LINKER).stat().st_mode & stat.S_IXUSR)
+        self.assertFalse((destination / "removed.py").exists())
+        self.assertFalse((destination / "unlisted.py").exists())
 
     def test_runner_reports_archive_verification_and_declared_only_source_ids(self):
         binary = self.write("program", "binary fixture\n", executable=True)

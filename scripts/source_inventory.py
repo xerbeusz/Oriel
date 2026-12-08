@@ -1,13 +1,16 @@
 """List working sources in this checkout or verify an unchanged source export."""
 
 from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
+import tempfile
 
 
 MANIFEST = "SOURCE-MANIFEST.json"
@@ -55,6 +58,22 @@ def _unique_keys(pairs):
     return result
 
 
+def _open_exact(directory, name, flags):
+    descriptor = os.open(name, flags, dir_fd=directory)
+    try:
+        # A case-insensitive lookup can open an entry with a different spelling.
+        # Check the immediate directory used for that lookup and the opened inode.
+        if name not in os.listdir(directory):
+            raise FileNotFoundError(errno.ENOENT, "no entry with exact spelling", name)
+        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if not os.path.samestat(current, os.fstat(descriptor)):
+            raise OSError(f"entry changed during lookup: {name!r}")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
 @contextmanager
 def _open_export_file(root, parts):
     # Open each component without following symlinks. Nonblocking avoids waiting
@@ -63,11 +82,11 @@ def _open_export_file(root, parts):
     directory = os.open(root, directory_flags)
     try:
         for part in parts[:-1]:
-            child = os.open(part, directory_flags, dir_fd=directory)
+            child = _open_exact(directory, part, directory_flags)
             os.close(directory)
             directory = child
-        descriptor = os.open(
-            parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+        descriptor = _open_exact(
+            directory, parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         )
     finally:
         os.close(directory)
@@ -117,7 +136,7 @@ def _source_path(name):
     return parts
 
 
-def _verify_manifest(root, record):
+def _manifest_paths(record):
     if not isinstance(record, dict) or set(record) != {"schema_version", "commit", "tree", "files"}:
         raise _manifest_error("expected exactly schema_version, commit, tree and files")
     if type(record["schema_version"]) is not int or record["schema_version"] != 1:
@@ -142,40 +161,110 @@ def _verify_manifest(root, record):
             raise _manifest_error(f"invalid size for {name!r}")
         if not _valid_hex(entry["sha256"], SHA256):
             raise _manifest_error(f"invalid SHA-256 for {name!r}")
-        paths[name] = parts
+        paths[name] = parts, entry
     if list(paths) != sorted(paths):
         raise _manifest_error("files must be sorted by path")
+    return paths
 
-    for entry in files:
-        name = entry["path"]
+
+def _verify_files(root, paths, destination=None):
+    for name, (parts, entry) in paths.items():
         try:
-            with _open_export_file(root, paths[name]) as (source, info):
+            with _open_export_file(root, parts) as (source, info):
                 if bool(info.st_mode & stat.S_IXUSR) != (entry["mode"] == "100755"):
                     raise _manifest_error(f"executable mode mismatch for {name!r}")
                 if info.st_size != entry["size"]:
                     raise _manifest_error(f"byte size mismatch for {name!r}")
-                if hashlib.file_digest(source, "sha256").hexdigest() != entry["sha256"]:
+                if destination is None:
+                    checksum = hashlib.file_digest(source, "sha256").hexdigest()
+                else:
+                    checksum = _copy_regular_file(source, info, entry, destination / name)
+                if checksum != entry["sha256"]:
                     raise _manifest_error(f"SHA-256 mismatch for {name!r}")
         except OSError as error:
             raise _manifest_error(
                 f"cannot read {name!r} as a regular file without symlinks: {error}"
             ) from error
+
+
+def _copy_regular_file(source, info, entry, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    checksum = hashlib.sha256()
+    expected_size = entry["size"]
+    copied_size = 0
+    with target.open("xb") as copy:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            copied_size += len(chunk)
+            if copied_size > expected_size:
+                raise _manifest_error(f"byte size mismatch for {entry['path']!r} while copying")
+            copy.write(chunk)
+            checksum.update(chunk)
+        if copied_size != expected_size:
+            raise _manifest_error(f"byte size mismatch for {entry['path']!r} while copying")
+        # Keep Unix read/write/execute permissions from this opened source.
+        os.fchmod(copy.fileno(), info.st_mode & 0o777)
+    return checksum.hexdigest()
+
+
+def _require_paths(paths, required):
+    missing = [name for name in required if name not in paths]
+    if missing:
+        raise SourceInventoryError(f"Source inventory is missing required files: {', '.join(missing)}")
+
+
+def _git_source_files(root):
+    files = _git(root, "ls-files", "-z").decode("utf-8").split("\0")[:-1]
+    if not files:
+        raise SourceInventoryError("Git index has no tracked source files")
+    print(f"Source inventory (Git index): {len(files)} files", flush=True)
+    return files
+
+
+def _export_source_files(root, destination=None, required=()):
+    record, _ = _read_manifest(root)
+    paths = _manifest_paths(record)
+    _require_paths(paths, required)
+    _verify_files(root, paths)
+    if destination is not None:
+        # Verify the same manifest against the bytes read for the copy. Publish
+        # the derived tree only after all of its staged files have matched.
+        with tempfile.TemporaryDirectory(prefix=".source-copy-", dir=destination.parent) as temp:
+            staged = Path(temp) / "source"
+            _verify_files(root, paths, destination=staged)
+            staged.replace(destination)
+    print(f"Source inventory (verified {MANIFEST}): {len(paths)} files", flush=True)
     return list(paths)
 
 
 def source_files(root):
     """Return tracked working paths or verified manifest paths, never a directory walk."""
     if _has_project_checkout(root):
-        files = _git(root, "ls-files", "-z").decode("utf-8").split("\0")[:-1]
-        if not files:
-            raise SourceInventoryError("Git index has no tracked source files")
-        origin = "Git index"
-    else:
-        record, _ = _read_manifest(root)
-        files = _verify_manifest(root, record)
-        origin = f"verified {MANIFEST}"
-    print(f"Source inventory ({origin}): {len(files)} files", flush=True)
-    return files
+        return _git_source_files(root)
+    return _export_source_files(root)
+
+
+def copy_source_files(root, destination, *, required):
+    """Copy tracked working files or an unchanged archive into an empty tree."""
+    if not _has_project_checkout(root):
+        _export_source_files(root, destination, required)
+        return
+
+    files = _git_source_files(root)
+    _require_paths(files, required)
+    for name in files:
+        if name == MANIFEST:
+            continue
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise SourceInventoryError("Invalid source path in Git index")
+        source, target = root / relative, destination / relative
+        if not source.is_file() and not source.is_symlink():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            target.symlink_to(os.readlink(source))
+        else:
+            shutil.copy2(source, target)
 
 
 def source_provenance(root):
@@ -197,7 +286,8 @@ def source_provenance(root):
                 for field in ("commit", "tree")
                 if _valid_hex(record.get(field), GIT_ID)
             }
-        _verify_manifest(root, record)
+        paths = _manifest_paths(record)
+        _verify_files(root, paths)
     except SourceInventoryError as error:
         evidence["sourceManifestIntegrityReason"] = str(error)
         evidence.update(
