@@ -17,8 +17,7 @@ Item {
     property string editId: ""
     property string editContainer: ""
     property int section: 0
-    readonly property bool unlocked: !!app.vaultStatus.unlocked && app.vaultStatus.profile_id
-                                     === app.state.active_profile
+    readonly property bool unlocked: !!app.vaultStatus.unlocked && app.vaultStatus.profile_id === app.state.active_profile
 
     function refresh() {
         if (busy)
@@ -33,8 +32,7 @@ Item {
             if (result.ok)
                 vault.records = result.records || []
             else
-                vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                          "Nie udało się odczytać sejfu.")
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się odczytać sejfu.")
         })
     }
     function loadStatus() {
@@ -47,8 +45,7 @@ Item {
             if (result.ok)
                 vault.refresh()
             else
-                vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                          "Nie udało się sprawdzić sejfu.")
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się sprawdzić sejfu.")
         })
     }
     function unlock() {
@@ -59,21 +56,19 @@ Item {
         var remember = rememberKeychain.checked && Qt.platform.os === "osx"
         var profileId = app.state.active_profile
         app.vaultCall("unlock", {
-                          password: masterPassword.text,
-                          remember_keychain: remember
-                      }, function (result) {
-                          vault.busy = false
-                          if (result.ok) {
-                              if (result.keychain_saved)
-                                  vault.app.setRememberedProfile(profileId, true)
-                              else if (remember)
-                                  vault.message = qsTranslate("OrielUI",
-                                                              "Sejf odblokowano, ale zapis w pęku kluczy nie powiódł się.")
-                              vault.refresh()
-                          } else
-                              vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                                        "Nie udało się odblokować sejfu.")
-                      })
+            password: masterPassword.text,
+            remember_keychain: remember
+        }, function (result) {
+            vault.busy = false
+            if (result.ok) {
+                if (result.keychain_saved)
+                    vault.app.setRememberedProfile(profileId, true)
+                else if (remember)
+                    vault.message = qsTranslate("OrielUI", "Sejf odblokowano, ale zapis w pęku kluczy nie powiódł się.")
+                vault.refresh()
+            } else
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się odblokować sejfu.")
+        })
         masterPassword.text = ""
     }
     function unlockFromKeychain() {
@@ -87,8 +82,7 @@ Item {
                 vault.app.setRememberedProfile(vault.app.state.active_profile, true)
                 vault.refresh()
             } else
-                vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                          "Nie udało się odblokować z pęku kluczy.")
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się odblokować z pęku kluczy.")
         })
     }
     function forgetKeychain() {
@@ -101,8 +95,7 @@ Item {
             if (result.ok)
                 vault.app.setRememberedProfile(profileId, false)
             else
-                vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                          "Nie udało się usunąć wpisu.")
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się usunąć wpisu.")
         })
     }
     function newRecord() {
@@ -118,41 +111,39 @@ Item {
     function editRecord(record) {
         busy = true
         app.vaultCall("reveal", {
-                          id: record.id
-                      }, function (result) {
-                          vault.busy = false
-                          if (!result.ok || !result.record) {
-                              vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                                        "Nie udało się odczytać wpisu.")
-                              return
-                          }
-                          var value = result.record
-                          vault.editId = value.id
-                          vault.editContainer = value.container_id
-                          recordLabel.text = value.label || ""
-                          recordOrigin.text = value.origin
-                          recordUsername.text = value.username || ""
-                          recordPassword.text = value.password || ""
-                          recordDialog.title = qsTranslate("OrielUI", "Edytuj hasło")
-                          recordDialog.open()
-                      })
+            id: record.id
+        }, function (result) {
+            vault.busy = false
+            if (!result.ok || !result.record) {
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się odczytać wpisu.")
+                return
+            }
+            var value = result.record
+            vault.editId = value.id
+            vault.editContainer = value.container_id
+            recordLabel.text = value.label || ""
+            recordOrigin.text = value.origin
+            recordUsername.text = value.username || ""
+            recordPassword.text = value.password || ""
+            recordDialog.title = qsTranslate("OrielUI", "Edytuj hasło")
+            recordDialog.open()
+        })
     }
     function reveal(record) {
         busy = true
         app.vaultCall("reveal", {
-                          id: record.id
-                      }, function (result) {
-                          vault.busy = false
-                          if (!result.ok || !result.record) {
-                              vault.message = UiText.error(result.error) || qsTranslate("OrielUI",
-                                                                                        "Nie udało się odczytać wpisu.")
-                              return
-                          }
-                          revealDialog.title = result.record.origin
-                          revealedPassword.text = result.record.password || ""
-                          revealDialog.open()
-                          revealTimer.restart()
-                      })
+            id: record.id
+        }, function (result) {
+            vault.busy = false
+            if (!result.ok || !result.record) {
+                vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się odczytać wpisu.")
+                return
+            }
+            revealDialog.title = result.record.origin
+            revealedPassword.text = result.record.password || ""
+            revealDialog.open()
+            revealTimer.restart()
+        })
     }
     function fill(record) {
         var application = app
@@ -170,8 +161,7 @@ Item {
             return
         }
         if (!surface || record.origin !== origin || record.container_id !== tab.container_id) {
-            message = qsTranslate("OrielUI",
-                                  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.")
+            message = qsTranslate("OrielUI", "Wpis nie pasuje do witryny lub kontenera aktywnej karty.")
             return
         }
         var selected = {
@@ -180,15 +170,13 @@ Item {
             container_id: record.container_id
         }
         if (!app.act("route", {
-                         route: "browser"
-                     }))
+            route: "browser"
+        }))
             return
         view.forceActiveFocus()
         Qt.callLater(function () {
-            if (application.state.active_id !== tab.id || application.activeSurface !== surface || !view
-                    || view.url.toString() !== pageUrl || !surface.requestManualFill(selected))
-                application.toast(qsTranslate("OrielUI",
-                                              "Strona zmieniła się w trakcie operacji. Spróbuj ponownie."))
+            if (application.state.active_id !== tab.id || application.activeSurface !== surface || !view || view.url.toString() !== pageUrl || !surface.requestManualFill(selected))
+                application.toast(qsTranslate("OrielUI", "Strona zmieniła się w trakcie operacji. Spróbuj ponownie."))
         })
     }
     onUnlockedChanged: {
@@ -232,10 +220,7 @@ Item {
         }
         background: Rectangle {
             radius: 8
-            color: button.checked ? (vault.app.theme.orielCustomAccentActive
-                                     ? vault.app.theme.selectionFill : vault.app.theme.accent) :
-                                    button.down ? vault.app.theme.listPressed : button.hovered
-                                                  ? vault.app.theme.listHover : "transparent"
+            color: button.checked ? (vault.app.theme.orielCustomAccentActive ? vault.app.theme.selectionFill : vault.app.theme.accent) : button.down ? vault.app.theme.listPressed : button.hovered ? vault.app.theme.listHover : "transparent"
             border.width: button.visualFocus ? 2 : 0
             border.color: vault.app.theme.paneFill
         }
@@ -248,9 +233,7 @@ Item {
             title: qsTranslate("OrielUI", "Sejf haseł")
             glyph: "key"
             eyebrow: qsTranslate("OrielUI", "PRYWATNOŚĆ  /  ORIEL BROWSER")
-            subtitle: qsTranslate("OrielUI",
-                                  "Hasła profilu „%1”. Wypełnianie jest przypisane do konkretnej witryny i kontenera.").arg(
-                          vault.app.profileName())
+            subtitle: qsTranslate("OrielUI", "Hasła profilu „%1”. Wypełnianie jest przypisane do konkretnej witryny i kontenera.").arg(vault.app.profileName())
         }
         Text {
             Layout.fillWidth: true
@@ -265,8 +248,7 @@ Item {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: vault.unlocked ? qsTranslate("OrielUI", "Sejf odblokowany") : qsTranslate(
-                                           "OrielUI", "Sejf zablokowany")
+                text: vault.unlocked ? qsTranslate("OrielUI", "Sejf odblokowany") : qsTranslate("OrielUI", "Sejf zablokowany")
                 color: vault.app.theme.muted
                 font.pixelSize: 12
                 font.weight: Font.Medium
@@ -281,8 +263,7 @@ Item {
             OrielAction {
                 motionTheme: vault.app.theme
                 text: qsTranslate("OrielUI", "Nie zapamiętuj w pęku kluczy")
-                visible: Qt.platform.os === "osx" && vault.app.remembersProfile(
-                             vault.app.state.active_profile)
+                visible: Qt.platform.os === "osx" && vault.app.remembersProfile(vault.app.state.active_profile)
                 enabled: !vault.busy
                 onClicked: vault.forgetKeychain()
             }
@@ -349,14 +330,7 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: vault.checkingStatus ? qsTranslate("OrielUI", "Otwieranie sejfu…") :
-                                                     !vault.statusKnown ? qsTranslate("OrielUI",
-                                                                                      "Sejf jest niedostępny.") :
-                                                                          vault.app.vaultStatus.exists
-                                                                          ? qsTranslate("OrielUI",
-                                                                                        "Odblokuj sejf hasłem głównym.") :
-                                                                            qsTranslate("OrielUI",
-                                                                                        "Utwórz sejf, wybierając hasło główne.")
+                        text: vault.checkingStatus ? qsTranslate("OrielUI", "Otwieranie sejfu…") : !vault.statusKnown ? qsTranslate("OrielUI", "Sejf jest niedostępny.") : vault.app.vaultStatus.exists ? qsTranslate("OrielUI", "Odblokuj sejf hasłem głównym.") : qsTranslate("OrielUI", "Utwórz sejf, wybierając hasło główne.")
                         color: vault.app.theme.ink
                         font.pixelSize: 17
                         wrapMode: Text.WordWrap
@@ -368,8 +342,7 @@ Item {
                         Layout.preferredWidth: Math.min(420, lockContent.width)
                         placeholderText: qsTranslate("OrielUI", "Hasło główne")
                         echoMode: TextInput.Password
-                        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                                          | Qt.ImhNoAutoUppercase
+                        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                         Accessible.name: qsTranslate("OrielUI", "Hasło główne sejfu")
                         enabled: !vault.busy
                         onAccepted: vault.unlock()
@@ -384,9 +357,7 @@ Item {
                         contentItem: Text {
                             text: rememberKeychain.text
                             font: rememberKeychain.font
-                            color: rememberKeychain.enabled ? vault.app.theme.ink :
-                                                              vault.app.theme.disabled
-
+                            color: rememberKeychain.enabled ? vault.app.theme.ink : vault.app.theme.disabled
                             leftPadding: rememberKeychain.indicator.width + rememberKeychain.spacing
                             wrapMode: Text.WordWrap
                             verticalAlignment: Text.AlignVCenter
@@ -394,8 +365,7 @@ Item {
                     }
                     OrielAction {
                         motionTheme: vault.app.theme
-                        visible: Qt.platform.os === "osx" && vault.statusKnown
-                                 && vault.app.vaultStatus.exists
+                        visible: Qt.platform.os === "osx" && vault.statusKnown && vault.app.vaultStatus.exists
                         text: qsTranslate("OrielUI", "Odblokuj z pęku kluczy")
                         enabled: !vault.busy
                         onClicked: vault.unlockFromKeychain()
@@ -404,8 +374,7 @@ Item {
                         motionTheme: vault.app.theme
                         primary: true
                         visible: vault.statusKnown
-                        text: vault.app.vaultStatus.exists ? qsTranslate("OrielUI", "Odblokuj") :
-                                                             qsTranslate("OrielUI", "Utwórz sejf")
+                        text: vault.app.vaultStatus.exists ? qsTranslate("OrielUI", "Odblokuj") : qsTranslate("OrielUI", "Utwórz sejf")
                         enabled: !vault.busy && masterPassword.text.length > 0
                         onClicked: vault.unlock()
                     }
@@ -417,8 +386,7 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: qsTranslate("OrielUI",
-                                          "Zapamiętaj hasło główne — jest potrzebne do odszyfrowania zapisanych danych.")
+                        text: qsTranslate("OrielUI", "Zapamiętaj hasło główne — jest potrzebne do odszyfrowania zapisanych danych.")
                         color: vault.app.theme.muted
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap
@@ -466,8 +434,7 @@ Item {
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             model: vault.records.filter(function (r) {
-                return (r.origin + " " + r.username + " " + r.label).toLocaleLowerCase().indexOf(
-                            filter.text.toLocaleLowerCase()) >= 0
+                return (r.origin + " " + r.username + " " + r.label).toLocaleLowerCase().indexOf(filter.text.toLocaleLowerCase()) >= 0
             })
             delegate: Rectangle {
                 id: passwordRow
@@ -503,8 +470,7 @@ Item {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: passwordRow.modelData.origin + " · "
-                                      + passwordRow.modelData.username
+                                text: passwordRow.modelData.origin + " · " + passwordRow.modelData.username
                                 textFormat: Text.PlainText
                                 color: vault.app.theme.muted
                                 font.pixelSize: 12
@@ -566,24 +532,7 @@ Item {
         app: vault.app
         onTransferFinished: function (operation, result) {
             const details = result["import"] || result
-            vault.app.toast(operation === "codes_export" ? qsTranslate("OrielUI",
-                                                                       "Zapisano zaszyfrowaną kopię kodów 2FA.") :
-                                                           operation === "import" ? qsTranslate(
-                                                                                        "OrielUI",
-                                                                                        "Import zakończony: ")
-                                                                                    + (details.added
-                                                                                       || 0) + qsTranslate(
-                                                                                        "OrielUI",
-                                                                                        " haseł i ")
-                                                                                    + (details.codes_added
-                                                                                       || 0) + qsTranslate(
-                                                                                        "OrielUI",
-                                                                                        " kodów 2FA.") :
-                                                                                    qsTranslate(
-                                                                                        "OrielUI",
-                                                                                        "Zaimportowano kody 2FA: ")
-                                                                                    + (details.added
-                                                                                       || 0))
+            vault.app.toast(operation === "codes_export" ? qsTranslate("OrielUI", "Zapisano zaszyfrowaną kopię kodów 2FA.") : operation === "import" ? qsTranslate("OrielUI", "Import zakończony: ") + (details.added || 0) + qsTranslate("OrielUI", " haseł i ") + (details.codes_added || 0) + qsTranslate("OrielUI", " kodów 2FA.") : qsTranslate("OrielUI", "Zaimportowano kody 2FA: ") + (details.added || 0))
             if (operation === "import")
                 vault.refresh()
             else {
@@ -616,15 +565,14 @@ Item {
                 record.id = vault.editId
             vault.busy = true
             vault.app.vaultCall("save", {
-                                    record: record
-                                }, function (result) {
-                                    vault.busy = false
-                                    if (result.ok)
-                                        vault.refresh()
-                                    else
-                                        vault.message = UiText.error(result.error) || qsTranslate(
-                                                    "OrielUI", "Nie udało się zapisać hasła.")
-                                })
+                record: record
+            }, function (result) {
+                vault.busy = false
+                if (result.ok)
+                    vault.refresh()
+                else
+                    vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się zapisać hasła.")
+            })
             recordPassword.text = ""
         }
         onClosed: recordPassword.text = ""
@@ -646,13 +594,7 @@ Item {
             }
             Label {
                 Layout.fillWidth: true
-                text: vault.editContainer === vault.app.activeTab.container_id ? qsTranslate(
-                                                                                     "OrielUI",
-                                                                                     "Kontener aktywnej karty") :
-                                                                                 qsTranslate(
-                                                                                     "OrielUI",
-                                                                                     "Inny kontener: ")
-                                                                                 + vault.editContainer
+                text: vault.editContainer === vault.app.activeTab.container_id ? qsTranslate("OrielUI", "Kontener aktywnej karty") : qsTranslate("OrielUI", "Inny kontener: ") + vault.editContainer
                 textFormat: Text.PlainText
                 color: vault.app.theme.muted
                 wrapMode: Text.WrapAnywhere
@@ -678,8 +620,7 @@ Item {
                 placeholderText: qsTranslate("OrielUI", "Hasło")
                 Accessible.name: placeholderText
                 echoMode: TextInput.Password
-                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                                  | Qt.ImhNoAutoUppercase
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             }
         }
     }
@@ -722,15 +663,14 @@ Item {
         onAccepted: {
             vault.busy = true
             vault.app.vaultCall("remove", {
-                                    id: recordId
-                                }, function (result) {
-                                    vault.busy = false
-                                    if (result.ok)
-                                        vault.refresh()
-                                    else
-                                        vault.message = UiText.error(result.error) || qsTranslate(
-                                                    "OrielUI", "Nie udało się usunąć wpisu.")
-                                })
+                id: recordId
+            }, function (result) {
+                vault.busy = false
+                if (result.ok)
+                    vault.refresh()
+                else
+                    vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się usunąć wpisu.")
+            })
         }
         contentItem: Label {
             text: qsTranslate("OrielUI", "Ten zapisany wpis zostanie usunięty z sejfu.")

@@ -45,25 +45,17 @@ Item {
         downloadFolder.open()
     }
     function permissionCurrent(entry) {
-        if (!entry || !entry.permission || !entry.permission.isValid || !entry.surface ||
-                !entry.view)
+        if (!entry || !entry.permission || !entry.permission.isValid || !entry.surface || !entry.view)
             return false
         const surface = entry.surface
-        return surface.permissionContextAllowed && app.tabViews[entry.tabId] === surface
-                && surface.webView === entry.view && surface.permissionEpoch === entry.epoch
-                && surface.tabState.profile_id === entry.profile && surface.tabState.container_id
-                === entry.container && !!surface.tabState.private === entry.privateMode
-                && entry.view.url.toString() === entry.address && app.originForUrl(entry.address)
-                === entry.topOrigin && app.originForUrl(entry.permission.origin.toString())
-                === entry.origin && entry.permission.permissionType === entry.type
+        return surface.permissionContextAllowed && app.tabViews[entry.tabId] === surface && surface.webView === entry.view && surface.permissionEpoch === entry.epoch && surface.tabState.profile_id === entry.profile && surface.tabState.container_id === entry.container && !!surface.tabState.private === entry.privateMode && entry.view.url.toString() === entry.address && app.originForUrl(entry.address) === entry.topOrigin && app.originForUrl(entry.permission.origin.toString()) === entry.origin && entry.permission.permissionType === entry.type
     }
     function refusePermission(permission) {
         if (permission && permission.isValid)
             permission.deny()
     }
     function askPermission(permission, surface) {
-        if (!permission || !permission.isValid || !surface || !surface.webView || !surface.permissionContextAllowed
-                || permissionQueue.length >= 8) {
+        if (!permission || !permission.isValid || !surface || !surface.webView || !surface.permissionContextAllowed || permissionQueue.length >= 8) {
             refusePermission(permission)
             return
         }
@@ -150,8 +142,8 @@ Item {
             standardButton(Dialog.Ok).enabled = false
         }
         onAccepted: dialogs.app.act(dialogs.nameAction, {
-                                        name: nameInput.text.trim()
-                                    })
+            name: nameInput.text.trim()
+        })
         contentItem: OrielField {
             id: nameInput
             motionTheme: dialogs.app.theme
@@ -160,9 +152,9 @@ Item {
             selectByMouse: true
             Accessible.name: qsTranslate("OrielUI", "Nazwa")
             onTextChanged: if (nameDialog.visible)
-                               nameDialog.standardButton(Dialog.Ok).enabled = text.trim().length > 0
+                nameDialog.standardButton(Dialog.Ok).enabled = text.trim().length > 0
             onAccepted: if (text.trim())
-                            nameDialog.accept()
+                nameDialog.accept()
         }
     }
     OrielDialog {
@@ -176,8 +168,7 @@ Item {
         standardButtons: Dialog.Yes | Dialog.No
         onAccepted: dialogs.app.act("history_clear", {})
         contentItem: Label {
-            text: qsTranslate("OrielUI",
-                              "Wszystkie wpisy historii tego profilu zostaną usunięte. Zakładki pozostaną zapisane.")
+            text: qsTranslate("OrielUI", "Wszystkie wpisy historii tego profilu zostaną usunięte. Zakładki pozostaną zapisane.")
             wrapMode: Text.WordWrap
         }
     }
@@ -196,8 +187,7 @@ Item {
             dialogs.app.close()
         }
         contentItem: Label {
-            text: qsTranslate("OrielUI",
-                              "Trwa pobieranie plików. Zamknięcie przeglądarki anuluje niezakończone pobierania.")
+            text: qsTranslate("OrielUI", "Trwa pobieranie plików. Zamknięcie przeglądarki anuluje niezakończone pobierania.")
             wrapMode: Text.WordWrap
         }
     }
@@ -244,20 +234,14 @@ Item {
             }
             Label {
                 Layout.fillWidth: true
-                visible: !!dialogs.currentPermission && dialogs.currentPermission.origin
-                         !== dialogs.currentPermission.topOrigin
-                text: dialogs.currentPermission ? qsTranslate("OrielUI", "Osadzone w: ")
-                                                  + dialogs.currentPermission.topOrigin : ""
+                visible: !!dialogs.currentPermission && dialogs.currentPermission.origin !== dialogs.currentPermission.topOrigin
+                text: dialogs.currentPermission ? qsTranslate("OrielUI", "Osadzone w: ") + dialogs.currentPermission.topOrigin : ""
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
             }
             Label {
                 Layout.fillWidth: true
-                text: dialogs.currentPermission ? qsTranslate("OrielUI",
-                                                              "Czy zezwolić tej witrynie na dostęp do %1?").arg(
-                                                      dialogs.permissionName(
-                                                          dialogs.currentPermission.permission.permissionType)) :
-                                                  ""
+                text: dialogs.currentPermission ? qsTranslate("OrielUI", "Czy zezwolić tej witrynie na dostęp do %1?").arg(dialogs.permissionName(dialogs.currentPermission.permission.permissionType)) : ""
                 wrapMode: Text.WordWrap
             }
         }
@@ -285,10 +269,10 @@ Item {
             var path = dialogs.app.localPath(selectedFolder)
             if (path)
                 dialogs.app.act("settings", {
-                                    patch: {
-                                        download_directory: path
-                                    }
-                                })
+                    patch: {
+                        download_directory: path
+                    }
+                })
         }
     }
 }

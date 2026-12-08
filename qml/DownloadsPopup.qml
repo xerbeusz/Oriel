@@ -16,10 +16,9 @@ Popup {
     })
     readonly property string contextKey: profileId + ":" + privateMode
     onContextKeyChanged: if (visible)
-                             close()
+        close()
     width: Math.max(1, Math.min(370 * uiScale, app.width - 24))
-    height: Math.min((120 + Math.max(76, Math.min(4, visibleDownloads.length) * 76)) * uiScale, Math.max(
-                         1, app.height - 115 * uiScale))
+    height: Math.min((120 + Math.max(76, Math.min(4, visibleDownloads.length) * 76)) * uiScale, Math.max(1, app.height - 115 * uiScale))
     x: parent.width - width / uiScale
     y: parent.height + 5
     margins: 8
@@ -106,44 +105,32 @@ Popup {
                         required property var modelData
                         readonly property var request: modelData.request
                         readonly property bool finished: !request || request.isFinished
-                        readonly property bool completed: !!request && request.state
-                                                          === WebEngineDownloadRequest.DownloadCompleted
+                        readonly property bool completed: !!request && request.state === WebEngineDownloadRequest.DownloadCompleted
                         width: Math.max(0, downloadList.width - 8)
                         height: 72
                         radius: 7
-                        color: !row.completed ? panel.app.theme.address : tileHit.pressed
-                                                ? panel.app.theme.listPressed :
-                                                  tileHit.containsMouse || row.activeFocus
-                                                  ? panel.app.theme.listHover :
-                                                    panel.app.theme.address
+                        color: !row.completed ? panel.app.theme.address : tileHit.pressed ? panel.app.theme.listPressed : tileHit.containsMouse || row.activeFocus ? panel.app.theme.listHover : panel.app.theme.address
                         border.width: row.completed && row.activeFocus ? 1 : 0
                         border.color: panel.app.theme.accent
                         activeFocusOnTab: row.completed
                         Accessible.role: row.completed ? Accessible.Button : Accessible.Pane
-                        Accessible.name: row.completed ? qsTranslate("OrielUI", "Otwórz ")
-                                                         + row.request.downloadFileName :
-                                                         qsTranslate("OrielUI", "Pobieranie")
+                        Accessible.name: row.completed ? qsTranslate("OrielUI", "Otwórz ") + row.request.downloadFileName : qsTranslate("OrielUI", "Pobieranie")
                         Accessible.onPressAction: if (row.completed)
-                                                      row.openDownloadedFile()
+                            row.openDownloadedFile()
                         function openDownloadedFile() {
-                            if (!panel.visible || !completed || modelData.profileId
-                                    !== panel.profileId || !!modelData.privateMode
-                                    !== panel.privateMode)
+                            if (!panel.visible || !completed || modelData.profileId !== panel.profileId || !!modelData.privateMode !== panel.privateMode)
                                 return
                             var directory = request.downloadDirectory || ""
                             var name = request.downloadFileName || ""
-                            if (!directory.startsWith("/") || !name || name === "." || name === ".."
-                                    || name.indexOf("/") !== -1) {
-                                panel.app.toast(qsTranslate("OrielUI",
-                                                            "Nie można otworzyć pobranego pliku."))
+                            if (!directory.startsWith("/") || !name || name === "." || name === ".." || name.indexOf("/") !== -1) {
+                                panel.app.toast(qsTranslate("OrielUI", "Nie można otworzyć pobranego pliku."))
                                 return
                             }
                             var filePath = directory.replace(/\/+$/, "") + "/" + name
                             if (Qt.openUrlExternally(panel.app.localFileUrl(filePath)))
                                 panel.close()
                             else
-                                panel.app.toast(qsTranslate("OrielUI",
-                                                            "Nie udało się otworzyć pobranego pliku."))
+                                panel.app.toast(qsTranslate("OrielUI", "Nie udało się otworzyć pobranego pliku."))
                         }
                         Keys.onReturnPressed: function (event) {
                             event.accepted = row.activeFocus && row.completed
@@ -188,8 +175,7 @@ Popup {
                                     id: fileName
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: row.request ? row.request.downloadFileName : qsTranslate(
-                                                            "OrielUI", "Pobrany plik")
+                                    text: row.request ? row.request.downloadFileName : qsTranslate("OrielUI", "Pobrany plik")
                                     color: panel.app.theme.ink
                                     font.pixelSize: 12
                                     textFormat: Text.PlainText
@@ -206,21 +192,16 @@ Popup {
                                     visible: !row.finished
                                     enabled: !row.finished
                                     glyph: row.request && row.request.isPaused ? "play" : "pause"
-                                    label: row.request && row.request.isPaused ? qsTranslate(
-                                                                                     "OrielUI",
-                                                                                     "Wznów") :
-                                                                                 qsTranslate(
-                                                                                     "OrielUI",
-                                                                                     "Wstrzymaj")
+                                    label: row.request && row.request.isPaused ? qsTranslate("OrielUI", "Wznów") : qsTranslate("OrielUI", "Wstrzymaj")
                                     implicitWidth: 24
                                     implicitHeight: 24
                                     padding: 5
                                     onClicked: if (row.request && !row.finished) {
-                                                   if (row.request.isPaused)
-                                                       row.request.resume()
-                                                   else
-                                                       row.request.pause()
-                                               }
+                                        if (row.request.isPaused)
+                                            row.request.resume()
+                                        else
+                                            row.request.pause()
+                                    }
                                 }
                                 IconButton {
                                     motionTheme: panel.app.theme
@@ -232,7 +213,7 @@ Popup {
                                     implicitHeight: 24
                                     padding: 5
                                     onClicked: if (row.request && !row.finished)
-                                                   row.request.cancel()
+                                        row.request.cancel()
                                 }
                                 IconButton {
                                     motionTheme: panel.app.theme
@@ -244,8 +225,7 @@ Popup {
                                     implicitHeight: 24
                                     padding: 5
                                     onClicked: if (row.completed && row.request.downloadDirectory)
-                                                   Qt.openUrlExternally(panel.app.localFileUrl(
-                                                                            row.request.downloadDirectory))
+                                        Qt.openUrlExternally(panel.app.localFileUrl(row.request.downloadDirectory))
                                 }
                             }
                             Rectangle {
@@ -255,11 +235,7 @@ Popup {
                                 color: panel.app.theme.border
                                 visible: !row.finished
                                 Rectangle {
-                                    width: parent.width * (row.request && row.request.totalBytes > 0
-                                                           ? Math.max(0, Math.min(1,
-                                                                                  row.request.receivedBytes
-                                                                                  / row.request.totalBytes)) :
-                                                             0)
+                                    width: parent.width * (row.request && row.request.totalBytes > 0 ? Math.max(0, Math.min(1, row.request.receivedBytes / row.request.totalBytes)) : 0)
                                     height: parent.height
                                     radius: 2
                                     color: panel.app.theme.accent
@@ -267,14 +243,7 @@ Popup {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: row.request ? panel.app.downloads.stateText(row.request)
-                                                    + " · " + panel.app.downloads.bytes(
-                                                        row.request.receivedBytes) + (
-                                                        row.request.totalBytes > 0 ? " / "
-                                                                                     + panel.app.downloads.bytes(
-                                                                                         row.request.totalBytes) :
-                                                                                     "") : qsTranslate(
-                                                        "OrielUI", "Niedostępne")
+                                text: row.request ? panel.app.downloads.stateText(row.request) + " · " + panel.app.downloads.bytes(row.request.receivedBytes) + (row.request.totalBytes > 0 ? " / " + panel.app.downloads.bytes(row.request.totalBytes) : "") : qsTranslate("OrielUI", "Niedostępne")
                                 color: panel.app.theme.muted
                                 font.pixelSize: 11
                                 textFormat: Text.PlainText
@@ -296,8 +265,8 @@ Popup {
                     onClicked: {
                         panel.close()
                         panel.app.act("route", {
-                                          route: "downloads"
-                                      })
+                            route: "downloads"
+                        })
                     }
                 }
             }

@@ -10,10 +10,8 @@ import QtQuick.Templates as T
 T.Menu {
     id: control
 
-    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth
-                            + leftPadding + rightPadding)
-    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
-                             implicitContentHeight + topPadding + bottomPadding)
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding)
 
     popupType: T.Popup.Item
     margins: 8
@@ -48,8 +46,7 @@ T.Menu {
     contentItem: ListView {
         implicitHeight: contentHeight
         model: control.contentModel
-        interactive: Window.window ? contentHeight + control.topPadding + control.bottomPadding
-                                     > control.height : false
+        interactive: Window.window ? contentHeight + control.topPadding + control.bottomPadding > control.height : false
         clip: true
         currentIndex: control.currentIndex
 

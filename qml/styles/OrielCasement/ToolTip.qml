@@ -18,20 +18,31 @@ T.ToolTip {
         return !!win && win.theme !== undefined && !!win.theme && win.theme.motionEnabled
     }
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: control.motionAllowed ? 125 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: control.motionAllowed ? 125 : 0
+            easing.type: Easing.OutCubic
+        }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: control.motionAllowed ? 85 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            property: "opacity"
+            from: 1
+            to: 0
+            duration: control.motionAllowed ? 85 : 0
+            easing.type: Easing.OutCubic
+        }
     }
 
-    implicitWidth: Math.min(320, Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            implicitContentWidth + leftPadding + rightPadding))
-    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
-                             implicitContentHeight + topPadding + bottomPadding)
+    implicitWidth: Math.min(320, Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding)
 
     margins: 8
     padding: 8
-    leftPadding: 11; rightPadding: 11
+    leftPadding: 11
+    rightPadding: 11
 
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent
 
@@ -47,6 +58,12 @@ T.ToolTip {
         radius: 9
         border.color: control.palette.dark
         color: control.palette.toolTipBase
-        Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 12; color: "#16000000"; z: -1 }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: 12
+            color: "#16000000"
+            z: -1
+        }
     }
 }

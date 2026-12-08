@@ -18,11 +18,9 @@ ColumnLayout {
     spacing: 14
     OrielPageHeading {
         motionTheme: page.app.theme
-        title: page.history ? qsTranslate("OrielUI", "Historia") : qsTranslate("OrielUI",
-                                                                               "Zakładki")
+        title: page.history ? qsTranslate("OrielUI", "Historia") : qsTranslate("OrielUI", "Zakładki")
         glyph: page.history ? "history" : "bookmark"
-        subtitle: page.history ? qsTranslate("OrielUI", "Wróć do odwiedzonych miejsc.") :
-                                 qsTranslate("OrielUI", "Twoje ulubione miejsca, zawsze pod ręką.")
+        subtitle: page.history ? qsTranslate("OrielUI", "Wróć do odwiedzonych miejsc.") : qsTranslate("OrielUI", "Twoje ulubione miejsca, zawsze pod ręką.")
     }
     RowLayout {
         Layout.fillWidth: true
@@ -31,8 +29,7 @@ ColumnLayout {
             id: search
             motionTheme: page.app.theme
             Layout.fillWidth: true
-            placeholderText: page.history ? qsTranslate("OrielUI", "Szukaj w historii") :
-                                            qsTranslate("OrielUI", "Szukaj w zakładkach")
+            placeholderText: page.history ? qsTranslate("OrielUI", "Szukaj w historii") : qsTranslate("OrielUI", "Szukaj w zakładkach")
             selectByMouse: true
             Accessible.name: placeholderText
         }
@@ -48,8 +45,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 4
         Text {
-            text: page.history ? qsTranslate("OrielUI", "ODWIEDZONE STRONY") : qsTranslate("OrielUI",
-                                                                                           "ZAPISANE STRONY")
+            text: page.history ? qsTranslate("OrielUI", "ODWIEDZONE STRONY") : qsTranslate("OrielUI", "ZAPISANE STRONY")
             color: page.app.theme.muted
             font.pixelSize: 10
             font.letterSpacing: 1.3
@@ -83,11 +79,7 @@ ColumnLayout {
             }
             Text {
                 Layout.fillWidth: true
-                text: search.text ? qsTranslate("OrielUI", "Brak pasujących stron.") : page.history
-                                    ? qsTranslate("OrielUI",
-                                                  "Odwiedzone strony pojawią się tutaj.") :
-                                      qsTranslate("OrielUI",
-                                                  "Dodaj pierwszą stronę ikoną zakładki przy pasku adresu.")
+                text: search.text ? qsTranslate("OrielUI", "Brak pasujących stron.") : page.history ? qsTranslate("OrielUI", "Odwiedzone strony pojawią się tutaj.") : qsTranslate("OrielUI", "Dodaj pierwszą stronę ikoną zakładki przy pasku adresu.")
                 color: page.app.theme.muted
                 font.pixelSize: 14
                 wrapMode: Text.WordWrap
@@ -126,8 +118,8 @@ ColumnLayout {
                     Layout.minimumWidth: 0
                     Layout.fillHeight: true
                     onClicked: page.app.act("navigate", {
-                                                input: row.modelData.url
-                                            })
+                        input: row.modelData.url
+                    })
                     contentItem: Column {
                         spacing: 5
                         Text {
@@ -151,9 +143,7 @@ ColumnLayout {
                 }
                 Text {
                     visible: page.history && page.width > 640
-                    text: row.modelData.at ? new Date(row.modelData.at).toLocaleString(Qt.locale(),
-                                                                                       Locale.ShortFormat) :
-                                             ""
+                    text: row.modelData.at ? new Date(row.modelData.at).toLocaleString(Qt.locale(), Locale.ShortFormat) : ""
                     color: page.app.theme.muted
                     font.pixelSize: 11
                 }
@@ -162,17 +152,16 @@ ColumnLayout {
                     glyph: "plus"
                     label: qsTranslate("OrielUI", "Otwórz w nowej karcie")
                     onClicked: page.app.act("new_tab", {
-                                                url: row.modelData.url
-                                            })
+                        url: row.modelData.url
+                    })
                 }
                 IconButton {
                     motionTheme: page.app.theme
                     glyph: "trash"
-                    label: page.history ? qsTranslate("OrielUI", "Usuń wpis historii") : qsTranslate(
-                                              "OrielUI", "Usuń zakładkę")
+                    label: page.history ? qsTranslate("OrielUI", "Usuń wpis historii") : qsTranslate("OrielUI", "Usuń zakładkę")
                     onClicked: page.app.act(page.history ? "history_remove" : "bookmark_remove", {
-                                                id: row.modelData.id
-                                            })
+                        id: row.modelData.id
+                    })
                 }
             }
         }

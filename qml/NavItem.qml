@@ -35,24 +35,13 @@ Button {
     }
     property var frameRegionStyle: null
     readonly property color frameBase: frameRegionStyle ? frameRegionStyle.base : motionTheme.shell
-    readonly property color frameIdleInk: frameRegionStyle ? frameRegionStyle.ink :
-                                                             motionTheme.sidebarText
+    readonly property color frameIdleInk: frameRegionStyle ? frameRegionStyle.ink : motionTheme.sidebarText
     readonly property color backgroundAccent: motionTheme.readableOn(glyphAccent, frameBase)
-    readonly property color accentBackground: motionTheme.mixColor(frameBase, backgroundAccent,
-                                                                   0.38)
-    readonly property color hoverAccentBackground: motionTheme.mixColor(frameBase, backgroundAccent,
-                                                                        0.26)
-    readonly property color pressedAccentBackground: motionTheme.mixColor(frameBase,
-                                                                          backgroundAccent, 0.46)
-    readonly property color displayedBackground: motionTheme.colorHex(!enabled ? frameBase : down
-                                                                                 ? pressedAccentBackground :
-                                                                                   selected
-                                                                                   ? accentBackground :
-                                                                                     hovered ? hoverAccentBackground :
-                                                                                               frameBase)
-    readonly property color displayedAccent: colored ? motionTheme.readableOn(glyphAccent,
-                                                                              displayedBackground) :
-                                                       glyphAccent
+    readonly property color accentBackground: motionTheme.mixColor(frameBase, backgroundAccent, 0.38)
+    readonly property color hoverAccentBackground: motionTheme.mixColor(frameBase, backgroundAccent, 0.26)
+    readonly property color pressedAccentBackground: motionTheme.mixColor(frameBase, backgroundAccent, 0.46)
+    readonly property color displayedBackground: motionTheme.colorHex(!enabled ? frameBase : down ? pressedAccentBackground : selected ? accentBackground : hovered ? hoverAccentBackground : frameBase)
+    readonly property color displayedAccent: colored ? motionTheme.readableOn(glyphAccent, displayedBackground) : glyphAccent
     property bool collapsed: false
     property real labelOpacity: collapsed ? 0 : 1
     implicitHeight: 34
@@ -66,18 +55,11 @@ Button {
     ToolTip.delay: 600
     background: Rectangle {
         radius: 6
-        color: control.frameRegionStyle && !control.colored && !control.frameRegionStyle.backing
-               ? "transparent" : control.displayedBackground
+        color: control.frameRegionStyle && !control.colored && !control.frameRegionStyle.backing ? "transparent" : control.displayedBackground
         border.width: control.visualFocus ? 2 : 0
-        border.color: control.frameRegionStyle && !control.colored ? control.frameIdleInk :
-                                                                     control.motionTheme.customShellActive
-                                                                     ? control.motionTheme.readableOn(
-                                                                           control.motionTheme.accent,
-                                                                           control.displayedBackground) :
-                                                                       control.motionTheme.accent
+        border.color: control.frameRegionStyle && !control.colored ? control.frameIdleInk : control.motionTheme.customShellActive ? control.motionTheme.readableOn(control.motionTheme.accent, control.displayedBackground) : control.motionTheme.accent
         Behavior on color {
-            enabled: control.motionTheme.motionEnabled &&
-                     !control.motionTheme.orielGradientAnimating
+            enabled: control.motionTheme.motionEnabled && !control.motionTheme.orielGradientAnimating
             ColorAnimation {
                 duration: control.motionTheme.selectionDuration
                 easing.type: Easing.OutCubic
@@ -113,9 +95,7 @@ Button {
             id: navGlyph
             name: control.glyph
             // Animate the glyph, never the geometry of the navigation row.
-            scale: control.enabled && control.hovered && control.motionTheme.motionEnabled ? 1.14 :
-                                                                                             1.0
-
+            scale: control.enabled && control.hovered && control.motionTheme.motionEnabled ? 1.14 : 1.0
             transformOrigin: Item.Center
             Behavior on scale {
                 enabled: control.enabled && control.motionTheme.motionEnabled
@@ -132,11 +112,9 @@ Button {
                     easing.type: Easing.OutCubic
                 }
             }
-            tint: control.colored ? control.displayedAccent : control.frameRegionStyle
-                                    ? control.frameIdleInk : control.motionTheme.sidebarMuted
+            tint: control.colored ? control.displayedAccent : control.frameRegionStyle ? control.frameIdleInk : control.motionTheme.sidebarMuted
             Behavior on tint {
-                enabled: control.motionTheme.motionEnabled &&
-                         !control.motionTheme.orielGradientAnimating
+                enabled: control.motionTheme.motionEnabled && !control.motionTheme.orielGradientAnimating
                 ColorAnimation {
                     duration: control.motionTheme.selectionDuration
                     easing.type: Easing.OutCubic
@@ -158,8 +136,7 @@ Button {
             textFormat: Text.PlainText
             color: control.colored ? control.displayedAccent : control.frameIdleInk
             Behavior on color {
-                enabled: control.motionTheme.motionEnabled &&
-                         !control.motionTheme.orielGradientAnimating
+                enabled: control.motionTheme.motionEnabled && !control.motionTheme.orielGradientAnimating
                 ColorAnimation {
                     duration: control.motionTheme.selectionDuration
                     easing.type: Easing.OutCubic

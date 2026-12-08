@@ -23,7 +23,9 @@ Item {
                 strokeWidth: 1.65
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
-                PathSvg { path: Glyphs.pathFor(root.name) }
+                PathSvg {
+                    path: Glyphs.pathFor(root.name)
+                }
             }
         }
     }

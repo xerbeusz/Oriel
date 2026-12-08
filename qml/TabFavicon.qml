@@ -10,11 +10,7 @@ Item {
     property string failedSource: ""
     readonly property string scope: presentation ? presentation.key : ""
     readonly property string requestedSource: presentation ? presentation.source : ""
-    readonly property bool ready: !!scope && loadedScope === scope && (front === 0 ? imageA.status
-                                                                                     === Image.Ready :
-                                                                                     front === 1
-                                                                                     && imageB.status
-                                                                                     === Image.Ready)
+    readonly property bool ready: !!scope && loadedScope === scope && (front === 0 ? imageA.status === Image.Ready : front === 1 && imageB.status === Image.Ready)
     function imageAt(index) {
         return index === 0 ? imageA : imageB
     }
@@ -68,7 +64,7 @@ Item {
     }
     property bool initialized: false
     onPresentationChanged: if (initialized)
-                               refresh()
+        refresh()
     Component.onCompleted: {
         initialized = true
         refresh()
@@ -82,7 +78,7 @@ Item {
         cache: false
         sourceSize: Qt.size(48, 48)
         onStatusChanged: if (tile.initialized)
-                             tile.settle(0)
+            tile.settle(0)
     }
     Image {
         id: imageB
@@ -93,6 +89,6 @@ Item {
         cache: false
         sourceSize: Qt.size(48, 48)
         onStatusChanged: if (tile.initialized)
-                             tile.settle(1)
+            tile.settle(1)
     }
 }

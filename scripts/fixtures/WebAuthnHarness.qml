@@ -18,8 +18,8 @@ ApplicationWindow {
         jsResult = ""
         page.runJavaScript(expression, world, function (result) {
             harness.jsResult = JSON.stringify({
-                                                  value: result
-                                              })
+                value: result
+            })
         })
     }
     function navigate(path) {
@@ -51,10 +51,10 @@ ApplicationWindow {
         property int width: harness.width
         property var theme: palette
         property var state: ({
-                                 route: "browser",
-                                 active_id: "fixture-tab",
-                                 active_profile: "fixture-profile"
-                             })
+                route: "browser",
+                active_id: "fixture-tab",
+                active_profile: "fixture-profile"
+            })
         function originForUrl(url) {
             return fixtureDriver.originForUrl(String(url))
         }
@@ -65,10 +65,10 @@ ApplicationWindow {
         property alias webView: page
         property string tabId: "fixture-tab"
         property var tabState: ({
-                                    profile_id: "fixture-profile",
-                                    container_id: "fixture-container",
-                                    private: false
-                                })
+                profile_id: "fixture-profile",
+                container_id: "fixture-container",
+                private: false
+            })
         property bool selected: true
         property bool homeShown: false
         property bool readerActive: false

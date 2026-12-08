@@ -21,15 +21,13 @@ Rectangle {
             var candidate = String(matches[i].url || "")
             if (!/^https?:\/\//i.test(candidate))
                 continue
-            var display = /^https?:\/\//i.test(query) ? candidate : candidate.replace(
-                                                            /^https?:\/\//i, "")
+            var display = /^https?:\/\//i.test(query) ? candidate : candidate.replace(/^https?:\/\//i, "")
             var alternatives = [display]
             if (!/^www\./i.test(query) && /^www\./i.test(display))
                 alternatives.push(display.slice(4))
             for (var j = 0; j < alternatives.length; ++j) {
                 var choice = alternatives[j]
-                if (choice.toLowerCase().startsWith(query.toLowerCase()) && choice.length
-                        > query.length)
+                if (choice.toLowerCase().startsWith(query.toLowerCase()) && choice.length > query.length)
                     return {
                         value: query + choice.slice(query.length),
                         url: candidate
@@ -46,9 +44,7 @@ Rectangle {
         acceptedUrl = ""
     }
     function acceptCompletion() {
-        if (!completionValue || addressInput.text !== completionValue
-                || addressInput.selectionStart !== completionPrefix.length
-                || addressInput.selectionEnd !== completionValue.length)
+        if (!completionValue || addressInput.text !== completionValue || addressInput.selectionStart !== completionPrefix.length || addressInput.selectionEnd !== completionValue.length)
             return false
 
         const value = completionValue
@@ -103,8 +99,8 @@ Rectangle {
         clearCompletion()
         suggestionPopup.close()
         app.act("navigate", {
-                    input: target
-                })
+            input: target
+        })
         app.focusPage()
     }
     RowLayout {
@@ -120,11 +116,10 @@ Rectangle {
             glyph: "sidebar"
             label: qsTranslate("OrielUI", "Pokaż / ukryj pasek boczny")
             onClicked: toolbar.app.act("settings", {
-                                           patch: {
-                                               sidebar_collapsed:
-                                                   !toolbar.app.sidebarCollapsedByChoice
-                                           }
-                                       })
+                patch: {
+                    sidebar_collapsed: !toolbar.app.sidebarCollapsedByChoice
+                }
+            })
         }
         IconButton {
             motionTheme: toolbar.app.theme
@@ -152,11 +147,9 @@ Rectangle {
             orielIdleTint: toolbar.app.theme.orielToolbarInk
             orielHoverBase: toolbar.app.theme.orielToolbarColor
             glyph: toolbar.app.activeTab.loading ? "close" : "reload"
-            label: toolbar.app.activeTab.loading ? qsTranslate("OrielUI", "Zatrzymaj ładowanie") :
-                                                   qsTranslate("OrielUI", "Odśwież (⌘R)")
+            label: toolbar.app.activeTab.loading ? qsTranslate("OrielUI", "Zatrzymaj ładowanie") : qsTranslate("OrielUI", "Odśwież (⌘R)")
             enabled: !!toolbar.app.activeWebView
-            onClicked: toolbar.app.activeTab.loading ? toolbar.app.activeWebView.stop() :
-                                                       toolbar.app.activeWebView.reload()
+            onClicked: toolbar.app.activeTab.loading ? toolbar.app.activeWebView.stop() : toolbar.app.activeWebView.reload()
         }
         Rectangle {
             id: addressBox
@@ -168,8 +161,7 @@ Rectangle {
             radius: 8
             color: toolbar.app.theme.orielAddressColor
             border.width: addressInput.activeFocus ? 2 : 1
-            border.color: addressInput.activeFocus ? toolbar.app.theme.accent :
-                                                     toolbar.app.theme.border
+            border.color: addressInput.activeFocus ? toolbar.app.theme.accent : toolbar.app.theme.border
             IconButton {
                 id: siteInfo
                 motionTheme: toolbar.app.theme
@@ -186,9 +178,7 @@ Rectangle {
                 label: toolbar.app.connectionDescription()
                 implicitWidth: 30
                 implicitHeight: 32
-                onClicked: toolbar.app.dialogs.showSiteInfo(toolbar.app.activeTab.url
-                                                            || "oriel://home",
-                                                            toolbar.app.connectionDescription())
+                onClicked: toolbar.app.dialogs.showSiteInfo(toolbar.app.activeTab.url || "oriel://home", toolbar.app.connectionDescription())
             }
             TextField {
                 id: addressInput
@@ -248,8 +238,7 @@ Rectangle {
                 selectionColor: toolbar.app.theme.selectionFill
                 selectedTextColor: toolbar.app.theme.selectionText
                 placeholderText: qsTranslate("OrielUI", "Wyszukaj lub wpisz adres")
-                placeholderTextColor: toolbar.app.theme.readableOn(toolbar.app.theme.muted,
-                                                                   toolbar.app.theme.orielAddressColor)
+                placeholderTextColor: toolbar.app.theme.readableOn(toolbar.app.theme.muted, toolbar.app.theme.orielAddressColor)
                 background: Item {}
                 Accessible.name: qsTranslate("OrielUI", "Adres strony lub wyszukiwanie")
                 ContextMenu.menu: CasementTextMenu {
@@ -258,12 +247,10 @@ Rectangle {
                 onAccepted: toolbar.submit(text)
                 onTextEdited: {
                     var typed = text
-                    var deleting = typed.length < toolbar.completionPrefix.length || (
-                                toolbar.completionValue && typed === toolbar.completionPrefix)
+                    var deleting = typed.length < toolbar.completionPrefix.length || (toolbar.completionValue && typed === toolbar.completionPrefix)
                     toolbar.clearCompletion()
                     toolbar.suggestions = toolbar.app.localSuggestions(typed)
-                    var completed = deleting || cursorPosition !== typed.length ? null : toolbar.prefixCompletion(
-                                                                                      typed, toolbar.suggestions)
+                    var completed = deleting || cursorPosition !== typed.length ? null : toolbar.prefixCompletion(typed, toolbar.suggestions)
                     if (completed) {
                         toolbar.completionPrefix = typed
                         toolbar.completionValue = completed.value
@@ -295,9 +282,9 @@ Rectangle {
                     }
                 }
                 Keys.onDownPressed: if (suggestionList.count) {
-                                        suggestionList.currentIndex = 0
-                                        suggestionList.forceActiveFocus()
-                                    }
+                    suggestionList.currentIndex = 0
+                    suggestionList.forceActiveFocus()
+                }
                 Binding {
                     target: addressInput
                     property: "text"
@@ -312,12 +299,8 @@ Rectangle {
                 orielUseChromeColors: true
                 orielHoverBase: toolbar.app.theme.orielAddressColor
                 objectName: "orielAddressBookmark"
-                readonly property bool bookmarked: toolbar.app.isBookmarked(
-                                                       toolbar.app.activeTab.url)
-                orielIdleTint: bookmarked ? toolbar.app.theme.readableOn(
-                                                toolbar.app.theme.orielAccentSeed,
-                                                toolbar.app.theme.orielAddressColor) :
-                                            toolbar.app.theme.orielAddressInk
+                readonly property bool bookmarked: toolbar.app.isBookmarked(toolbar.app.activeTab.url)
+                orielIdleTint: bookmarked ? toolbar.app.theme.readableOn(toolbar.app.theme.orielAccentSeed, toolbar.app.theme.orielAddressColor) : toolbar.app.theme.orielAddressInk
                 anchors.right: parent.right
                 anchors.rightMargin: 3
                 anchors.verticalCenter: parent.verticalCenter
@@ -325,8 +308,7 @@ Rectangle {
                 height: parent.height - 6
                 padding: 5
                 glyph: bookmarked ? "bookmarkFilled" : "bookmark"
-                label: bookmarked ? qsTranslate("OrielUI", "Strona jest w zakładkach") : qsTranslate(
-                                        "OrielUI", "Dodaj do zakładek (⌘D)")
+                label: bookmarked ? qsTranslate("OrielUI", "Strona jest w zakładkach") : qsTranslate("OrielUI", "Dodaj do zakładek (⌘D)")
                 selected: false
                 enabled: /^https?:\/\//i.test(toolbar.app.activeTab.url || "")
                 implicitWidth: 30
@@ -387,7 +369,7 @@ Rectangle {
                         }
                     }
                     Keys.onReturnPressed: if (currentIndex >= 0)
-                                              toolbar.submit(toolbar.suggestions[currentIndex].url)
+                        toolbar.submit(toolbar.suggestions[currentIndex].url)
                     Keys.onEscapePressed: {
                         suggestionPopup.close()
                         addressInput.forceActiveFocus()
@@ -397,13 +379,8 @@ Rectangle {
         }
         Button {
             id: paneButton
-            readonly property color orielPaneSurface: toolbar.app.theme.accentSurface(
-                                                          toolbar.app.theme.orielToolbarColor, down
-                                                          ? 0.30 : 0.18)
-            readonly property color orielPaneInk: hovered || down ? toolbar.app.theme.readableOn(
-                                                                        toolbar.app.theme.orielAccentSeed,
-                                                                        orielPaneSurface) :
-                                                                    toolbar.app.theme.orielToolbarInk
+            readonly property color orielPaneSurface: toolbar.app.theme.accentSurface(toolbar.app.theme.orielToolbarColor, down ? 0.30 : 0.18)
+            readonly property color orielPaneInk: hovered || down ? toolbar.app.theme.readableOn(toolbar.app.theme.orielAccentSeed, orielPaneSurface) : toolbar.app.theme.orielToolbarInk
             implicitHeight: 32
             leftPadding: 8
             rightPadding: 8
@@ -463,8 +440,8 @@ Rectangle {
                     layoutViewportWidth: toolbar.width * toolbar.app.uiScale
                     layoutRatio: toolbar.app.state.split_ratio || 0.5
                     onTriggered: toolbar.app.act("set_mode", {
-                                                     mode: "single"
-                                                 })
+                        mode: "single"
+                    })
                 }
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Dwie strony")
@@ -474,8 +451,8 @@ Rectangle {
                     layoutViewportWidth: toolbar.width * toolbar.app.uiScale
                     layoutRatio: toolbar.app.state.split_ratio || 0.5
                     onTriggered: toolbar.app.act("set_mode", {
-                                                     mode: "two"
-                                                 })
+                        mode: "two"
+                    })
                 }
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Trzy strony")
@@ -485,8 +462,8 @@ Rectangle {
                     layoutViewportWidth: toolbar.width * toolbar.app.uiScale
                     layoutRatio: toolbar.app.state.split_ratio || 0.5
                     onTriggered: toolbar.app.act("set_mode", {
-                                                     mode: "three"
-                                                 })
+                        mode: "three"
+                    })
                 }
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Cztery strony")
@@ -496,8 +473,8 @@ Rectangle {
                     layoutViewportWidth: toolbar.width * toolbar.app.uiScale
                     layoutRatio: toolbar.app.state.split_ratio || 0.5
                     onTriggered: toolbar.app.act("set_mode", {
-                                                     mode: "four"
-                                                 })
+                        mode: "four"
+                    })
                 }
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Siatka 2 × 2")
@@ -507,8 +484,8 @@ Rectangle {
                     layoutViewportWidth: toolbar.width * toolbar.app.uiScale
                     layoutRatio: toolbar.app.state.split_ratio || 0.5
                     onTriggered: toolbar.app.act("set_mode", {
-                                                     mode: "grid"
-                                                 })
+                        mode: "grid"
+                    })
                 }
             }
         }
@@ -520,8 +497,7 @@ Rectangle {
             glyph: "translate"
             label: qsTranslate("OrielUI", "Przetłumacz stronę offline")
             visible: toolbar.width > 740
-            enabled: !!toolbar.app.activeWebView && /^https?:\/\//i.test(toolbar.app.activeTab.url
-                                                                         || "")
+            enabled: !!toolbar.app.activeWebView && /^https?:\/\//i.test(toolbar.app.activeTab.url || "")
             onClicked: toolbar.app.translation.open()
         }
         IconButton {
@@ -530,12 +506,9 @@ Rectangle {
             orielIdleTint: toolbar.app.theme.orielToolbarInk
             orielHoverBase: toolbar.app.theme.orielToolbarColor
             glyph: "pip"
-            label: toolbar.app.pipTabId ? qsTranslate("OrielUI", "Przywróć film do karty") :
-                                          qsTranslate("OrielUI", "Picture in Picture")
+            label: toolbar.app.pipTabId ? qsTranslate("OrielUI", "Przywróć film do karty") : qsTranslate("OrielUI", "Picture in Picture")
             selected: !!toolbar.app.pipTabId
-            enabled: !!toolbar.app.pipTabId || (!!toolbar.app.activeWebView &&
-                                                !toolbar.app.pageFullscreen &&
-                                                !toolbar.app.pipPending)
+            enabled: !!toolbar.app.pipTabId || (!!toolbar.app.activeWebView && !toolbar.app.pageFullscreen && !toolbar.app.pipPending)
             onClicked: toolbar.app.togglePictureInPicture()
         }
         IconButton {
@@ -574,8 +547,7 @@ Rectangle {
             orielHoverBase: toolbar.app.theme.orielToolbarColor
             glyph: "menu"
             label: qsTranslate("OrielUI", "Menu przeglądarki")
-            onClicked: browserMenu.popup(menuButton, menuButton.width - browserMenu.width
-                                         / toolbar.app.uiScale, menuButton.height + 5)
+            onClicked: browserMenu.popup(menuButton, menuButton.width - browserMenu.width / toolbar.app.uiScale, menuButton.height + 5)
         }
         OrielMenu {
             id: browserMenu
@@ -596,8 +568,8 @@ Rectangle {
                 text: qsTranslate("OrielUI", "Nowa karta prywatna")
                 onTriggered: {
                     toolbar.app.act("new_tab", {
-                                        private: true
-                                    })
+                        private: true
+                    })
                     toolbar.app.focusAddress()
                 }
             }
@@ -611,21 +583,14 @@ Rectangle {
             }
             OrielMenuItem {
                 glyph: "pip"
-                text: toolbar.app.pipTabId ? qsTranslate("OrielUI", "Przywróć film do karty") :
-                                             qsTranslate("OrielUI", "Picture in Picture")
-                enabled: !!toolbar.app.pipTabId || (!!toolbar.app.activeWebView &&
-                                                    !toolbar.app.pageFullscreen &&
-                                                    !toolbar.app.pipPending)
+                text: toolbar.app.pipTabId ? qsTranslate("OrielUI", "Przywróć film do karty") : qsTranslate("OrielUI", "Picture in Picture")
+                enabled: !!toolbar.app.pipTabId || (!!toolbar.app.activeWebView && !toolbar.app.pageFullscreen && !toolbar.app.pipPending)
                 onTriggered: toolbar.app.togglePictureInPicture()
             }
             OrielMenuItem {
                 glyph: "book"
-                text: toolbar.app.activeSurface && toolbar.app.activeSurface.readerActive
-                      ? qsTranslate("OrielUI", "Oryginalna strona") : qsTranslate("OrielUI",
-                                                                                  "Tryb czytania")
-                enabled: !!toolbar.app.activeSurface && (!!toolbar.app.activeWebView
-                                                         || toolbar.app.activeSurface.readerActive)
-                         && !toolbar.app.pageFullscreen && toolbar.app.state.route === "browser"
+                text: toolbar.app.activeSurface && toolbar.app.activeSurface.readerActive ? qsTranslate("OrielUI", "Oryginalna strona") : qsTranslate("OrielUI", "Tryb czytania")
+                enabled: !!toolbar.app.activeSurface && (!!toolbar.app.activeWebView || toolbar.app.activeSurface.readerActive) && !toolbar.app.pageFullscreen && toolbar.app.state.route === "browser"
                 onTriggered: toolbar.app.toggleReaderMode()
             }
             OrielMenuItem {
@@ -643,15 +608,13 @@ Rectangle {
             OrielMenuItem {
                 glyph: "translate"
                 text: qsTranslate("OrielUI", "Przetłumacz stronę…")
-                enabled: !!toolbar.app.activeWebView && /^https?:\/\//i.test(
-                             toolbar.app.activeTab.url || "")
+                enabled: !!toolbar.app.activeWebView && /^https?:\/\//i.test(toolbar.app.activeTab.url || "")
                 onTriggered: toolbar.app.translation.open()
             }
             OrielMenuItem {
                 glyph: "pdf"
                 text: qsTranslate("OrielUI", "Zapisz stronę jako PDF…")
-                enabled: !!toolbar.app.activeWebView && !toolbar.app.isHome(
-                             toolbar.app.activeTab.url)
+                enabled: !!toolbar.app.activeWebView && !toolbar.app.isHome(toolbar.app.activeTab.url)
                 onTriggered: toolbar.app.dialogs.savePdf(toolbar.app.activeWebView)
             }
             Item {
@@ -678,8 +641,7 @@ Rectangle {
                     var input = zoomPercent.text.trim()
                     dirty = false
                     editTab = ""
-                    if (enabled && browserMenu.visible && targetTab === contextTab &&
-                            /^[0-9]{1,3}$/.test(input))
+                    if (enabled && browserMenu.visible && targetTab === contextTab && /^[0-9]{1,3}$/.test(input))
                         toolbar.app.setPageZoomPercent(Number(input), targetTab)
                     syncEntry()
                 }
@@ -694,14 +656,14 @@ Rectangle {
                     syncEntry()
                 }
                 onPercentChanged: if (!dirty)
-                                      syncEntry()
+                    syncEntry()
                 onContextTabChanged: {
                     syncEntry()
                     if (browserMenu.visible)
                         browserMenu.close()
                 }
                 onEnabledChanged: if (!enabled)
-                                      syncEntry()
+                    syncEntry()
                 Component.onCompleted: syncEntry()
                 RowLayout {
                     anchors.fill: parent
@@ -713,8 +675,7 @@ Rectangle {
                         Layout.minimumWidth: 0
                         text: qsTranslate("OrielUI", "Powiększenie")
                         elide: Text.ElideRight
-                        color: pageZoomRow.enabled ? toolbar.app.theme.ink :
-                                                     toolbar.app.theme.disabled
+                        color: pageZoomRow.enabled ? toolbar.app.theme.ink : toolbar.app.theme.disabled
                         font.pixelSize: 13 * pageZoomRow.scaleUnit
                     }
                     IconButton {
@@ -758,7 +719,7 @@ Rectangle {
                             pageZoomRow.dirty = true
                         }
                         onActiveFocusChanged: if (activeFocus)
-                                                  selectAll()
+                            selectAll()
                         onAccepted: {
                             pageZoomRow.commitEntry()
                             selectAll()
@@ -780,8 +741,7 @@ Rectangle {
                         background: Rectangle {
                             radius: 5 * pageZoomRow.scaleUnit
                             color: toolbar.app.theme.field
-                            border.color: zoomPercent.activeFocus ? toolbar.app.theme.accent :
-                                                                    toolbar.app.theme.border
+                            border.color: zoomPercent.activeFocus ? toolbar.app.theme.accent : toolbar.app.theme.border
                             border.width: zoomPercent.activeFocus ? 2 : 1
                         }
                         Text {
@@ -789,8 +749,7 @@ Rectangle {
                             anchors.rightMargin: 5 * pageZoomRow.scaleUnit
                             anchors.verticalCenter: parent.verticalCenter
                             text: "%"
-                            color: zoomPercent.enabled ? toolbar.app.theme.muted :
-                                                         toolbar.app.theme.disabled
+                            color: zoomPercent.enabled ? toolbar.app.theme.muted : toolbar.app.theme.disabled
                             font.pixelSize: 11 * pageZoomRow.scaleUnit
                         }
                     }
@@ -822,29 +781,29 @@ Rectangle {
                 glyph: "history"
                 text: qsTranslate("OrielUI", "Historia")
                 onTriggered: toolbar.app.act("route", {
-                                                 route: "history"
-                                             })
+                    route: "history"
+                })
             }
             OrielMenuItem {
                 glyph: "download"
                 text: qsTranslate("OrielUI", "Pobieranie")
                 onTriggered: toolbar.app.act("route", {
-                                                 route: "downloads"
-                                             })
+                    route: "downloads"
+                })
             }
             OrielMenuItem {
                 glyph: "key"
                 text: qsTranslate("OrielUI", "Sejf haseł")
                 onTriggered: toolbar.app.act("route", {
-                                                 route: "vault"
-                                             })
+                    route: "vault"
+                })
             }
             OrielMenuItem {
                 glyph: "settings"
                 text: qsTranslate("OrielUI", "Ustawienia")
                 onTriggered: toolbar.app.act("route", {
-                                                 route: "settings"
-                                             })
+                    route: "settings"
+                })
             }
             OrielMenuSeparator {
                 motionTheme: toolbar.app.theme

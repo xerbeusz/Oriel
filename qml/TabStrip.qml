@@ -9,10 +9,10 @@ Rectangle {
     required property var app
     readonly property var liveTabs: app.visibleTabs()
     readonly property int pinnedCount: liveTabs.reduce(function (n, tab) {
-        return n + (tab.pinned ? 1 : 0);
+        return n + (tab.pinned ? 1 : 0)
     }, 0)
     readonly property string currentOrderSignature: JSON.stringify(liveTabs.map(function (tab) {
-        return tab.id;
+        return tab.id
     }))
     readonly property string currentScopeSignature: JSON.stringify([app.state.active_profile, app.state.active_space])
     readonly property int normalCount: Math.max(0, liveTabs.length - pinnedCount)
@@ -30,104 +30,104 @@ Rectangle {
     property var dragIndexes: ({})
     function beginDrag(id, grabOffset, cursor) {
         if (dragTabId || !enabled)
-            return false;
-        const entries = [];
+            return false
+        const entries = []
         for (var i = 0; i < tabRepeater.count; ++i) {
-            const item = tabRepeater.itemAt(i);
+            const item = tabRepeater.itemAt(i)
             if (item && !item.closingTab)
-                entries.push(item);
+                entries.push(item)
         }
         const from = entries.findIndex(function (item) {
-            return item.tabId === id;
-        });
+            return item.tabId === id
+        })
         if (from < 0 || entries.length < 2 || entries.length !== liveTabs.length)
-            return false;
+            return false
         // Keep geometry stable while dragging; only the visual offsets move.
-        widthMotion.stop();
-        tabFlick.cancelFlick();
-        dragItems = entries;
-        const indices = Object.create(null);
+        widthMotion.stop()
+        tabFlick.cancelFlick()
+        dragItems = entries
+        const indices = Object.create(null)
         entries.forEach(function (item, index) {
-            indices[item.tabId] = index;
-        });
-        dragIndexes = indices;
-        dragFrom = from;
-        dragTo = from;
-        dragWidth = entries[from].width;
-        dragGrabOffset = Math.max(0, Math.min(dragWidth, grabOffset));
-        dragSignature = currentOrderSignature;
-        dragScope = currentScopeSignature;
-        dragTabId = id;
-        moveDrag(cursor);
-        return true;
+            indices[item.tabId] = index
+        })
+        dragIndexes = indices
+        dragFrom = from
+        dragTo = from
+        dragWidth = entries[from].width
+        dragGrabOffset = Math.max(0, Math.min(dragWidth, grabOffset))
+        dragSignature = currentOrderSignature
+        dragScope = currentScopeSignature
+        dragTabId = id
+        moveDrag(cursor)
+        return true
     }
     function moveDrag(cursor) {
         if (!dragTabId)
-            return;
+            return
         if (dragSignature !== currentOrderSignature || dragScope !== currentScopeSignature) {
-            finishDrag(false);
-            return;
+            finishDrag(false)
+            return
         }
-        const moving = dragItems[dragFrom];
+        const moving = dragItems[dragFrom]
         if (!moving || moving.closingTab) {
-            finishDrag(false);
-            return;
+            finishDrag(false)
+            return
         }
-        dragCursor = cursor;
-        const left = Math.max(0, Math.min(Math.max(0, tabRow.width - dragWidth), cursor + tabFlick.contentX - dragGrabOffset));
-        dragDelta = left - moving.x;
+        dragCursor = cursor
+        const left = Math.max(0, Math.min(Math.max(0, tabRow.width - dragWidth), cursor + tabFlick.contentX - dragGrabOffset))
+        dragDelta = left - moving.x
         // Crossing the neighboring tab's midpoint with the moving edge
         // also works for mixed pinned/normal widths at both ends of the strip.
-        var target = dragFrom;
+        var target = dragFrom
         for (var i = 0; i < dragItems.length; ++i) {
-            const other = dragItems[i];
+            const other = dragItems[i]
             if (!other || other.closingTab) {
-                finishDrag(false);
-                return;
+                finishDrag(false)
+                return
             }
-            const midpoint = other.x + other.width / 2;
+            const midpoint = other.x + other.width / 2
             if (left > moving.x && i > dragFrom && left + dragWidth >= midpoint)
-                target = i;
+                target = i
             if (left < moving.x && i < dragFrom && left <= midpoint)
-                target = Math.min(target, i);
+                target = Math.min(target, i)
         }
-        dragTo = target;
+        dragTo = target
     }
     function offsetFor(id) {
         if (!dragTabId)
-            return 0;
+            return 0
         if (id === dragTabId)
-            return dragDelta;
-        const index = Object.prototype.hasOwnProperty.call(dragIndexes, id) ? dragIndexes[id] : -1;
-        const offset = dragWidth + tabRow.spacing;
+            return dragDelta
+        const index = Object.prototype.hasOwnProperty.call(dragIndexes, id) ? dragIndexes[id] : -1
+        const offset = dragWidth + tabRow.spacing
         if (dragFrom < dragTo && index > dragFrom && index <= dragTo)
-            return -offset;
+            return -offset
         if (dragFrom > dragTo && index >= dragTo && index < dragFrom)
-            return offset;
-        return 0;
+            return offset
+        return 0
     }
     function finishDrag(commit) {
         if (!dragTabId)
-            return;
-        const valid = dragSignature === currentOrderSignature && dragScope === currentScopeSignature;
+            return
+        const valid = dragSignature === currentOrderSignature && dragScope === currentScopeSignature
         const ids = liveTabs.map(function (tab) {
-            return tab.id;
-        });
-        const from = ids.indexOf(dragTabId), to = dragTo;
-        dragTabId = "";
-        dragItems = [];
-        dragIndexes = ({});
-        dragFrom = -1;
-        dragTo = -1;
-        dragDelta = 0;
+            return tab.id
+        })
+        const from = ids.indexOf(dragTabId), to = dragTo
+        dragTabId = ""
+        dragItems = []
+        dragIndexes = ({})
+        dragFrom = -1
+        dragTo = -1
+        dragDelta = 0
         if (commit && valid && from >= 0 && to >= 0 && to < ids.length && from !== to) {
-            const moved = ids.splice(from, 1)[0];
-            ids.splice(to, 0, moved);
+            const moved = ids.splice(from, 1)[0]
+            ids.splice(to, 0, moved)
             app.act("reorder_tabs", {
                 ids: ids
-            });
+            })
         }
-        resizeTabs();
+        resizeTabs()
     }
     onCurrentOrderSignatureChanged: if (dragTabId && dragSignature !== currentOrderSignature)
         finishDrag(false)
@@ -140,13 +140,13 @@ Rectangle {
         repeat: true
         running: !!strip.dragTabId
         onTriggered: {
-            const edge = 30;
-            const maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width);
-            const speed = strip.dragCursor < edge ? -Math.min(12, (edge - strip.dragCursor) * 0.4) : strip.dragCursor > tabFlick.width - edge ? Math.min(12, (strip.dragCursor - tabFlick.width + edge) * 0.4) : 0;
-            const next = Math.max(0, Math.min(maxX, tabFlick.contentX + speed));
+            const edge = 30
+            const maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width)
+            const speed = strip.dragCursor < edge ? -Math.min(12, (edge - strip.dragCursor) * 0.4) : strip.dragCursor > tabFlick.width - edge ? Math.min(12, (strip.dragCursor - tabFlick.width + edge) * 0.4) : 0
+            const next = Math.max(0, Math.min(maxX, tabFlick.contentX + speed))
             if (next !== tabFlick.contentX) {
-                tabFlick.contentX = next;
-                strip.moveDrag(strip.dragCursor);
+                tabFlick.contentX = next
+                strip.moveDrag(strip.dragCursor)
             }
         }
     }
@@ -186,50 +186,50 @@ Rectangle {
     // Keep pinned tabs compact and let normal tabs shrink before overflowing.
     function tabWidth(viewportWidth, normalTabs, pinnedTabs) {
         if (normalTabs <= 0)
-            return 214;
-        const available = viewportWidth - pinnedTabs * 52 - Math.max(0, normalTabs + pinnedTabs - 1) * 2;
-        return Math.max(100, Math.min(214, Math.floor(available / normalTabs)));
+            return 214
+        const available = viewportWidth - pinnedTabs * 52 - Math.max(0, normalTabs + pinnedTabs - 1) * 2
+        return Math.max(100, Math.min(214, Math.floor(available / normalTabs)))
     }
     function ensureActiveVisible() {
         if (dragTabId || tabFlick.dragging || tabFlick.flicking)
-            return;
-        const index = strip.app.tabBarActiveIndex;
+            return
+        const index = strip.app.tabBarActiveIndex
         if (index < 0 || index >= tabRepeater.count)
-            return;
-        const tab = tabRepeater.itemAt(index);
+            return
+        const tab = tabRepeater.itemAt(index)
         if (!tab || tab.tabId !== strip.app.state.active_id)
-            return;
-        const right = tab.x + tab.width;
-        const maximum = Math.max(0, tabFlick.contentWidth - tabFlick.width);
+            return
+        const right = tab.x + tab.width
+        const maximum = Math.max(0, tabFlick.contentWidth - tabFlick.width)
         if (tab.x < tabFlick.contentX)
-            tabFlick.contentX = Math.max(0, tab.x);
+            tabFlick.contentX = Math.max(0, tab.x)
         else if (right > tabFlick.contentX + tabFlick.width)
-            tabFlick.contentX = Math.min(maximum, Math.max(0, right - tabFlick.width));
+            tabFlick.contentX = Math.min(maximum, Math.max(0, right - tabFlick.width))
         else if (tabFlick.contentX > maximum)
-            tabFlick.contentX = maximum;
+            tabFlick.contentX = maximum
     }
     // A single width animation drives every normal tab. A live window resize
     // snaps to its actual capacity instead of lagging behind the pointer.
     function setTabWidths(animate) {
         if (dragTabId)
-            return;
-        const target = tabWidth(tabArea.viewportCapacity, normalCount, pinnedCount);
+            return
+        const target = tabWidth(tabArea.viewportCapacity, normalCount, pinnedCount)
         if (animate && widthMotion.running && widthMotion.to === target)
-            return;
-        widthMotion.stop();
+            return
+        widthMotion.stop()
         if (animate && enabled && app.theme.motionEnabled && Math.abs(normalWidth - target) >= 1) {
-            widthMotion.from = normalWidth;
-            widthMotion.to = target;
-            widthMotion.start();
+            widthMotion.from = normalWidth
+            widthMotion.to = target
+            widthMotion.start()
         } else
-            normalWidth = target;
-        Qt.callLater(ensureActiveVisible);
+            normalWidth = target
+        Qt.callLater(ensureActiveVisible)
     }
     function animateTabWidths() {
-        setTabWidths(true);
+        setTabWidths(true)
     }
     function resizeTabs() {
-        setTabWidths(false);
+        setTabWidths(false)
     }
     onNormalCountChanged: Qt.callLater(animateTabWidths)
     onPinnedCountChanged: Qt.callLater(animateTabWidths)
@@ -245,12 +245,12 @@ Rectangle {
         target: strip.app.theme
         function onMotionEnabledChanged() {
             if (!strip.app.theme.motionEnabled) {
-                strip.resizeTabs();
-                plusSpin.stop();
+                strip.resizeTabs()
+                plusSpin.stop()
                 for (var i = 0; i < tabRepeater.count; ++i) {
-                    const item = tabRepeater.itemAt(i);
+                    const item = tabRepeater.itemAt(i)
                     if (item && item.closingTab)
-                        item.finishExitWithoutMotion();
+                        item.finishExitWithoutMotion()
                 }
             }
         }
@@ -327,22 +327,22 @@ Rectangle {
                             }
                             function finishExitWithoutMotion() {
                                 // The model has already closed the page. Stop only the presentation.
-                                disappear.stop();
-                                const id = tabId, owner = strip.app;
+                                disappear.stop()
+                                const id = tabId, owner = strip.app
                                 Qt.callLater(function () {
-                                    owner.finishClosingTab(id);
-                                });
+                                    owner.finishClosingTab(id)
+                                })
                             }
                             property real closingWidth: pinnedTab ? 52 : strip.normalWidth
                             width: closingTab ? Math.max(0, closingWidth) : (pinnedTab ? 52 : strip.normalWidth)
                             enabled: !closingTab
                             onClosingTabChanged: if (closingTab) {
                                 if (strip.dragTabId)
-                                    strip.finishDrag(false);
-                                appear.stop();
-                                closingWidth = width;
-                                tabMenu.close();
-                                disappear.start();
+                                    strip.finishDrag(false)
+                                appear.stop()
+                                closingWidth = width
+                                tabMenu.close()
+                                disappear.start()
                             }
                             ParallelAnimation {
                                 id: disappear
@@ -384,11 +384,11 @@ Rectangle {
                                     }
                                 }
                                 onFinished: {
-                                    const id = tabButton.tabId;
-                                    const owner = strip.app;
+                                    const id = tabButton.tabId
+                                    const owner = strip.app
                                     Qt.callLater(function () {
-                                        owner.finishClosingTab(id);
-                                    });
+                                        owner.finishClosingTab(id)
+                                    })
                                 }
                             }
                             height: tabRow.height
@@ -398,8 +398,8 @@ Rectangle {
                             // their contents without moving or fading the shared outline.
                             property bool animateContentOnly: false
                             Component.onCompleted: if (strip.enabled && current && strip.app.theme.motionEnabled) {
-                                animateContentOnly = index > 0;
-                                appear.start();
+                                animateContentOnly = index > 0
+                                appear.start()
                             }
                             ParallelAnimation {
                                 id: appear
@@ -596,35 +596,35 @@ Rectangle {
                                 property real grabOffset: 0
                                 property bool attemptedDrag: false
                                 onPressed: function (mouse) {
-                                    pressCursor = mapToItem(tabFlick, mouse.x, mouse.y).x;
-                                    grabOffset = mapToItem(tabButton, mouse.x, mouse.y).x;
-                                    attemptedDrag = false;
+                                    pressCursor = mapToItem(tabFlick, mouse.x, mouse.y).x
+                                    grabOffset = mapToItem(tabButton, mouse.x, mouse.y).x
+                                    attemptedDrag = false
                                 }
                                 onPositionChanged: function (mouse) {
                                     if (!pressed)
-                                        return;
-                                    const cursor = mapToItem(tabFlick, mouse.x, mouse.y).x;
+                                        return
+                                    const cursor = mapToItem(tabFlick, mouse.x, mouse.y).x
                                     if (!attemptedDrag && Math.abs(cursor - pressCursor) >= 6) {
-                                        attemptedDrag = true;
-                                        strip.beginDrag(tabButton.tabId, grabOffset, cursor);
+                                        attemptedDrag = true
+                                        strip.beginDrag(tabButton.tabId, grabOffset, cursor)
                                     }
                                     if (tabButton.beingDragged)
-                                        strip.moveDrag(cursor);
+                                        strip.moveDrag(cursor)
                                 }
                                 onReleased: function (mouse) {
                                     if (tabButton.beingDragged) {
-                                        const dropY = mapToItem(strip, mouse.x, mouse.y).y;
-                                        strip.finishDrag(dropY >= -32 && dropY <= strip.height + 32);
+                                        const dropY = mapToItem(strip, mouse.x, mouse.y).y
+                                        strip.finishDrag(dropY >= -32 && dropY <= strip.height + 32)
                                     } else if (!attemptedDrag && mouse.x >= 0 && mouse.x < width && mouse.y >= 0 && mouse.y < height)
                                         strip.app.act("activate", {
                                             id: tabButton.tabId
-                                        });
-                                    attemptedDrag = false;
+                                        })
+                                    attemptedDrag = false
                                 }
                                 onCanceled: {
                                     if (tabButton.beingDragged)
-                                        strip.finishDrag(false);
-                                    attemptedDrag = false;
+                                        strip.finishDrag(false)
+                                    attemptedDrag = false
                                 }
                             }
                             TapHandler {
@@ -696,9 +696,9 @@ Rectangle {
                 label: qsTranslate("OrielUI", "Nowa karta (⌘T)")
                 onClicked: {
                     if (strip.app.act("new_tab", {})) {
-                        strip.app.focusAddress();
+                        strip.app.focusAddress()
                         if (strip.app.theme.motionEnabled)
-                            plusSpin.restart();
+                            plusSpin.restart()
                     }
                 }
                 NumberAnimation {

@@ -84,8 +84,7 @@ Rectangle {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: reader.article ? (reader.article.title || qsTranslate("OrielUI",
-                                                                                    "Artykuł")) : ""
+                        text: reader.article ? (reader.article.title || qsTranslate("OrielUI", "Artykuł")) : ""
                         textFormat: Text.PlainText
                         color: reader.app.theme.ink
                         font.family: "Georgia"

@@ -27,9 +27,7 @@ QtObject {
     readonly property var orielStudioPalette: orielReadStudioColors(orielStudioColors)
     // Keep the shared five-sample gradient renderer; four editable colors
     // occupy the outer and inner stops, with a derived central stop.
-    readonly property var orielStudioSamples: [orielStudioPalette[0], orielStudioPalette[1],
-        colorHex(mixColor(Qt.color(orielStudioPalette[1]), Qt.color(orielStudioPalette[2]), 0.5)),
-        orielStudioPalette[2], orielStudioPalette[3]]
+    readonly property var orielStudioSamples: [orielStudioPalette[0], orielStudioPalette[1], colorHex(mixColor(Qt.color(orielStudioPalette[1]), Qt.color(orielStudioPalette[2]), 0.5)), orielStudioPalette[2], orielStudioPalette[3]]
     property string orielGradientLocation: "frame"
     property real orielGradientStrength: 0.70
     property string orielGradientAreas: ""
@@ -86,13 +84,8 @@ QtObject {
     readonly property bool orielCustomAccentActive: /^#[0-9a-fA-F]{6}$/.test(orielAccentOverride)
     readonly property bool orielCustomTabText: /^#[0-9a-fA-F]{6}$/.test(orielTabTextOverride)
     readonly property bool orielCustomShade: /^#[0-9a-fA-F]{6}$/.test(orielShadeOverride)
-    readonly property color orielAccentSeed: orielCustomAccentActive ? Qt.color(
-                                                                           orielAccentOverride) :
-                                                                       defaultShell
-    readonly property color orielTabTextSeed: orielCustomTabText ? Qt.color(orielTabTextOverride) : (
-                                                                       darkMode ? Qt.color(
-                                                                                      "#E8E8E8") :
-                                                                                  Qt.color("#263b30"))
+    readonly property color orielAccentSeed: orielCustomAccentActive ? Qt.color(orielAccentOverride) : defaultShell
+    readonly property color orielTabTextSeed: orielCustomTabText ? Qt.color(orielTabTextOverride) : (darkMode ? Qt.color("#E8E8E8") : Qt.color("#263b30"))
     function orielLegacyColors(frame, presetKey) {
         if (!/^#[0-9a-fA-F]{6}$/.test(frame))
             return {
@@ -102,8 +95,7 @@ QtObject {
                 opacity: 180 / 255
             }
         const p = orielPresetFor(presetKey)
-        const accent = p && (p.key === "casement-studio" || frame.toUpperCase() === p.frame)
-              ? p.accent : frame
+        const accent = p && (p.key === "casement-studio" || frame.toUpperCase() === p.frame) ? p.accent : frame
         return {
             accent: accent.toUpperCase(),
             tabText: frame.toUpperCase(),
@@ -122,8 +114,7 @@ QtObject {
         return ("#" + channel(value.r) + channel(value.g) + channel(value.b)).toUpperCase()
     }
     function mixColor(a, b, amount) {
-        return Qt.rgba(a.r + (b.r - a.r) * amount, a.g + (b.g - a.g) * amount, a.b + (b.b - a.b)
-                       * amount, 1)
+        return Qt.rgba(a.r + (b.r - a.r) * amount, a.g + (b.g - a.g) * amount, a.b + (b.b - a.b) * amount, 1)
     }
     function luminance(c) {
         function linear(n) {
@@ -139,8 +130,7 @@ QtObject {
         if (contrastRatio(foreground, background) >= 4.55)
             return foreground
         const black = Qt.rgba(0, 0, 0, 1), white = Qt.rgba(1, 1, 1, 1)
-        const target = contrastRatio(black, background) >= contrastRatio(white, background) ? black :
-                                                                                              white
+        const target = contrastRatio(black, background) >= contrastRatio(white, background) ? black : white
         let low = 0, high = 1
         for (let i = 0; i < 12; ++i) {
             const mid = (low + high) / 2
@@ -155,20 +145,11 @@ QtObject {
     function sidebarState(amount) {
         return mixColor(shell, customSidebarInk, amount)
     }
-    readonly property color sidebarSelected: customShellActive ? sidebarState(0.14) : (darkMode
-                                                                                       ? "#363636" :
-                                                                                         "#404641")
-    readonly property color sidebarText: customShellActive ? customSidebarInk : (darkMode
-                                                                                 ? "#E8E8E8" :
-                                                                                   "#dce0d7")
-    readonly property color sidebarMuted: customShellActive ? readableOn(sidebarState(0.66), shell) :
-                                                              (darkMode ? "#AAAAAA" : "#a9afa8")
-    readonly property color sidebarHover: customShellActive ? sidebarState(0.08) : (darkMode
-                                                                                    ? "#2D2D2D" :
-                                                                                      "#353b37")
-    readonly property color sidebarPressed: customShellActive ? sidebarState(0.18) : (darkMode
-                                                                                      ? "#404040" :
-                                                                                        "#4b554c")
+    readonly property color sidebarSelected: customShellActive ? sidebarState(0.14) : (darkMode ? "#363636" : "#404641")
+    readonly property color sidebarText: customShellActive ? customSidebarInk : (darkMode ? "#E8E8E8" : "#dce0d7")
+    readonly property color sidebarMuted: customShellActive ? readableOn(sidebarState(0.66), shell) : (darkMode ? "#AAAAAA" : "#a9afa8")
+    readonly property color sidebarHover: customShellActive ? sidebarState(0.08) : (darkMode ? "#2D2D2D" : "#353b37")
+    readonly property color sidebarPressed: customShellActive ? sidebarState(0.18) : (darkMode ? "#404040" : "#4b554c")
     readonly property color paper: darkMode ? "#181818" : "#f6f0e2"
     readonly property color card: darkMode ? "#303030" : "#fffaf0"
     readonly property color toolbar: darkMode ? "#292929" : "#faf5e9"
@@ -183,86 +164,43 @@ QtObject {
     readonly property color framePrimary: readableOn(orielAccentSeed, Qt.rgba(1, 1, 1, 1))
     // White labels remain readable even when the frame is very light.
     function solidAccent(amount) {
-        return readableOn(mixColor(framePrimary, Qt.rgba(0, 0, 0, 1), amount), Qt.rgba(1, 1, 0.973,
-                                                                                       1))
+        return readableOn(mixColor(framePrimary, Qt.rgba(0, 0, 0, 1), amount), Qt.rgba(1, 1, 0.973, 1))
     }
     function accentSurface(background, amount) {
         return mixColor(background, readableOn(orielAccentSeed, background), amount)
     }
-    readonly property color wallpaperShade: orielCustomShade ? Qt.color(orielShadeOverride) :
-                                                               Qt.color("#142B25")
-    readonly property color wallpaperShadeFar: orielCustomShade ? wallpaperShade : Qt.color(
-                                                                      "#20332C")
+    readonly property color wallpaperShade: orielCustomShade ? Qt.color(orielShadeOverride) : Qt.color("#142B25")
+    readonly property color wallpaperShadeFar: orielCustomShade ? wallpaperShade : Qt.color("#20332C")
     readonly property real wallpaperShadeAlpha: orielNormalizeStrength(orielShadeOpacity, 180 / 255)
-    readonly property real wallpaperShadeFarAlpha: wallpaperShadeAlpha * (orielCustomShade ? 0.22
-                                                                                             / 0.80 : 56
-                                                                                             / 180)
-    readonly property color wallpaperShadeStart: Qt.rgba(wallpaperShade.r, wallpaperShade.g,
-                                                         wallpaperShade.b, wallpaperShadeAlpha)
-    readonly property color wallpaperShadeEnd: Qt.rgba(wallpaperShadeFar.r, wallpaperShadeFar.g,
-                                                       wallpaperShadeFar.b, wallpaperShadeFarAlpha)
-    readonly property color ink: customShellActive ? (neutralInk) : (darkMode ? "#E8E8E8" :
-                                                                                "#263b30")
-    readonly property color muted: customShellActive ? (readableOn(mixColor(neutralInk, shell, 0.30),
-                                                                   paper)) : (darkMode ? "#B8B8B8" :
-                                                                                         "#5e7060")
-    readonly property color accent: orielCustomAccentActive ? (frameAccent) : (darkMode ? "#94BDF2" :
-                                                                                          "#365b43")
-    readonly property color primary: orielCustomAccentActive ? (solidAccent(0)) : (darkMode
-                                                                                   ? "#29496F" :
-                                                                                     "#365b43")
-    readonly property color primaryHover: orielCustomAccentActive ? (solidAccent(0.10)) : (darkMode
-                                                                                           ? "#365B88" :
-                                                                                             "#476d51")
-    readonly property color primaryPressed: orielCustomAccentActive ? (solidAccent(0.22)) : (
-                                                                          darkMode ? "#203854" :
-                                                                                     "#294a36")
-    readonly property color selectionFill: orielCustomAccentActive ? (solidAccent(0)) : (darkMode
-                                                                                         ? "#34557E" :
-                                                                                           "#365b43")
+    readonly property real wallpaperShadeFarAlpha: wallpaperShadeAlpha * (orielCustomShade ? 0.22 / 0.80 : 56 / 180)
+    readonly property color wallpaperShadeStart: Qt.rgba(wallpaperShade.r, wallpaperShade.g, wallpaperShade.b, wallpaperShadeAlpha)
+    readonly property color wallpaperShadeEnd: Qt.rgba(wallpaperShadeFar.r, wallpaperShadeFar.g, wallpaperShadeFar.b, wallpaperShadeFarAlpha)
+    readonly property color ink: customShellActive ? (neutralInk) : (darkMode ? "#E8E8E8" : "#263b30")
+    readonly property color muted: customShellActive ? (readableOn(mixColor(neutralInk, shell, 0.30), paper)) : (darkMode ? "#B8B8B8" : "#5e7060")
+    readonly property color accent: orielCustomAccentActive ? (frameAccent) : (darkMode ? "#94BDF2" : "#365b43")
+    readonly property color primary: orielCustomAccentActive ? (solidAccent(0)) : (darkMode ? "#29496F" : "#365b43")
+    readonly property color primaryHover: orielCustomAccentActive ? (solidAccent(0.10)) : (darkMode ? "#365B88" : "#476d51")
+    readonly property color primaryPressed: orielCustomAccentActive ? (solidAccent(0.22)) : (darkMode ? "#203854" : "#294a36")
+    readonly property color selectionFill: orielCustomAccentActive ? (solidAccent(0)) : (darkMode ? "#34557E" : "#365b43")
     readonly property color selectionText: darkMode ? "#fffef8" : "#fffef8"
-    readonly property color listHover: orielCustomAccentActive ? (accentSurface(paper, 0.12)) : (
-                                                                     darkMode ? "#383838" :
-                                                                                "#e9e7d9")
-    readonly property color listSelected: orielCustomAccentActive ? (accentSurface(paper, 0.22)) : (
-                                                                        darkMode ? "#424242" :
-                                                                                   "#dce7d5")
-    readonly property color listPressed: orielCustomAccentActive ? (accentSurface(paper, 0.30)) : (
-                                                                       darkMode ? "#4C4C4C" :
-                                                                                  "#d1dfc9")
-    readonly property color listMuted: customShellActive ? (readableOn(mixColor(neutralInk, shell,
-                                                                                0.25), paper)) : (
-                                                               darkMode ? "#C2C2C2" : "#485b49")
-    readonly property color subtle: orielCustomAccentActive ? (accentSurface(paper, 0.07)) : (
-                                                                  darkMode ? "#353535" : "#f0ebdf")
-    readonly property color iconTile: orielCustomAccentActive ? (accentSurface(card, 0.16)) : (
-                                                                    darkMode ? "#303E51" :
-                                                                               "#e1e8d7")
+    readonly property color listHover: orielCustomAccentActive ? (accentSurface(paper, 0.12)) : (darkMode ? "#383838" : "#e9e7d9")
+    readonly property color listSelected: orielCustomAccentActive ? (accentSurface(paper, 0.22)) : (darkMode ? "#424242" : "#dce7d5")
+    readonly property color listPressed: orielCustomAccentActive ? (accentSurface(paper, 0.30)) : (darkMode ? "#4C4C4C" : "#d1dfc9")
+    readonly property color listMuted: customShellActive ? (readableOn(mixColor(neutralInk, shell, 0.25), paper)) : (darkMode ? "#C2C2C2" : "#485b49")
+    readonly property color subtle: orielCustomAccentActive ? (accentSurface(paper, 0.07)) : (darkMode ? "#353535" : "#f0ebdf")
+    readonly property color iconTile: orielCustomAccentActive ? (accentSurface(card, 0.16)) : (darkMode ? "#303E51" : "#e1e8d7")
     readonly property color danger: darkMode ? "#f0a495" : "#9b4131"
-    readonly property color disabled: customShellActive ? (darkMode ? "#888888" : "#898681") : (
-                                                              darkMode ? "#888888" : "#7d8275")
-    readonly property color switchOff: customShellActive ? (mixColor(field, neutralInk, 0.23)) : (
-                                                               darkMode ? "#484848" : "#d5d9ca")
+    readonly property color disabled: customShellActive ? (darkMode ? "#888888" : "#898681") : (darkMode ? "#888888" : "#7d8275")
+    readonly property color switchOff: customShellActive ? (mixColor(field, neutralInk, 0.23)) : (darkMode ? "#484848" : "#d5d9ca")
     readonly property color knob: darkMode ? "#fffef8" : "#fffef8"
-    readonly property color paneFill: orielCustomAccentActive ? (accentSurface(toolbar, 0.45)) : (
-                                                                    darkMode ? "#7697C3" :
-                                                                               "#91a48c")
-    readonly property color paneSelected: orielCustomAccentActive ? (readableOn(orielAccentSeed,
-                                                                                toolbar)) : (
-                                                                        darkMode ? "#A4C8F6" :
-                                                                                   "#68836b")
+    readonly property color paneFill: orielCustomAccentActive ? (accentSurface(toolbar, 0.45)) : (darkMode ? "#7697C3" : "#91a48c")
+    readonly property color paneSelected: orielCustomAccentActive ? (readableOn(orielAccentSeed, toolbar)) : (darkMode ? "#A4C8F6" : "#68836b")
     readonly property color notice: darkMode ? "#503d30" : "#f0e2cf"
     readonly property color noticeInk: darkMode ? "#f6d4ad" : "#6c442b"
-    readonly property color tabTitleIdle: orielCustomTabText ? readableOn(orielTabTextSeed, tabs) :
-                                                               orielTabTextSeed
-    readonly property color tabTitleActive: orielCustomTabText ? readableOn(orielTabTextSeed,
-                                                                            toolbar) :
-                                                                 orielTabTextSeed
-    readonly property color tabTitleHover: orielCustomTabText ? readableOn(orielTabTextSeed,
-                                                                           subtle) : orielTabTextSeed
-    readonly property color tabTitleDrag: orielCustomTabText ? readableOn(orielTabTextSeed,
-                                                                          listSelected) :
-                                                               orielTabTextSeed
+    readonly property color tabTitleIdle: orielCustomTabText ? readableOn(orielTabTextSeed, tabs) : orielTabTextSeed
+    readonly property color tabTitleActive: orielCustomTabText ? readableOn(orielTabTextSeed, toolbar) : orielTabTextSeed
+    readonly property color tabTitleHover: orielCustomTabText ? readableOn(orielTabTextSeed, subtle) : orielTabTextSeed
+    readonly property color tabTitleDrag: orielCustomTabText ? readableOn(orielTabTextSeed, listSelected) : orielTabTextSeed
     // Chrome-only colors: keep content, settings, vault and sidebar tokens independent.
     function orielSurface(overrideColor, fallback) {
         return /^#[0-9a-fA-F]{6}$/.test(overrideColor) ? Qt.color(overrideColor) : fallback
@@ -270,23 +208,15 @@ QtObject {
     readonly property color orielTabsColor: orielSurface(orielTabsOverride, tabs)
     // A custom active-tab color is the shared chrome seed. Explicit overrides
     // for the toolbar or URL field still win; clearing them restores the link.
-    readonly property bool orielHasActiveTabOverride: /^#[0-9a-fA-F]{6}$/.test(
-                                                          orielActiveTabOverride)
-    readonly property color orielToolbarColor: orielSurface(orielToolbarOverride, orielSurface(
-                                                                orielActiveTabOverride, toolbar))
-    readonly property color orielActiveTabColor: orielSurface(orielActiveTabOverride,
-                                                              orielToolbarColor)
-    readonly property color orielAddressColor: orielSurface(orielAddressOverride,
-                                                            orielHasActiveTabOverride ? mixColor(
-                                                                                            orielActiveTabColor,
-                                                                                            address, 0.22) :
-                                                                                        address)
+    readonly property bool orielHasActiveTabOverride: /^#[0-9a-fA-F]{6}$/.test(orielActiveTabOverride)
+    readonly property color orielToolbarColor: orielSurface(orielToolbarOverride, orielSurface(orielActiveTabOverride, toolbar))
+    readonly property color orielActiveTabColor: orielSurface(orielActiveTabOverride, orielToolbarColor)
+    readonly property color orielAddressColor: orielSurface(orielAddressOverride, orielHasActiveTabOverride ? mixColor(orielActiveTabColor, address, 0.22) : address)
     readonly property color orielHomeColor: orielSurface(orielHomeOverride, paper)
     readonly property var orielGradientPalette: orielPresetFor(orielPresetKey)
     readonly property var orielGradientLocations: ["frame", "tabs", "toolbar", "home"]
     function orielNormalizeStrength(value, fallback) {
-        return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) :
-                                                                     fallback
+        return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback
     }
     function orielReadGradientAreas(raw, legacyLocation, legacyStrength) {
         let saved = null
@@ -296,31 +226,23 @@ QtObject {
         const fallback = orielNormalizeStrength(legacyStrength, 0.70)
         const result = {}
         for (const key of orielGradientLocations) {
-            const item = saved && Object.prototype.hasOwnProperty.call(saved, key) ? saved[key] :
-                                                                                     null
-
+            const item = saved && Object.prototype.hasOwnProperty.call(saved, key) ? saved[key] : null
             result[key] = {
-                enabled: item && typeof item.enabled === "boolean" ? item.enabled : key
-                                                                     === legacyLocation,
+                enabled: item && typeof item.enabled === "boolean" ? item.enabled : key === legacyLocation,
                 strength: item ? orielNormalizeStrength(item.strength, fallback) : fallback
             }
         }
         return result
     }
-    readonly property var orielGradientConfig: orielReadGradientAreas(orielGradientAreas,
-                                                                      orielGradientLocation,
-                                                                      orielGradientStrength)
+    readonly property var orielGradientConfig: orielReadGradientAreas(orielGradientAreas, orielGradientLocation, orielGradientStrength)
     function orielGradientSelected(location) {
-        return orielGradientLocations.indexOf(location) !== -1
-                && orielGradientConfig[location].enabled
+        return orielGradientLocations.indexOf(location) !== -1 && orielGradientConfig[location].enabled
     }
     function orielAreaStrength(location) {
-        return orielGradientLocations.indexOf(location) !== -1
-                ? orielGradientConfig[location].strength : 0
+        return orielGradientLocations.indexOf(location) !== -1 ? orielGradientConfig[location].strength : 0
     }
     function orielGradientEnabled(location) {
-        return !!orielGradientPalette && orielGradientSelected(location) && orielAreaStrength(
-                    location) > 0
+        return !!orielGradientPalette && orielGradientSelected(location) && orielAreaStrength(location) > 0
     }
     function orielLightSurface(base) {
         return luminance(base) >= 0.18
@@ -336,13 +258,10 @@ QtObject {
         // Guarantee a common foreground across all stops and interpolation.
         if (orielLightSurface(base)) {
             const minChannel = Math.min(c.r, c.g, c.b)
-            return minChannel < 0.58 ? mixColor(c, Qt.rgba(1, 1, 1, 1), (0.58 - minChannel) / (1
-                                                                                               - minChannel)) :
-                                       c
+            return minChannel < 0.58 ? mixColor(c, Qt.rgba(1, 1, 1, 1), (0.58 - minChannel) / (1 - minChannel)) : c
         }
         const maxChannel = Math.max(c.r, c.g, c.b)
-        return maxChannel > 0.42 ? Qt.rgba(c.r * 0.42 / maxChannel, c.g * 0.42 / maxChannel, c.b
-                                           * 0.42 / maxChannel, 1) : c
+        return maxChannel > 0.42 ? Qt.rgba(c.r * 0.42 / maxChannel, c.g * 0.42 / maxChannel, c.b * 0.42 / maxChannel, 1) : c
     }
     // One finite clock drives the whole gradient. The target model remains
     // immediate (including persistence and settings); these are paint values only.
@@ -352,10 +271,7 @@ QtObject {
     property var orielGradientPrevious: null
     property var orielGradientTransition: null
     property real orielGradientProgress: 1
-    readonly property bool orielGradientAnimating: orielFrameAnimating || (!
-                                                                           !orielGradientTransition
-                                                                           && orielGradientProgress
-                                                                           < 1)
+    readonly property bool orielGradientAnimating: orielFrameAnimating || (!!orielGradientTransition && orielGradientProgress < 1)
     // Only the frame follows the perimeter; the other areas keep their original clock.
     readonly property int orielFrameDuration: 950
     property var orielFrameSettled: null
@@ -429,14 +345,11 @@ QtObject {
         }
     }
     readonly property var orielGradientTargets: ({
-                                                     frame: orielGradientTarget(shell, "frame"),
-                                                     tabs: orielGradientTarget(orielTabsColor,
-                                                                               "tabs"),
-                                                     toolbar: orielGradientTarget(orielToolbarColor,
-                                                                                  "toolbar"),
-                                                     home: orielGradientTarget(orielHomeColor,
-                                                                               "home")
-                                                 })
+            frame: orielGradientTarget(shell, "frame"),
+            tabs: orielGradientTarget(orielTabsColor, "tabs"),
+            toolbar: orielGradientTarget(orielToolbarColor, "toolbar"),
+            home: orielGradientTarget(orielHomeColor, "home")
+        })
     function orielSameStops(a, b) {
         return a.every(function (c, i) {
             return c.r === b[i].r && c.g === b[i].g && c.b === b[i].b
@@ -484,9 +397,7 @@ QtObject {
             return k !== "frame"
         })
         const changed = areas.some(function (k) {
-            return old[k].enabled !== next[k].enabled || !orielSameStops(old[k].stops,
-                                                                         next[k].stops)
-
+            return old[k].enabled !== next[k].enabled || !orielSameStops(old[k].stops, next[k].stops)
         })
         if (!changed) {
             orielGradientPrevious = next
@@ -497,8 +408,7 @@ QtObject {
             const previousEntry = orielGradientTransition && orielGradientTransition[k]
             // Retarget from the actually displayed colors, even mid-flight.
             const from = orielVisualStops(k, old, orielGradientTransition, orielGradientProgress)
-            if (!(old[k].enabled || next[k].enabled || previousEntry) || orielSameStops(from,
-                                                                                        next[k].stops))
+            if (!(old[k].enabled || next[k].enabled || previousEntry) || orielSameStops(from, next[k].stops))
                 continue
             // When the underlying chrome changes from light to dark (or vice
             // versa), snap that area rather than transiently lose text contrast.
@@ -519,9 +429,9 @@ QtObject {
     }
     onOrielGradientTargetsChanged: orielRetargetGradient()
     onMotionEnabledChanged: if (orielGradientReady && !motionEnabled)
-                                orielCancelGradientMotion()
+        orielCancelGradientMotion()
     onOrielGradientInteractiveChanged: if (orielGradientReady && orielGradientInteractive)
-                                           orielCancelGradientMotion()
+        orielCancelGradientMotion()
     Component.onCompleted: {
         orielGradientPrevious = orielGradientTargets
         orielFrameSettled = orielGradientTargets.frame
@@ -529,14 +439,10 @@ QtObject {
     }
     function orielGradientVisible(location) {
         if (location === "frame")
-            return orielGradientEnabled(location) || orielFrameAnimating || !!(orielFrameSettled
-                                                                               && orielFrameSettled.enabled)
-        return orielGradientEnabled(location) || !!(orielGradientTransition
-                                                    && orielGradientProgress < 1
-                                                    && orielGradientTransition[location])
+            return orielGradientEnabled(location) || orielFrameAnimating || !!(orielFrameSettled && orielFrameSettled.enabled)
+        return orielGradientEnabled(location) || !!(orielGradientTransition && orielGradientProgress < 1 && orielGradientTransition[location])
     }
-    readonly property var orielFrameStops: orielFrameSettled ? orielFrameSettled.stops :
-                                                               orielGradientTargets.frame.stops
+    readonly property var orielFrameStops: orielFrameSettled ? orielFrameSettled.stops : orielGradientTargets.frame.stops
     // Perimeter distances are measured along the inner rectangular opening,
     // with constant coordinates across the rounded-corner patches.
     function orielPerimeterGeometry(w, h, l, t, r, b, radius, lowerRadius) {
@@ -573,16 +479,16 @@ QtObject {
         switch (side) {
         case 0:
             return orielPerimeterClamp(g.bottom - g.bottomRadius - y, v)
-            // left: up
+        // left: up
         case 1:
             return v + orielPerimeterClamp(x - g.left - q, u)
-            // top: right
+        // top: right
         case 2:
             return v + u + orielPerimeterClamp(y - g.top - q, v)
-            // right: down
+        // right: down
         default:
             return 2 * v + u + orielPerimeterClamp(g.right - g.bottomRadius - x, g.bottomHorizontal)
-            // bottom: left
+        // bottom: left
         }
     }
     function orielPerimeterSmooth(x) {
@@ -599,10 +505,7 @@ QtObject {
         const wave = orielPerimeterSmooth((front - distance) / feather)
         // A short soft tail at the origin joins the two sides of the seam.
         // The rest of the bottom edge is still painted last.
-        const tail = orielPerimeterSmooth(front / feather) * orielPerimeterSmooth((distance
-                                                                                   - length
-                                                                                   + feather)
-                                                                                  / feather)
+        const tail = orielPerimeterSmooth(front / feather) * orielPerimeterSmooth((distance - length + feather) / feather)
         return wave + tail - wave * tail
     }
     function orielPerimeterBand(side, g) {
@@ -632,9 +535,7 @@ QtObject {
         for (let i = 1; i < 64; ++i)
             points.push(i / 64)
         const feather = Math.min(160, g.length * 0.12), front = progress * (g.length + feather)
-        const edgeStart = side === 0 ? 0 : side === 1 ? g.vertical : side === 2 ? g.vertical + g.horizontal :
-                                                                                  2 * g.vertical
-                                                                                  + g.horizontal
+        const edgeStart = side === 0 ? 0 : side === 1 ? g.vertical : side === 2 ? g.vertical + g.horizontal : 2 * g.vertical + g.horizontal
         const boundaries = []
         for (let i = 0; i <= 12; ++i) {
             boundaries.push(front - feather + feather * i / 12)
@@ -657,8 +558,7 @@ QtObject {
             const y = vertical ? band.y + p * size : band.y
             return {
                 position: p,
-                alpha: orielPerimeterAmount(orielPerimeterDistance(side, x, y, g), g.length,
-                                            progress)
+                alpha: orielPerimeterAmount(orielPerimeterDistance(side, x, y, g), g.length, progress)
             }
         })
     }
@@ -673,15 +573,9 @@ QtObject {
             return mixColor(c, entry.to.stops[i], amount)
         })
     }
-    readonly property var orielTabsStops: orielVisualStops("tabs", orielGradientTargets,
-                                                           orielGradientTransition,
-                                                           orielGradientProgress)
-    readonly property var orielToolbarStops: orielVisualStops("toolbar", orielGradientTargets,
-                                                              orielGradientTransition,
-                                                              orielGradientProgress)
-    readonly property var orielHomeStops: orielVisualStops("home", orielGradientTargets,
-                                                           orielGradientTransition,
-                                                           orielGradientProgress)
+    readonly property var orielTabsStops: orielVisualStops("tabs", orielGradientTargets, orielGradientTransition, orielGradientProgress)
+    readonly property var orielToolbarStops: orielVisualStops("toolbar", orielGradientTargets, orielGradientTransition, orielGradientProgress)
+    readonly property var orielHomeStops: orielVisualStops("home", orielGradientTargets, orielGradientTransition, orielGradientProgress)
     function orielFramePaletteAt(stops, position) {
         const p = Math.max(0, Math.min(1, position)) * 4
         const i = Math.min(3, Math.floor(p))
@@ -729,8 +623,7 @@ QtObject {
         const hi = Math.max(0, Math.min(1, Math.max(start, end)))
         const middle = (lo + hi) / 2
         const incoming = orielFrameTransition ? orielFrameTransition.to.stops : orielFrameStops
-        const base = mixColor(orielFrameColorAt(middle), orielFramePaletteAt(incoming, middle),
-                              orielFrameTransition ? orielFrameProgress : 0)
+        const base = mixColor(orielFrameColorAt(middle), orielFramePaletteAt(incoming, middle), orielFrameTransition ? orielFrameProgress : 0)
         const points = [lo]
         for (let i = 1; i < 4; ++i)
             if (i / 4 > lo && i / 4 < hi)
@@ -741,17 +634,12 @@ QtObject {
             // Every pixel is a convex RGB blend of the old and new gradients.
             // Bound both endpoints of both palettes within each small interval.
             const a = orielFrameColorAt(points[i - 1]), b = orielFrameColorAt(points[i])
-            const c = orielFramePaletteAt(incoming, points[i - 1]), d = orielFramePaletteAt(incoming,
-                                                                                            points[i])
+            const c = orielFramePaletteAt(incoming, points[i - 1]), d = orielFramePaletteAt(incoming, points[i])
             for (let j = 0; j < 8; ++j) {
                 const u = mixColor(a, b, j / 8), v = mixColor(a, b, (j + 1) / 8)
                 const m = mixColor(c, d, j / 8), n = mixColor(c, d, (j + 1) / 8)
-                low = Math.min(low, luminance(Qt.rgba(Math.min(u.r, v.r, m.r, n.r), Math.min(u.g,
-                                                                                             v.g, m.g, n.g),
-                                                      Math.min(u.b, v.b, m.b, n.b), 1)))
-                high = Math.max(high, luminance(Qt.rgba(Math.max(u.r, v.r, m.r, n.r), Math.max(u.g,
-                                                                                               v.g, m.g, n.g),
-                                                        Math.max(u.b, v.b, m.b, n.b), 1)))
+                low = Math.min(low, luminance(Qt.rgba(Math.min(u.r, v.r, m.r, n.r), Math.min(u.g, v.g, m.g, n.g), Math.min(u.b, v.b, m.b, n.b), 1)))
+                high = Math.max(high, luminance(Qt.rgba(Math.max(u.r, v.r, m.r, n.r), Math.max(u.g, v.g, m.g, n.g), Math.max(u.b, v.b, m.b, n.b), 1)))
             }
         }
         const black = Qt.rgba(0, 0, 0, 1), white = Qt.rgba(1, 1, 1, 1)
@@ -778,8 +666,7 @@ QtObject {
     readonly property color orielTabsInk: orielChromeInk(orielTabsColor, "tabs", ink)
     readonly property color orielToolbarInk: orielChromeInk(orielToolbarColor, "toolbar", ink)
     readonly property color orielAddressInk: readableOn(ink, orielAddressColor)
-    readonly property color orielIdleTabTitle: orielChromeInk(orielTabsColor, "tabs",
-                                                              orielTabTextSeed)
+    readonly property color orielIdleTabTitle: orielChromeInk(orielTabsColor, "tabs", orielTabTextSeed)
     readonly property color orielActiveTabTitle: readableOn(orielTabTextSeed, orielActiveTabColor)
     readonly property int sidebarWidth: 196
     readonly property int tabHeight: 40

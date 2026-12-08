@@ -150,8 +150,7 @@ Window {
                 motionTheme: player.app.theme
                 dark: true
                 glyph: player.app.pipPaused ? "play" : "pause"
-                label: player.app.pipPaused ? qsTranslate("OrielUI", "Odtwórz") : qsTranslate(
-                                                  "OrielUI", "Wstrzymaj")
+                label: player.app.pipPaused ? qsTranslate("OrielUI", "Odtwórz") : qsTranslate("OrielUI", "Wstrzymaj")
                 onClicked: player.checkVideo("toggle")
                 enabled: !player.requestOutstanding
                 implicitWidth: 28
@@ -160,8 +159,7 @@ Window {
             }
             Text {
                 Layout.fillWidth: true
-                text: player.app.pipSurface ? player.app.originForUrl(
-                                                  player.app.pipSurface.tabState.url) : ""
+                text: player.app.pipSurface ? player.app.originForUrl(player.app.pipSurface.tabState.url) : ""
                 color: "#c4cfc2"
                 font.pixelSize: 11
                 elide: Text.ElideRight

@@ -90,17 +90,14 @@ Item {
 
     function loginController() {
         var found = findItems(app.activeSurface, function (item) {
-            return typeof item.scopeToken === "string" && typeof item.requestManualFill
-                    === "function" && typeof item.fillAccount === "function"
+            return typeof item.scopeToken === "string" && typeof item.requestManualFill === "function" && typeof item.fillAccount === "function"
         })
         return found.length === 1 ? found[0] : null
     }
 
     function buttons(text) {
         return findItems(app.contentItem, function (item) {
-            return item.visible === true && item.enabled === true && item.width > 0 && item.height
-                    > 0 && item.text === text && typeof item.down === "boolean"
-                    && typeof item.clicked === "function"
+            return item.visible === true && item.enabled === true && item.width > 0 && item.height > 0 && item.text === text && typeof item.down === "boolean" && typeof item.clicked === "function"
         })
     }
 
@@ -126,17 +123,15 @@ Item {
             var view = smoke.app.activeWebView
             verify(!!view, "missing-active-webview")
             var finished = false, result = null
-            var source = "(()=>{try{return JSON.stringify({value:(" + expression
-                    + ")})}catch(_){return '{\"failed\":true}'}})()"
-            view.runJavaScript(source, world === undefined ? WebEngineScript.MainWorld : world,
-                               function (encoded) {
-                                   try {
-                                       result = JSON.parse(encoded || "null")
-                                   } catch (_) {
-                                       result = null
-                                   }
-                                   finished = true
-                               })
+            var source = "(()=>{try{return JSON.stringify({value:(" + expression + ")})}catch(_){return '{\"failed\":true}'}})()"
+            view.runJavaScript(source, world === undefined ? WebEngineScript.MainWorld : world, function (encoded) {
+                try {
+                    result = JSON.parse(encoded || "null")
+                } catch (_) {
+                    result = null
+                }
+                finished = true
+            })
             tryVerify(function () {
                 return finished
             }, 5000, "renderer-callback-timeout")
@@ -151,34 +146,25 @@ Item {
                 smoke.app.activeWebView.reload()
             else
                 verify(!!smoke.app.act("navigate", {
-                                           input: target
-                                       }), "navigation-command-rejected")
+                    input: target
+                }), "navigation-command-rejected")
             tryVerify(function () {
-                return smoke.completedLoads > previousLoads && !!smoke.app.activeWebView &&
-                        !smoke.app.activeWebView.loading && smoke.app.activeWebView.url.toString()
-                        === target
+                return smoke.completedLoads > previousLoads && !!smoke.app.activeWebView && !smoke.app.activeWebView.loading && smoke.app.activeWebView.url.toString() === target
             }, 20000, "login-document-did-not-load")
-            verify(!smoke.app.activeSurface.loadError && !smoke.app.activeSurface.certificateIssue,
-                   "native-page-security-state")
+            verify(!smoke.app.activeSurface.loadError && !smoke.app.activeSurface.certificateIssue, "native-page-security-state")
             smoke.app.activeWebView.forceActiveFocus()
             tryVerify(function () {
                 var controller = smoke.loginController()
-                return !!controller && controller.scopeToken.length > 0 && Object.values(
-                            controller.documents).some(function (item) {
-                                return item.main
-                            })
+                return !!controller && controller.scopeToken.length > 0 && Object.values(controller.documents).some(function (item) {
+                    return item.main
+                })
             }, 10000, "production-agent-not-armed")
-            verify(evaluate(
-                       "isSecureContext && location.protocol === 'https:' && !!document.querySelector('#p')")
-                   === true, "trusted-https-form-unavailable")
-            verify(evaluate(
-                       "typeof globalThis.__orielPasswordAgent === 'undefined' && typeof qt === 'undefined'")
-                   === true, "isolated-agent-visible-to-website")
+            verify(evaluate("isSecureContext && location.protocol === 'https:' && !!document.querySelector('#p')") === true, "trusted-https-form-unavailable")
+            verify(evaluate("typeof globalThis.__orielPasswordAgent === 'undefined' && typeof qt === 'undefined'") === true, "isolated-agent-visible-to-website")
         }
 
         function clickDom(selector) {
-            var point = evaluate("(()=>{const e=document.querySelector(" + JSON.stringify(selector)
-                                 + ");if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height}})()")
+            var point = evaluate("(()=>{const e=document.querySelector(" + JSON.stringify(selector) + ");if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height}})()")
             verify(!!point && point.w > 0 && point.h > 0, "missing-fixture-control")
             var view = smoke.app.activeWebView
             mouseClick(view, point.x * view.zoomFactor, point.y * view.zoomFactor, Qt.LeftButton)
@@ -200,30 +186,23 @@ Item {
             }, 10000, "native-action-unavailable")
             wait(100)
             var button = matches[0]
-            verify(button.visible && button.enabled && button.width > 0 && button.height > 0,
-                   "native-action-not-interactive")
+            verify(button.visible && button.enabled && button.width > 0 && button.height > 0, "native-action-not-interactive")
             mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton)
         }
 
         function fieldsMatch() {
-            return evaluate("document.querySelector('#u')?.value === " + JSON.stringify(
-                                smoke.fixtureUser) + " && document.querySelector('#p')?.value === "
-                            + JSON.stringify(smoke.fixturePassword)) === true
+            return evaluate("document.querySelector('#u')?.value === " + JSON.stringify(smoke.fixtureUser) + " && document.querySelector('#p')?.value === " + JSON.stringify(smoke.fixturePassword)) === true
         }
 
         function fieldsEmpty() {
-            return evaluate(
-                        "document.querySelector('#u')?.value === '' && document.querySelector('#p')?.value === ''")
-                    === true
+            return evaluate("document.querySelector('#u')?.value === '' && document.querySelector('#p')?.value === ''") === true
         }
 
         function test_real_application_authentication() {
-            verify(smoke.argumentIndex >= 0 && /^https:\/\/localhost:[0-9]+\/$/.test(smoke.baseUrl),
-                   "invalid-isolated-https-url")
+            verify(smoke.argumentIndex >= 0 && /^https:\/\/localhost:[0-9]+\/$/.test(smoke.baseUrl), "invalid-isolated-https-url")
             verify(smoke.certificateFile.startsWith("/"), "missing-test-ca-file")
             tryVerify(function () {
-                return !!smoke.app.state.active_id && !!smoke.app.state.active_profile && !
-                        !smoke.app.activeSurface
+                return !!smoke.app.state.active_id && !!smoke.app.state.active_profile && !!smoke.app.activeSurface
             }, 10000, "real-application-not-ready")
             smoke.app.raise()
             smoke.app.requestActivate()
@@ -234,22 +213,13 @@ Item {
 
             // createObject returns after the prototype's component completion.
             // Calling instance() earlier can omit additional trusted roots.
-            var parentDirectory = smoke.certificateFile.substring(0,
-                                                                  smoke.certificateFile.lastIndexOf(
-                                                                      "/"))
+            var parentDirectory = smoke.certificateFile.substring(0, smoke.certificateFile.lastIndexOf("/"))
             smoke.trustedPrototype = trustedProfileComponent.createObject(smoke.app, {
-                                                                              storageName:
-                                                                              "oriel-full-auth-"
-                                                                              + smoke.app.state.active_profile,
-                                                                              persistentStoragePath:
-                                                                              parentDirectory
-                                                                              + "/full-auth-webengine",
-                                                                              cachePath:
-                                                                              parentDirectory
-                                                                              + "/full-auth-cache",
-                                                                              additionalTrustedCertificateFiles:
-                                                                                  [smoke.certificateFile]
-                                                                          })
+                storageName: "oriel-full-auth-" + smoke.app.state.active_profile,
+                persistentStoragePath: parentDirectory + "/full-auth-webengine",
+                cachePath: parentDirectory + "/full-auth-cache",
+                additionalTrustedCertificateFiles: [smoke.certificateFile]
+            })
             verify(!!smoke.trustedPrototype, "trusted-profile-prototype-unavailable")
             smoke.trustedProfile = smoke.trustedPrototype.instance()
             verify(!!smoke.trustedProfile, "trusted-profile-unavailable")
@@ -260,53 +230,41 @@ Item {
             smoke.app.offerPasswordsEnabled = true
             smoke.app.autoFillEnabled = false
             verify(!!smoke.app.act("settings", {
-                                       patch: {
-                                           reduce_motion: true
-                                       }
-                                   }), "test-motion-setting")
+                patch: {
+                    reduce_motion: true
+                }
+            }), "test-motion-setting")
 
             var status = callVault("status", {})
             verify(status.ok && !status.status.exists, "isolated-vault-was-not-empty")
             var unlocked = callVault("unlock", {
-                                         password: smoke.fixtureMaster,
-                                         remember_keychain: false
-                                     })
-            verify(unlocked.ok && smoke.app.vaultStatus.unlocked
-                   && smoke.app.vaultStatus.profile_id === smoke.app.state.active_profile,
-                   "real-vault-setup")
+                password: smoke.fixtureMaster,
+                remember_keychain: false
+            })
+            verify(unlocked.ok && smoke.app.vaultStatus.unlocked && smoke.app.vaultStatus.profile_id === smoke.app.state.active_profile, "real-vault-setup")
             console.log("ORIEL_FULL_AUTH_BACKEND_READY_v1")
 
             loadLogin()
-            verify(smoke.certificateErrors === 0 && smoke.rendererFailures === 0,
-                   "https-validation-failed")
-            verify(smoke.app.activeWebView.profile === smoke.trustedProfile,
-                   "unexpected-page-profile")
-            verify(evaluate(
-                       "(()=>{globalThis.__orielFullAuthConditional='pending';PublicKeyCredential.isConditionalMediationAvailable().then(value=>{globalThis.__orielFullAuthConditional=value},()=>{globalThis.__orielFullAuthConditional='rejected'});return true})()")
-                   === true, "conditional-capability-query-start")
+            verify(smoke.certificateErrors === 0 && smoke.rendererFailures === 0, "https-validation-failed")
+            verify(smoke.app.activeWebView.profile === smoke.trustedProfile, "unexpected-page-profile")
+            verify(evaluate("(()=>{globalThis.__orielFullAuthConditional='pending';PublicKeyCredential.isConditionalMediationAvailable().then(value=>{globalThis.__orielFullAuthConditional=value},()=>{globalThis.__orielFullAuthConditional='rejected'});return true})()") === true, "conditional-capability-query-start")
             tryVerify(function () {
                 return evaluate("globalThis.__orielFullAuthConditional === false") === true
             }, 10000, "production-webauthn-capability-guard-missing")
-            verify(evaluate(
-                       "(()=>{window.__fullAuthTrusted={u:false,p:false};for(const id of ['u','p'])document.getElementById(id).addEventListener('input',e=>{window.__fullAuthTrusted[id]=e.isTrusted});return true})()")
-                   === true, "trusted-input-observer")
+            verify(evaluate("(()=>{window.__fullAuthTrusted={u:false,p:false};for(const id of ['u','p'])document.getElementById(id).addEventListener('input',e=>{window.__fullAuthTrusted[id]=e.isTrusted});return true})()") === true, "trusted-input-observer")
             typeDom("#u", smoke.fixtureUser)
             typeDom("#p", smoke.fixturePassword)
-            verify(fieldsMatch() && evaluate(
-                       "window.__fullAuthTrusted.u && window.__fullAuthTrusted.p") === true,
-                   "fixture-input-was-not-trusted")
+            verify(fieldsMatch() && evaluate("window.__fullAuthTrusted.u && window.__fullAuthTrusted.p") === true, "fixture-input-was-not-trusted")
             clickDom("#go")
             tryVerify(function () {
-                return !!smoke.app.activeWebView && !smoke.app.activeWebView.loading
-                        && smoke.app.activeWebView.url.toString() === smoke.baseUrl + "done"
+                return !!smoke.app.activeWebView && !smoke.app.activeWebView.loading && smoke.app.activeWebView.url.toString() === smoke.baseUrl + "done"
             }, 20000, "trusted-post-did-not-complete")
             tryVerify(function () {
                 var offer = smoke.loginController()
                 return !!offer && !!offer.candidate && offer.classification === "new" && !offer.busy
             }, 15000, "real-save-offer-did-not-appear")
             var beforeSave = callVault("list", {})
-            verify(beforeSave.ok && beforeSave.records.length === 0,
-                   "secret-persisted-before-consent")
+            verify(beforeSave.ok && beforeSave.records.length === 0, "secret-persisted-before-consent")
             console.log("ORIEL_FULL_AUTH_NATIVE_OFFER_v1")
 
             clickNative(qsTranslate("OrielUI", "Zapisz"))
@@ -315,31 +273,27 @@ Item {
                 return !!offer && !offer.candidate && !offer.saving
             }, 15000, "native-save-did-not-complete")
             var listed = callVault("list", {})
-            verify(listed.ok && listed.records.length === 1 && !Object.prototype.hasOwnProperty.call(
-                       listed.records[0], "password"), "real-saved-record-metadata")
+            verify(listed.ok && listed.records.length === 1 && !Object.prototype.hasOwnProperty.call(listed.records[0], "password"), "real-saved-record-metadata")
             var record = listed.records[0]
-            verify(record.username === smoke.fixtureUser && record.origin === smoke.app.originForUrl(
-                       smoke.baseUrl) && record.container_id === smoke.app.activeTab.container_id,
-                   "saved-record-scope")
+            verify(record.username === smoke.fixtureUser && record.origin === smoke.app.originForUrl(smoke.baseUrl) && record.container_id === smoke.app.activeTab.container_id, "saved-record-scope")
             var revealed = callVault("reveal", {
-                                         id: record.id
-                                     })
-            verify(revealed.ok && revealed.record.password === smoke.fixturePassword,
-                   "stored-secret-roundtrip")
+                id: record.id
+            })
+            verify(revealed.ok && revealed.record.password === smoke.fixturePassword, "stored-secret-roundtrip")
             revealed.record.password = ""
             console.log("ORIEL_FULL_AUTH_NATIVE_SAVE_v1")
 
             verify(callVault("lock", {}).ok && !smoke.app.vaultStatus.unlocked, "real-vault-lock")
             verify(!callVault("list", {}).ok, "locked-vault-returned-records")
             var rejected = callVault("unlock", {
-                                         password: "wrong full auth fixture master",
-                                         remember_keychain: false
-                                     })
+                password: "wrong full auth fixture master",
+                remember_keychain: false
+            })
             verify(!rejected.ok && !smoke.app.vaultStatus.unlocked, "wrong-master-was-accepted")
             var reopened = callVault("unlock", {
-                                         password: smoke.fixtureMaster,
-                                         remember_keychain: false
-                                     })
+                password: smoke.fixtureMaster,
+                remember_keychain: false
+            })
             verify(reopened.ok && smoke.app.vaultStatus.unlocked, "real-vault-reunlock")
             console.log("ORIEL_FULL_AUTH_LOCK_ROUNDTRIP_v1")
 
@@ -347,31 +301,27 @@ Item {
             wait(900)
             verify(fieldsEmpty(), "disabled-autofill-modified-form")
             verify(!!smoke.app.act("route", {
-                                       route: "vault"
-                                   }), "real-vault-page-navigation")
+                route: "vault"
+            }), "real-vault-page-navigation")
             clickNative(qsTranslate("OrielUI", "Wypełnij"))
             tryVerify(function () {
                 return smoke.app.state.route === "browser"
             }, 10000, "manual-fill-did-not-return-to-page")
             tryVerify(fieldsMatch, 15000, "real-manual-fill-failed")
-            verify(smoke.app.activeWebView.url.toString() === smoke.baseUrl + "login",
-                   "manual-fill-submitted-form")
+            verify(smoke.app.activeWebView.url.toString() === smoke.baseUrl + "login", "manual-fill-submitted-form")
             console.log("ORIEL_FULL_AUTH_MANUAL_FILL_v1")
 
             smoke.app.autoFillEnabled = true
             loadLogin()
             tryVerify(fieldsMatch, 15000, "real-automatic-fill-failed")
-            verify(!smoke.loginController().manualFillRequest
-                   && smoke.app.activeWebView.url.toString() === smoke.baseUrl + "login",
-                   "automatic-fill-submitted-form")
+            verify(!smoke.loginController().manualFillRequest && smoke.app.activeWebView.url.toString() === smoke.baseUrl + "login", "automatic-fill-submitted-form")
             console.log("ORIEL_FULL_AUTH_AUTOMATIC_FILL_v1")
 
             verify(callVault("lock", {}).ok && !smoke.app.vaultStatus.unlocked, "final-vault-lock")
             loadLogin()
             wait(1000)
             verify(fieldsEmpty(), "locked-vault-filled-a-new-document")
-            verify(smoke.certificateErrors === 0 && smoke.rendererFailures === 0,
-                   "final-native-security-state")
+            verify(smoke.certificateErrors === 0 && smoke.rendererFailures === 0, "final-native-security-state")
             smoke.passed = true
             console.log("ORIEL_FULL_AUTH_OK_v1")
         }

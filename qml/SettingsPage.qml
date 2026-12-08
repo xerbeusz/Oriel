@@ -14,14 +14,14 @@ Item {
     property string profileNameTarget: ""
     function saveProfileName() {
         if (!profileNameDirty || profileNameTarget !== app.state.active_profile || !profileNameEdit.text.trim())
-            return;
+            return
         const result = app.act("profile_rename", {
             id: profileNameTarget,
             name: profileNameEdit.text
-        });
+        })
         if (result) {
-            profileNameDirty = false;
-            profileNameTarget = "";
+            profileNameDirty = false
+            profileNameTarget = ""
         }
     }
     AppearanceCropEditor {
@@ -32,8 +32,8 @@ Item {
         target: page.app
         function onStateChanged() {
             if (page.profileNameDirty && page.profileNameTarget !== page.app.state.active_profile) {
-                page.profileNameDirty = false;
-                page.profileNameTarget = "";
+                page.profileNameDirty = false
+                page.profileNameTarget = ""
             }
         }
     }
@@ -44,133 +44,133 @@ Item {
             patch: {
                 home_page: homePage.text
             }
-        });
+        })
         if (result)
-            homeDirty = false;
+            homeDirty = false
     }
     readonly property bool wideContents: width >= 720
     readonly property var sectionCards: [interfaceSection, frameSection, searchSection, privacySection, shieldSection, performanceSection, downloadSection, profilesSection]
     readonly property int currentSection: {
-        const y = settingsFlick.contentY - settingsFlick.originY + 12;
-        let active = 0;
+        const y = settingsFlick.contentY - settingsFlick.originY + 12
+        let active = 0
         for (let i = 0; i < sectionCards.length; ++i) {
             if (sectionCards[i] && sectionCards[i].y <= y)
-                active = i;
+                active = i
         }
-        return active;
+        return active
     }
     function jumpTo(index) {
         if (index < 0 || index >= sectionCards.length || !sectionCards[index])
-            return;
-        sectionMotion.stop();
-        settingsFlick.cancelFlick();
-        const maximum = Math.max(0, settingsFlick.contentHeight - settingsFlick.height);
-        const target = settingsFlick.originY + Math.max(0, Math.min(maximum, sectionCards[index].y));
+            return
+        sectionMotion.stop()
+        settingsFlick.cancelFlick()
+        const maximum = Math.max(0, settingsFlick.contentHeight - settingsFlick.height)
+        const target = settingsFlick.originY + Math.max(0, Math.min(maximum, sectionCards[index].y))
         if (page.app.theme.motionEnabled && Math.abs(settingsFlick.contentY - target) > 1) {
-            sectionMotion.from = settingsFlick.contentY;
-            sectionMotion.to = target;
-            sectionMotion.start();
+            sectionMotion.from = settingsFlick.contentY
+            sectionMotion.to = target
+            sectionMotion.start()
         } else
-            settingsFlick.contentY = target;
+            settingsFlick.contentY = target
     }
     function applyFrameColor(value) {
         if (!/^#[0-9a-fA-F]{6}$/.test(value))
-            return;
-        page.app.frameColorPreview = "";
-        page.app.frameColorOverride = value.toUpperCase();
+            return
+        page.app.frameColorPreview = ""
+        page.app.frameColorOverride = value.toUpperCase()
     }
     function applyColorPreset(key) {
-        const preset = page.app.theme.orielPresetFor(key);
+        const preset = page.app.theme.orielPresetFor(key)
         if (!preset)
-            return false;
-        page.app.frameColorPreview = "";
-        page.app.frameColorOverride = preset.frame;
-        page.app.orielColorPreset = preset.key;
+            return false
+        page.app.frameColorPreview = ""
+        page.app.frameColorOverride = preset.frame
+        page.app.orielColorPreset = preset.key
         if (key !== "casement-studio" && page.app.orielStudioIndex(page.orielColorTarget) >= 0)
-            page.orielColorTarget = "frame";
-        return true;
+            page.orielColorTarget = "frame"
+        return true
     }
     property string orielColorTarget: "frame"
     function orielTargetColor() {
-        const studioIndex = app.orielStudioIndex(orielColorTarget);
+        const studioIndex = app.orielStudioIndex(orielColorTarget)
         if (studioIndex >= 0)
-            return Qt.color(app.theme.orielStudioPalette[studioIndex]);
+            return Qt.color(app.theme.orielStudioPalette[studioIndex])
         switch (orielColorTarget) {
         case "tabs":
-            return app.theme.orielTabsColor;
+            return app.theme.orielTabsColor
         case "active":
-            return app.theme.orielActiveTabColor;
+            return app.theme.orielActiveTabColor
         case "toolbar":
-            return app.theme.orielToolbarColor;
+            return app.theme.orielToolbarColor
         case "address":
-            return app.theme.orielAddressColor;
+            return app.theme.orielAddressColor
         case "home":
-            return app.theme.orielHomeColor;
+            return app.theme.orielHomeColor
         case "accent":
-            return app.theme.orielCustomAccentActive ? app.theme.orielAccentSeed : app.theme.accent;
+            return app.theme.orielCustomAccentActive ? app.theme.orielAccentSeed : app.theme.accent
         case "tabText":
-            return app.theme.orielTabTextSeed;
+            return app.theme.orielTabTextSeed
         case "shade":
-            return app.theme.wallpaperShade;
+            return app.theme.wallpaperShade
         default:
-            return app.theme.shell;
+            return app.theme.shell
         }
     }
     function orielTargetLabel(target) {
         switch (target) {
         case "frame":
-            return qsTranslate("OrielUI", "Rama i lewy panel");
+            return qsTranslate("OrielUI", "Rama i lewy panel")
         case "tabs":
-            return qsTranslate("OrielUI", "Tło paska kart");
+            return qsTranslate("OrielUI", "Tło paska kart")
         case "active":
-            return qsTranslate("OrielUI", "Aktywna karta");
+            return qsTranslate("OrielUI", "Aktywna karta")
         case "toolbar":
-            return qsTranslate("OrielUI", "Tło paska adresu");
+            return qsTranslate("OrielUI", "Tło paska adresu")
         case "address":
-            return qsTranslate("OrielUI", "Pole adresu URL");
+            return qsTranslate("OrielUI", "Pole adresu URL")
         case "home":
-            return qsTranslate("OrielUI", "Tło pod tapetą");
+            return qsTranslate("OrielUI", "Tło pod tapetą")
         case "wallpaper":
-            return qsTranslate("OrielUI", "Tapeta nowej karty");
+            return qsTranslate("OrielUI", "Tapeta nowej karty")
         case "accent":
-            return qsTranslate("OrielUI", "Kolor akcentów");
+            return qsTranslate("OrielUI", "Kolor akcentów")
         case "tabText":
-            return qsTranslate("OrielUI", "Kolor tekstu kart");
+            return qsTranslate("OrielUI", "Kolor tekstu kart")
         case "shade":
-            return qsTranslate("OrielUI", "Przyciemnienie tapety");
+            return qsTranslate("OrielUI", "Przyciemnienie tapety")
         default:
-            return "Casement Studio · " + qsTranslate("OrielUI", "Kolor ") + (app.orielStudioIndex(target) + 1);
+            return "Casement Studio · " + qsTranslate("OrielUI", "Kolor ") + (app.orielStudioIndex(target) + 1)
         }
     }
     function openColorEditor(target) {
         if (target === "wallpaper") {
-            wallpaperPopup.open();
-            return;
+            wallpaperPopup.open()
+            return
         }
         if (app.orielStudioIndex(target) >= 0 && app.orielColorPreset !== "casement-studio") {
-            applyColorPreset("casement-studio");
-            app.orielSetGradientArea("frame", true, app.theme.orielAreaStrength("frame") > 0 ? undefined : 0.70);
+            applyColorPreset("casement-studio")
+            app.orielSetGradientArea("frame", true, app.theme.orielAreaStrength("frame") > 0 ? undefined : 0.70)
         }
-        orielColorTarget = target;
-        frameColorPalette.syncFromShell();
-        colorPopup.open();
+        orielColorTarget = target
+        frameColorPalette.syncFromShell()
+        colorPopup.open()
     }
     function orielApplyTargetColor(value) {
         if (orielColorTarget === "frame" && value !== "")
-            applyFrameColor(value);
+            applyFrameColor(value)
         else
-            app.orielSetChromeOverride(orielColorTarget, value);
+            app.orielSetChromeOverride(orielColorTarget, value)
     }
     onOrielColorTargetChanged: {
         if (frameColorPalette) {
-            frameColorPalette.cancelChoice();
-            frameColorPalette.syncFromShell();
+            frameColorPalette.cancelChoice()
+            frameColorPalette.syncFromShell()
         }
     }
     Component.onDestruction: if (page.app) {
-        page.app.frameColorPreview = "";
-        page.app.orielStudioPreview = "";
-        page.app.orielClearChromePreview();
+        page.app.frameColorPreview = ""
+        page.app.orielStudioPreview = ""
+        page.app.orielClearChromePreview()
     }
     NumberAnimation {
         id: sectionMotion
@@ -183,9 +183,9 @@ Item {
         target: page.app.theme
         function onMotionEnabledChanged() {
             if (!page.app.theme.motionEnabled && sectionMotion.running) {
-                const targetY = sectionMotion.to;
-                sectionMotion.stop();
-                settingsFlick.contentY = targetY;
+                const targetY = sectionMotion.to
+                sectionMotion.stop()
+                settingsFlick.contentY = targetY
             }
         }
     }
@@ -193,8 +193,8 @@ Item {
         target: page.app
         function onStateChanged() {
             if (page.editProfile !== page.app.state.active_profile) {
-                page.homeDirty = false;
-                page.editProfile = page.app.state.active_profile || "";
+                page.homeDirty = false
+                page.editProfile = page.app.state.active_profile || ""
             }
         }
     }
@@ -471,12 +471,12 @@ Item {
             id: compactContents
             Layout.fillWidth: true
             model: page.sectionCards.map(function (card) {
-                return card ? card.heading : "";
+                return card ? card.heading : ""
             })
             currentIndex: page.currentSection
             Accessible.name: qsTranslate("OrielUI", "Spis treści ustawień")
             onActivated: function (index) {
-                page.jumpTo(index);
+                page.jumpTo(index)
             }
         }
         LegalLink {}
@@ -704,7 +704,7 @@ Item {
                             }
                         ]
                         currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.colorTheme;
+                            return e.key === page.app.colorTheme
                         })
                         onActivated: page.app.colorTheme = currentValue
                         Accessible.name: qsTranslate("OrielUI", "Motyw przeglądarki")
@@ -729,7 +729,7 @@ Item {
                                 highlighted: scaleCombo.highlightedIndex === index
                             }
                             onActivated: function (index) {
-                                page.app.setUiScale(model[index] / 100);
+                                page.app.setUiScale(model[index] / 100)
                             }
                             Accessible.name: qsTranslate("OrielUI", "Skala interfejsu")
                         }
@@ -805,7 +805,7 @@ Item {
                         model: [qsTranslate("OrielUI", "Z interfejsem przeglądarki"), qsTranslate("OrielUI", "Tylko witryna / film")]
                         currentIndex: page.app.immersiveWebFullscreen ? 1 : 0
                         onActivated: function (index) {
-                            page.app.immersiveWebFullscreen = index === 1;
+                            page.app.immersiveWebFullscreen = index === 1
                         }
                         delegate: OrielListItem {
                             motionTheme: page.app.theme
@@ -868,7 +868,7 @@ Item {
                             }
                         ]
                         currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.state.settings.search_engine;
+                            return e.key === page.app.state.settings.search_engine
                         })
                         onActivated: page.app.act("settings", {
                             patch: {
@@ -909,8 +909,8 @@ Item {
                             selectedTextColor: page.app.theme.selectionText
                             Accessible.name: qsTranslate("OrielUI", "Adres strony domowej")
                             onTextEdited: {
-                                page.editProfile = page.app.state.active_profile;
-                                page.homeDirty = true;
+                                page.editProfile = page.app.state.active_profile
+                                page.homeDirty = true
                             }
                             onAccepted: page.saveHome()
                             background: Rectangle {
@@ -1100,8 +1100,8 @@ Item {
                             selectedTextColor: page.app.theme.selectionText
                             Accessible.name: qsTranslate("OrielUI", "Nazwa aktywnego profilu")
                             onTextEdited: {
-                                page.profileNameTarget = page.app.state.active_profile;
-                                page.profileNameDirty = true;
+                                page.profileNameTarget = page.app.state.active_profile
+                                page.profileNameDirty = true
                             }
                             onAccepted: page.saveProfileName()
                             background: Rectangle {
@@ -1207,9 +1207,9 @@ Item {
         }
         onClosed: {
             if (colorPopup.visible)
-                colorPopup.close();
+                colorPopup.close()
             if (wallpaperPopup.visible)
-                wallpaperPopup.close();
+                wallpaperPopup.close()
         }
         contentItem: ColumnLayout {
             spacing: 12
@@ -1264,15 +1264,15 @@ Item {
                             }
                         ])
                         currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.orielColorPreset;
+                            return e.key === page.app.orielColorPreset
                         })
                         onActivated: {
                             if (currentValue === "")
-                                page.app.orielColorPreset = "";
+                                page.app.orielColorPreset = ""
                             else {
-                                page.applyColorPreset(currentValue);
+                                page.applyColorPreset(currentValue)
                                 if (currentValue === "casement-studio")
-                                    page.app.orielSetGradientArea("frame", true, page.app.theme.orielAreaStrength("frame") > 0 ? undefined : 0.70);
+                                    page.app.orielSetGradientArea("frame", true, page.app.theme.orielAreaStrength("frame") > 0 ? undefined : 0.70)
                             }
                         }
                         Accessible.name: qsTranslate("OrielUI", "Kolekcja gradientowa")
@@ -1288,10 +1288,10 @@ Item {
                             CasementReplica {
                                 theme: page.app.theme
                                 labelFor: function (key) {
-                                    return page.orielTargetLabel(key);
+                                    return page.orielTargetLabel(key)
                                 }
                                 onEditRequested: function (key) {
-                                    page.openColorEditor(key);
+                                    page.openColorEditor(key)
                                 }
                             }
                         }
@@ -1362,7 +1362,7 @@ Item {
                         text: qsTranslate("OrielUI", "Wyłącz wszystkie gradienty")
                         Layout.fillWidth: true
                         enabled: !!page.app.theme.orielGradientPalette && page.app.theme.orielGradientLocations.some(function (key) {
-                            return page.app.theme.orielGradientSelected(key);
+                            return page.app.theme.orielGradientSelected(key)
                         })
                         onClicked: page.app.orielDisableGradients()
                     }
@@ -1371,7 +1371,7 @@ Item {
                         Layout.fillWidth: true
                         onClicked: {
                             for (const target of ["tabs", "active", "toolbar", "address"])
-                                page.app.orielSetChromeOverride(target, "");
+                                page.app.orielSetChromeOverride(target, "")
                         }
                     }
                 }
@@ -1391,13 +1391,13 @@ Item {
         padding: 18
         closePolicy: Popup.CloseOnEscape
         onOpened: {
-            colorHexEdit.dirty = false;
-            frameColorPalette.syncFromShell();
-            colorScroll.contentY = 0;
+            colorHexEdit.dirty = false
+            frameColorPalette.syncFromShell()
+            colorScroll.contentY = 0
         }
         onAboutToHide: {
-            frameColorPalette.cancelChoice();
-            colorHexEdit.dirty = false;
+            frameColorPalette.cancelChoice()
+            colorHexEdit.dirty = false
         }
         palette.window: page.app.theme.card
         palette.windowText: page.app.theme.ink
@@ -1463,8 +1463,8 @@ Item {
                                 ToolTip.visible: hovered && !down
                                 ToolTip.text: modelData
                                 onClicked: {
-                                    colorHexEdit.dirty = false;
-                                    page.orielApplyTargetColor(modelData);
+                                    colorHexEdit.dirty = false
+                                    page.orielApplyTargetColor(modelData)
                                 }
                                 background: Rectangle {
                                     radius: 9
@@ -1501,105 +1501,105 @@ Item {
                         property string savedPreview: ""
                         readonly property color chosenColor: Qt.hsva(hue, saturation, brightness, 1)
                         function clampChannel(n) {
-                            return Math.max(0, Math.min(1, n));
+                            return Math.max(0, Math.min(1, n))
                         }
                         function syncFromShell() {
                             if (editing)
-                                return;
-                            const c = page.orielTargetColor();
+                                return
+                            const c = page.orielTargetColor()
                             if (c.hsvHue >= 0)
-                                hue = c.hsvHue;
-                            saturation = c.hsvSaturation;
-                            brightness = c.hsvValue;
+                                hue = c.hsvHue
+                            saturation = c.hsvSaturation
+                            brightness = c.hsvValue
                         }
                         function beginChoice(owner) {
                             if (editing === owner)
-                                return;
+                                return
                             if (editing)
-                                cancelChoice();
-                            syncFromShell();
-                            savedPreview = page.app.frameColorPreview;
-                            colorHexEdit.dirty = false;
-                            editing = owner;
+                                cancelChoice()
+                            syncFromShell()
+                            savedPreview = page.app.frameColorPreview
+                            colorHexEdit.dirty = false
+                            editing = owner
                         }
                         function flushPreview() {
-                            previewClock.stop();
+                            previewClock.stop()
                             if (!editing)
-                                return;
-                            const hex = page.app.theme.colorHex(chosenColor);
-                            const studioIndex = page.app.orielStudioIndex(page.orielColorTarget);
+                                return
+                            const hex = page.app.theme.colorHex(chosenColor)
+                            const studioIndex = page.app.orielStudioIndex(page.orielColorTarget)
                             if (studioIndex >= 0) {
-                                page.app.orielSetStudioColor(studioIndex, hex, true);
+                                page.app.orielSetStudioColor(studioIndex, hex, true)
                             } else if (page.orielColorTarget === "frame") {
                                 if (page.app.frameColorPreview !== hex)
-                                    page.app.frameColorPreview = hex;
+                                    page.app.frameColorPreview = hex
                             } else {
-                                page.app.orielPreviewTarget = page.orielColorTarget;
-                                page.app.orielPreviewColor = hex;
+                                page.app.orielPreviewTarget = page.orielColorTarget
+                                page.app.orielPreviewColor = hex
                             }
                         }
                         function queuePreview() {
                             if (editing && !previewClock.running)
-                                previewClock.start();
+                                previewClock.start()
                         }
                         function chooseAt(x, y) {
-                            saturation = clampChannel(x / Math.max(1, colorPlane.width));
-                            brightness = 1 - clampChannel(y / Math.max(1, colorPlane.height));
-                            queuePreview();
+                            saturation = clampChannel(x / Math.max(1, colorPlane.width))
+                            brightness = 1 - clampChannel(y / Math.max(1, colorPlane.height))
+                            queuePreview()
                         }
                         function finishChoice() {
                             if (!editing)
-                                return;
-                            previewClock.stop();
-                            const hex = page.app.theme.colorHex(chosenColor);
-                            page.orielApplyTargetColor(hex);
-                            editing = "";
-                            savedPreview = "";
-                            syncFromShell();
+                                return
+                            previewClock.stop()
+                            const hex = page.app.theme.colorHex(chosenColor)
+                            page.orielApplyTargetColor(hex)
+                            editing = ""
+                            savedPreview = ""
+                            syncFromShell()
                         }
                         function cancelChoice() {
                             if (!editing)
-                                return;
-                            previewClock.stop();
-                            page.app.frameColorPreview = savedPreview;
-                            page.app.orielStudioPreview = "";
-                            page.app.orielClearChromePreview();
-                            editing = "";
-                            savedPreview = "";
-                            syncFromShell();
+                                return
+                            previewClock.stop()
+                            page.app.frameColorPreview = savedPreview
+                            page.app.orielStudioPreview = ""
+                            page.app.orielClearChromePreview()
+                            editing = ""
+                            savedPreview = ""
+                            syncFromShell()
                         }
                         Component.onCompleted: syncFromShell()
                         Connections {
                             target: page.app.theme
                             function onShellChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielStudioPaletteChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielTabsColorChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielActiveTabColorChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielToolbarColorChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielAddressColorChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielHomeColorChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielAccentSeedChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onOrielTabTextSeedChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                             function onWallpaperShadeChanged() {
-                                frameColorPalette.syncFromShell();
+                                frameColorPalette.syncFromShell()
                             }
                         }
                         Timer {
@@ -1680,43 +1680,43 @@ Item {
                                     preventStealing: true
                                     cursorShape: Qt.CrossCursor
                                     onPressed: function (mouse) {
-                                        colorPlane.forceActiveFocus();
-                                        frameColorPalette.beginChoice("plane");
-                                        frameColorPalette.chooseAt(mouse.x, mouse.y);
+                                        colorPlane.forceActiveFocus()
+                                        frameColorPalette.beginChoice("plane")
+                                        frameColorPalette.chooseAt(mouse.x, mouse.y)
                                     }
                                     onPositionChanged: function (mouse) {
                                         if (pressed && frameColorPalette.editing === "plane")
-                                            frameColorPalette.chooseAt(mouse.x, mouse.y);
+                                            frameColorPalette.chooseAt(mouse.x, mouse.y)
                                     }
                                     onReleased: function (mouse) {
                                         if (frameColorPalette.editing !== "plane")
-                                            return;
-                                        frameColorPalette.chooseAt(mouse.x, mouse.y);
-                                        frameColorPalette.finishChoice();
+                                            return
+                                        frameColorPalette.chooseAt(mouse.x, mouse.y)
+                                        frameColorPalette.finishChoice()
                                     }
                                     onCanceled: if (frameColorPalette.editing === "plane")
                                         frameColorPalette.cancelChoice()
                                 }
                                 Keys.onPressed: function (event) {
                                     if (event.key === Qt.Key_Escape && frameColorPalette.editing) {
-                                        frameColorPalette.cancelChoice();
-                                        event.accepted = true;
-                                        return;
+                                        frameColorPalette.cancelChoice()
+                                        event.accepted = true
+                                        return
                                     }
                                     if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].indexOf(event.key) < 0)
-                                        return;
-                                    frameColorPalette.beginChoice("keyboard");
-                                    const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.02;
+                                        return
+                                    frameColorPalette.beginChoice("keyboard")
+                                    const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.02
                                     if (event.key === Qt.Key_Left)
-                                        frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation - step);
+                                        frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation - step)
                                     if (event.key === Qt.Key_Right)
-                                        frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation + step);
+                                        frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation + step)
                                     if (event.key === Qt.Key_Up)
-                                        frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness + step);
+                                        frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness + step)
                                     if (event.key === Qt.Key_Down)
-                                        frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness - step);
-                                    frameColorPalette.finishChoice();
-                                    event.accepted = true;
+                                        frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness - step)
+                                    frameColorPalette.finishChoice()
+                                    event.accepted = true
                                 }
                             }
                             Slider {
@@ -1739,22 +1739,22 @@ Item {
                                 }
                                 onPressedChanged: {
                                     if (pressed)
-                                        frameColorPalette.beginChoice("hue");
+                                        frameColorPalette.beginChoice("hue")
                                     else if (frameColorPalette.editing === "hue") {
-                                        frameColorPalette.hue = frameColorPalette.clampChannel(value);
-                                        frameColorPalette.finishChoice();
+                                        frameColorPalette.hue = frameColorPalette.clampChannel(value)
+                                        frameColorPalette.finishChoice()
                                     }
                                 }
                                 onMoved: {
                                     if (pressed) {
-                                        frameColorPalette.beginChoice("hue");
-                                        frameColorPalette.hue = frameColorPalette.clampChannel(value);
-                                        frameColorPalette.queuePreview();
+                                        frameColorPalette.beginChoice("hue")
+                                        frameColorPalette.hue = frameColorPalette.clampChannel(value)
+                                        frameColorPalette.queuePreview()
                                     } else {
-                                        const chosenHue = value;
-                                        frameColorPalette.beginChoice("keyboard");
-                                        frameColorPalette.hue = frameColorPalette.clampChannel(chosenHue);
-                                        frameColorPalette.finishChoice();
+                                        const chosenHue = value
+                                        frameColorPalette.beginChoice("keyboard")
+                                        frameColorPalette.hue = frameColorPalette.clampChannel(chosenHue)
+                                        frameColorPalette.finishChoice()
                                     }
                                 }
                                 Keys.onEscapePressed: if (frameColorPalette.editing === "hue")
@@ -1832,10 +1832,10 @@ Item {
                                     property bool dirty: false
                                     function commit() {
                                         if (!/^#[0-9a-fA-F]{6}$/.test(text))
-                                            return;
-                                        page.orielApplyTargetColor(text);
-                                        dirty = false;
-                                        frameColorPalette.syncFromShell();
+                                            return
+                                        page.orielApplyTargetColor(text)
+                                        dirty = false
+                                        frameColorPalette.syncFromShell()
                                     }
                                     implicitHeight: 36
                                     maximumLength: 7
@@ -1927,9 +1927,9 @@ Item {
                         Layout.fillWidth: true
                         enabled: page.app.orielChromeOverride(page.orielColorTarget) !== ""
                         onClicked: {
-                            colorHexEdit.dirty = false;
-                            page.orielApplyTargetColor("");
-                            frameColorPalette.syncFromShell();
+                            colorHexEdit.dirty = false
+                            page.orielApplyTargetColor("")
+                            frameColorPalette.syncFromShell()
                         }
                     }
                 }
@@ -2020,7 +2020,7 @@ Item {
                             }
                         ]
                         currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.homeWallpaper;
+                            return e.key === page.app.homeWallpaper
                         })
                         onActivated: page.app.homeWallpaper = currentValue
                         Accessible.name: qsTranslate("OrielUI", "Tapeta nowej karty")
@@ -2031,8 +2031,8 @@ Item {
                         ActionButton {
                             text: qsTranslate("OrielUI", "Wybierz i kadruj tapetę…")
                             onClicked: {
-                                wallpaperPopup.close();
-                                appearanceEditor.choose("wallpaper");
+                                wallpaperPopup.close()
+                                appearanceEditor.choose("wallpaper")
                             }
                         }
                         ActionButton {
