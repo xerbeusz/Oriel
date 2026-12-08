@@ -28,14 +28,32 @@ jobs:
             --output gitleaks.tar.gz
           echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
           tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks git --redact=100 --log-opts=--all "$GITHUB_WORKSPACE"
-      - name: Audit locked Rust dependencies
+          report="$RUNNER_TEMP/gitleaks-report.json"
+          trap 'rm -f "$report"' EXIT
+          status=0
+          ./gitleaks git --redact=100 --log-opts=--all --report-format json --report-path "$report" "$GITHUB_WORKSPACE" || status=$?
+          if [[ -f "$report" ]]; then
+            python3 - "$report" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              for finding in json.load(file) or []:
+                  print(json.dumps({key: finding.get(key) for key in ("RuleID", "File", "StartLine", "Commit")}))
+          PY
+          fi
+          exit "$status"
+      - name: Install cargo-audit
         if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP"
           cargo +stable install cargo-audit --version 0.23.0 --locked
-          cargo audit --file "$GITHUB_WORKSPACE/Cargo.lock" --deny warnings
-          cargo audit --file "$GITHUB_WORKSPACE/scripts/auth_backend_probe/Cargo.lock" --deny warnings
+      - name: Audit production lockfile
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}
+        run: cargo audit --file "$GITHUB_WORKSPACE/Cargo.lock" --deny warnings
+      - name: Audit test probe lockfile
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}
+        run: cargo audit --file "$GITHUB_WORKSPACE/scripts/auth_backend_probe/Cargo.lock" --deny warnings
 
   quality:
     runs-on: ubuntu-latest
@@ -44,10 +62,11 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
-      - name: JavaScript and Python regressions
-        run: |
-          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
-          python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: JavaScript regressions
+        run: node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
+      - name: Python regressions
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Platform-independent Rust regressions
         if: ${{ !cancelled() }}
         run: |
