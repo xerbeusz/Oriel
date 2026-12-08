@@ -131,8 +131,7 @@ impl Core {
         let url = optional_string(args, "url")?
             .map(canonical_page_url)
             .transpose()?;
-        let title = optional_string(args, "title")?
-            .map(|title| title.chars().take(240).collect::<String>());
+        let title = optional_string(args, "title")?;
         let loading = optional_bool(args, "loading")?;
         let visited = optional_bool(args, "visited")?.unwrap_or(false);
         // Events from already closed native views are harmless and cannot create data.
@@ -161,8 +160,12 @@ impl Core {
             }
         }
         if let Some(title) = title {
+            let title = title
+                .char_indices()
+                .nth(240)
+                .map_or(title, |(end, _)| &title[..end]);
             if !title.is_empty() && tab.title != title {
-                tab.title = title;
+                title.clone_into(&mut tab.title);
                 changed = true;
                 durable = true;
             }
@@ -175,7 +178,11 @@ impl Core {
             changed |= tab.loading != loading;
             tab.loading = loading;
         }
-        if !tab.private && profile.settings.record_history && is_web(&tab.url) {
+        if !tab.private
+            && profile.settings.record_history
+            && (visited || tab.last_visit_id.is_some())
+            && is_web(&tab.url)
+        {
             if visited
                 && !tab.loading
                 && (tab.last_visit_epoch != Some(tab.load_epoch)

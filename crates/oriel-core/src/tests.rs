@@ -699,6 +699,103 @@ fn change_aware_dispatch_skips_repeated_metadata_but_publishes_navigation() {
 }
 
 #[test]
+fn page_update_truncates_titles_at_240_unicode_scalars() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let id = active(&core.snapshot());
+    let prefix = format!(" {}e\u{301}", "ą".repeat(237));
+    let updated = core
+        .dispatch_if_changed("page_update", json!({"id":id,"title":prefix}), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated["tabs"][0]["title"], prefix);
+
+    for equivalent in [String::new(), prefix.clone(), format!("{prefix}ignored")] {
+        assert_eq!(
+            core.dispatch_if_changed("page_update", json!({"id":id,"title":equivalent}), "")
+                .unwrap(),
+            None
+        );
+    }
+    assert_eq!(core.snapshot(), updated);
+
+    let replacement = format!("{}🙂 ", "猫".repeat(238));
+    let changed = core
+        .dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":format!("{replacement}ignored")}),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(changed["tabs"][0]["title"], replacement);
+    assert_eq!(
+        changed["revision"].as_u64().unwrap(),
+        updated["revision"].as_u64().unwrap() + 1
+    );
+}
+
+#[test]
+fn page_update_with_an_unchanged_title_still_validates_and_records_navigation() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let original = core.snapshot();
+    let id = active(&original);
+    let title = &original["tabs"][0]["title"];
+    let invalid = json!({"id":id,"title":title,"url":"https://","loading":0});
+    assert_eq!(
+        core.dispatch_if_changed("page_update", invalid.clone(), "")
+            .unwrap_err(),
+        "Nieprawidłowy adres strony."
+    );
+    assert_eq!(core.snapshot(), original);
+
+    let loading = core
+        .dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":title,"url":"https://example.com","loading":true}),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(loading["tabs"][0]["loading"], true);
+    assert_eq!(loading["tabs"][0]["url"], "https://example.com/");
+    assert_eq!(history(&core), json!([]));
+
+    let complete = core
+        .dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":title,"loading":false,"visited":true}),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(complete["tabs"][0]["loading"], false);
+    let visits = history(&core);
+    assert_eq!(visits.as_array().unwrap().len(), 1);
+    assert_eq!(visits[0]["title"], *title);
+    assert_eq!(visits[0]["url"], "https://example.com/");
+
+    let closed = core.dispatch("close", json!({"id":id})).unwrap();
+    assert_eq!(
+        core.dispatch_if_changed("page_update", invalid, "")
+            .unwrap_err(),
+        "Nieprawidłowy adres strony."
+    );
+    assert_eq!(
+        core.dispatch_if_changed(
+            "page_update",
+            json!({"id":id,"title":title,"visited":true}),
+            "",
+        )
+        .unwrap(),
+        None
+    );
+    assert_eq!(history(&core), visits);
+    assert_eq!(core.snapshot(), closed);
+}
+
+#[test]
 fn reselecting_current_profile_space_or_tab_publishes_only_a_route_change() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
