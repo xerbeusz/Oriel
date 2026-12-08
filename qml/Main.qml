@@ -978,40 +978,52 @@ ApplicationWindow {
         })
     }
     function layoutPanes() {
-        var ids = browserBackend.ready && state.route === "browser" ? (immersiveFullscreenActive ? [fullscreenTabId] : state.mode === "single" ? [state.active_id] : state.panes || []) : []
-        var w = paneHost.width, h = paneHost.height, gap = ids.length > 1 ? 4 : 0
-        var cells = [], count = ids.length
+        var ids = []
+        if (browserBackend.ready && state.route === "browser") {
+            if (immersiveFullscreenActive)
+                ids = [fullscreenTabId]
+            else if (state.mode === "single")
+                ids = [state.active_id]
+            else
+                ids = state.panes || []
+        }
+        var paneWidth = paneHost.width
+        var paneHeight = paneHost.height
+        var gap = ids.length > 1 ? 4 : 0
+        var cells = []
+        var count = ids.length
         if (count === 1)
             cells.push({
                 x: 0,
                 y: 0,
-                width: w,
-                height: h
+                width: paneWidth,
+                height: paneHeight
             })
         else if (count === 2) {
             var ratio = dragRatio >= 0 ? dragRatio : (state.split_ratio || 0.5)
-            var first = Math.round((w - gap) * ratio)
+            var firstWidth = Math.round((paneWidth - gap) * ratio)
             cells.push({
                 x: 0,
                 y: 0,
-                width: first,
-                height: h
+                width: firstWidth,
+                height: paneHeight
             }, {
-                x: first + gap,
+                x: firstWidth + gap,
                 y: 0,
-                width: w - first - gap,
-                height: h
+                width: paneWidth - firstWidth - gap,
+                height: paneHeight
             })
         } else if (count > 2) {
-            var columns = state.mode === "grid" || (count === 4 && w < 900) ? 2 : count
+            var columns = state.mode === "grid" || (count === 4 && paneWidth < 900) ? 2 : count
             var rows = Math.ceil(count / columns)
-            var cw = (w - gap * (columns - 1)) / columns, ch = (h - gap * (rows - 1)) / rows
+            var cellWidth = (paneWidth - gap * (columns - 1)) / columns
+            var cellHeight = (paneHeight - gap * (rows - 1)) / rows
             for (var i = 0; i < count; i++)
                 cells.push({
-                    x: (i % columns) * (cw + gap),
-                    y: Math.floor(i / columns) * (ch + gap),
-                    width: cw,
-                    height: ch
+                    x: (i % columns) * (cellWidth + gap),
+                    y: Math.floor(i / columns) * (cellHeight + gap),
+                    width: cellWidth,
+                    height: cellHeight
                 })
         }
         var nextPipCell = Qt.rect(0, 0, 0, 0)

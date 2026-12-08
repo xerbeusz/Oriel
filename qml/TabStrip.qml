@@ -142,7 +142,11 @@ Rectangle {
         onTriggered: {
             const edge = 30
             const maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width)
-            const speed = strip.dragCursor < edge ? -Math.min(12, (edge - strip.dragCursor) * 0.4) : strip.dragCursor > tabFlick.width - edge ? Math.min(12, (strip.dragCursor - tabFlick.width + edge) * 0.4) : 0
+            let speed = 0
+            if (strip.dragCursor < edge)
+                speed = -Math.min(12, (edge - strip.dragCursor) * 0.4)
+            else if (strip.dragCursor > tabFlick.width - edge)
+                speed = Math.min(12, (strip.dragCursor - tabFlick.width + edge) * 0.4)
             const next = Math.max(0, Math.min(maxX, tabFlick.contentX + speed))
             if (next !== tabFlick.contentX) {
                 tabFlick.contentX = next

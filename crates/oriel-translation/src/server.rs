@@ -229,8 +229,25 @@ fn write_response(
         _ => "Internal Server Error",
     };
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Security-Policy: {}\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\nCross-Origin-Resource-Policy: same-origin\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nAllow: GET, HEAD\r\n\r\n",
-        response.status, phrase, response.mime, response.body.len(), CSP
+        concat!(
+            "HTTP/1.1 {} {}\r\n",
+            "Content-Type: {}\r\n",
+            "Content-Length: {}\r\n",
+            "Connection: close\r\n",
+            "Cache-Control: no-store\r\n",
+            "Content-Security-Policy: {}\r\n",
+            "Cross-Origin-Opener-Policy: same-origin\r\n",
+            "Cross-Origin-Embedder-Policy: require-corp\r\n",
+            "Cross-Origin-Resource-Policy: same-origin\r\n",
+            "X-Content-Type-Options: nosniff\r\n",
+            "Referrer-Policy: no-referrer\r\n",
+            "Allow: GET, HEAD\r\n\r\n",
+        ),
+        response.status,
+        phrase,
+        response.mime,
+        response.body.len(),
+        CSP
     );
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     stream.write_all(header.as_bytes())?;

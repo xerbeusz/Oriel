@@ -37,6 +37,14 @@ QtObject {
                 entry.request.cancel()
         }
     }
+    function togglePause(request) {
+        if (!request || request.isFinished)
+            return
+        if (request.isPaused)
+            request.resume()
+        else
+            request.pause()
+    }
     function hasActiveForProfileKey(key) {
         return entries.some(entry => entry.profileKey === key && isActive(entry))
     }
@@ -57,6 +65,14 @@ QtObject {
         if (request.state === WebEngineDownloadRequest.DownloadInterrupted)
             return request.interruptReasonString || qsTranslate("OrielUI", "Przerwano")
         return qsTranslate("OrielUI", "Pobieranie")
+    }
+    function summary(request) {
+        if (!request)
+            return stateText(request)
+        let text = stateText(request) + " · " + bytes(request.receivedBytes)
+        if (request.totalBytes > 0)
+            text += " / " + bytes(request.totalBytes)
+        return text
     }
     function bytes(value) {
         if (value < 0)

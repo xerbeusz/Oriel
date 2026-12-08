@@ -186,6 +186,16 @@ def plugin_paths(qmldir):
             yield path / ("lib" + parts[1] + ".dylib"), optional
 
 
+def stage_qml_plugin(source, binary_path, link_path):
+    # Apple's standard bundle layout: executable code under PlugIns,
+    # QML resource tree refers to it via a relative in-bundle symlink.
+    copy_plain(source, binary_path)
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    if link_path.exists() or link_path.is_symlink():
+        link_path.unlink()
+    link_path.symlink_to(os.path.relpath(binary_path, link_path.parent))
+
+
 def stage_modules(bundle, qt_root, modules, is_macho):
     contents = bundle / "Contents"
     sdk_qml = qt_root / "qml"
@@ -198,14 +208,8 @@ def stage_modules(bundle, qt_root, modules, is_macho):
             subpath = source.relative_to(sdk_qml)
             dest = resource_qml / subpath
             if is_macho(source):
-                # Apple's standard bundle layout: executable code under PlugIns,
-                # QML resource tree refers to it via a relative in-bundle symlink.
                 real_dest = plugin_root / subpath
-                copy_plain(source, real_dest)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                if dest.exists() or dest.is_symlink():
-                    dest.unlink()
-                dest.symlink_to(os.path.relpath(real_dest, dest.parent))
+                stage_qml_plugin(source, real_dest, dest)
                 plugins.add(real_dest)
             else:
                 copy_plain(source, dest)
@@ -225,11 +229,7 @@ def stage_modules(bundle, qt_root, modules, is_macho):
             dest = Path(os.path.normpath(dest))
             dest.relative_to(resource_qml)
             real_dest = plugin_root / subpath
-            copy_plain(source, real_dest)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.exists() or dest.is_symlink():
-                dest.unlink()
-            dest.symlink_to(os.path.relpath(real_dest, dest.parent))
+            stage_qml_plugin(source, real_dest, dest)
             plugins.add(real_dest)
             required_files.add(dest.relative_to(bundle))
     return sorted(plugins), sorted(required_files)

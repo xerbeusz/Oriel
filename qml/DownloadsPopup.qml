@@ -196,12 +196,7 @@ Popup {
                                     implicitWidth: 24
                                     implicitHeight: 24
                                     padding: 5
-                                    onClicked: if (row.request && !row.finished) {
-                                        if (row.request.isPaused)
-                                            row.request.resume()
-                                        else
-                                            row.request.pause()
-                                    }
+                                    onClicked: panel.app.downloads.togglePause(row.request)
                                 }
                                 IconButton {
                                     motionTheme: panel.app.theme
@@ -243,7 +238,7 @@ Popup {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: row.request ? panel.app.downloads.stateText(row.request) + " · " + panel.app.downloads.bytes(row.request.receivedBytes) + (row.request.totalBytes > 0 ? " / " + panel.app.downloads.bytes(row.request.totalBytes) : "") : qsTranslate("OrielUI", "Niedostępne")
+                                text: panel.app.downloads.summary(row.request)
                                 color: panel.app.theme.muted
                                 font.pixelSize: 11
                                 textFormat: Text.PlainText

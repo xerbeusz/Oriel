@@ -28,7 +28,22 @@ Button {
     }
     background: Rectangle {
         radius: 7
-        color: !control.enabled ? control.motionTheme.subtle : control.primary ? (control.down ? control.motionTheme.primaryPressed : control.hovered ? control.motionTheme.primaryHover : control.motionTheme.primary) : control.down ? control.motionTheme.listPressed : control.hovered ? control.motionTheme.listHover : control.motionTheme.subtle
+        color: {
+            if (!control.enabled)
+                return control.motionTheme.subtle
+            if (control.primary) {
+                if (control.down)
+                    return control.motionTheme.primaryPressed
+                if (control.hovered)
+                    return control.motionTheme.primaryHover
+                return control.motionTheme.primary
+            }
+            if (control.down)
+                return control.motionTheme.listPressed
+            if (control.hovered)
+                return control.motionTheme.listHover
+            return control.motionTheme.subtle
+        }
         border.width: control.visualFocus ? 2 : 1
         border.color: control.primary || control.visualFocus ? control.motionTheme.accent : control.motionTheme.border
         Behavior on color {

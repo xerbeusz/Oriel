@@ -107,7 +107,7 @@ ColumnLayout {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: row.request ? page.app.downloads.stateText(row.request) + " · " + page.app.downloads.bytes(row.request.receivedBytes) + (row.request.totalBytes > 0 ? " / " + page.app.downloads.bytes(row.request.totalBytes) : "") : qsTranslate("OrielUI", "Niedostępne")
+                        text: page.app.downloads.summary(row.request)
                         textFormat: Text.PlainText
                         color: page.app.theme.muted
                         font.pixelSize: 12
@@ -134,12 +134,7 @@ ColumnLayout {
                     visible: row.active
                     glyph: row.request && row.request.isPaused ? "play" : "pause"
                     label: row.request && row.request.isPaused ? qsTranslate("OrielUI", "Wznów pobieranie") : qsTranslate("OrielUI", "Wstrzymaj pobieranie")
-                    onClicked: if (row.active) {
-                        if (row.request.isPaused)
-                            row.request.resume()
-                        else
-                            row.request.pause()
-                    }
+                    onClicked: page.app.downloads.togglePause(row.request)
                 }
                 IconButton {
                     motionTheme: page.app.theme
