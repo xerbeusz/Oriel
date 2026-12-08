@@ -30,6 +30,8 @@ This is a continuation of Oriel, with existing state and file formats retained.
 
 1. Item 9: cheap immutable durable-version capture and bounded writer backlog.
 2. Item 8: localized metadata delivery integrated with the stable save boundary.
+   Measurement-triggered Task 5 follows this step before native stress: share
+   retained history and bookmark records without cloning their strings.
 3. Items 10–12: native backend build, actual-app regression and sustained workload,
    including actual PDF/embed pixels and optional verified model inference.
 4. Reproducible source archive, clean-extraction checks, final evidence and handoff.
@@ -256,3 +258,51 @@ requirements. No installer signing or public binary release is included. Publish
 a draft completion branch/PR, preserve verified source provenance, and deliver an
 actual source download plus separate evidence. Git-backed source stays in Git;
 standalone private evidence is saved separately.
+
+## Task 5 — Share retained history and bookmark records
+
+This bounded addition follows Tasks 1–2 and precedes Task 3's final native runs.
+The paired public-Core probe at baseline 1e695957 and candidate 48f2427 found
+ordinary 160-tab title publication down to 39 caller allocations, but a 3000-entry
+history insertion or late-title correction still takes 9050/9045 allocations.
+The retained history vector deep-clones every Visit's strings. Complete raw
+results and scope are outside Git in verification/completion-probes. This task
+finishes the measured persistence preparation cost from original audit item 9.
+
+Keep the existing outer Arc on history and bookmarks, but store each Visit and
+Bookmark behind its own Arc: Arc<Vec<Arc<Visit>>> and Arc<Vec<Arc<Bookmark>>>.
+Preserve the existing file format through serde rc, field order/semantics,
+validation, caps, ordering and public APIs. Detach the outer vector only for
+accepted membership/record changes; detach only the record that is actually
+edited. Compare immutable fields before detaching on a genuine no-op. Apply
+the same straightforward ownership pattern already used for tabs, with no
+wrapper collection, index/cache, event bus, persistent-container dependency or
+new setting. Do not remove the outer Arc: ordinary profile metadata changes
+must not copy the history/bookmark handle vectors.
+
+Preserve every durable capture, writer privacy projection, bounded mailbox,
+flush/error/conflict/recovery contract and localized publication from prior tasks.
+Preserve visit insertion/cap eviction/late correction, history clear/remove and
+no resurrection, explicit bookmark behavior and private-tab exclusion. Existing
+accepted JSON must load identically and both saved copies must remain equal.
+Raw shared versions stay inside this process; private source data is not allowed
+in output files, logs, Git, CI or fixtures.
+
+Use production behavior to test that retained versions keep their old record
+contents while the live Core updates the right record, unchanged records remain
+shared, removed records do not reappear, no-op identity is retained, and public
+full/local outputs and restart contents agree. Reuse existing deterministic
+writer gates and public fixtures rather than adding production instrumentation.
+Run the focused tests while iterating and the complete core suite once, plus
+scoped formatting and Clippy. Do not touch the paused Task 3 source files or
+format the entire workspace. Commit only Task 5 core/test paths.
+
+Record the tradeoff: one separately allocated shared owner for each newly loaded
+or created Visit/Bookmark; reference-count metadata and indirection in exchange
+for avoiding repeated full-string clones. The outer handle vector may still
+copy and its atomic references may still be released on the caller thread.
+No constant-time, zero-allocation mutation, total-RAM or renderer-time claim.
+Root will rerun the same public-Core cases with the unchanged harness and the
+same baseline-generated seeds, including no-op, active/inactive profiles and
+full history. Stop after the concrete measured cost is addressed; do not broaden
+this into a new data architecture. Self-review, commit and report.
