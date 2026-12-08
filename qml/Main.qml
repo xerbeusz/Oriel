@@ -49,14 +49,14 @@ ApplicationWindow {
         }
         readonly property var perimeterGeometry: {
             if (!content || !content.parent || !root.contentItem)
-                return themeTokens.orielPerimeterGeometry(width, height, 0, 0, width, height, 0);
+                return themeTokens.orielPerimeterGeometry(width, height, 0, 0, width, height, 0)
             // mapToItem alone does not establish a dependency on ancestor geometry.
-            const contentX = content.x, contentY = content.y;
-            const parentX = content.parent.x, parentY = content.parent.y;
-            const windowContentX = root.contentItem.x, windowContentY = root.contentItem.y;
-            const headerHeight = frameHeader.height;
-            const origin = content.mapToItem(frameCanvas, 0, 0);
-            return themeTokens.orielPerimeterGeometry(width, height, origin.x, origin.y, origin.x + content.width, origin.y + content.height, content.radius, content.lowerCornerRadius);
+            const contentX = content.x, contentY = content.y
+            const parentX = content.parent.x, parentY = content.parent.y
+            const windowContentX = root.contentItem.x, windowContentY = root.contentItem.y
+            const headerHeight = frameHeader.height
+            const origin = content.mapToItem(frameCanvas, 0, 0)
+            return themeTokens.orielPerimeterGeometry(width, height, origin.x, origin.y, origin.x + content.width, origin.y + content.height, content.radius, content.lowerCornerRadius)
         }
         property int perimeterPaintMask: 0
         Loader {
@@ -94,27 +94,27 @@ ApplicationWindow {
                                 frameCanvas.perimeterPaintMask |= (1 << index)
                             onPaint: {
                                 if (!perimeterTransition || width <= 0 || height <= 0)
-                                    return;
-                                const ctx = getContext("2d");
+                                    return
+                                const ctx = getContext("2d")
                                 if (!ctx)
-                                    return;
-                                ctx.globalCompositeOperation = "source-over";
-                                ctx.clearRect(0, 0, width, height);
+                                    return
+                                ctx.globalCompositeOperation = "source-over"
+                                ctx.clearRect(0, 0, width, height)
                                 // Paint the target in the same window-space coordinate system
                                 // as the underlying native gradient, then mask only its alpha.
-                                const paint = ctx.createLinearGradient(-x, 0, Math.max(1, perimeterData.width) - x, 0);
+                                const paint = ctx.createLinearGradient(-x, 0, Math.max(1, perimeterData.width) - x, 0)
                                 for (let i = 0; i < 5; ++i)
-                                    paint.addColorStop(i / 4, themeTokens.colorHex(perimeterTransition.to.stops[i]));
-                                ctx.fillStyle = paint;
-                                ctx.fillRect(0, 0, width, height);
-                                const vertical = index === 0 || index === 2;
-                                const mask = ctx.createLinearGradient(0, 0, vertical ? 0 : width, vertical ? height : 0);
+                                    paint.addColorStop(i / 4, themeTokens.colorHex(perimeterTransition.to.stops[i]))
+                                ctx.fillStyle = paint
+                                ctx.fillRect(0, 0, width, height)
+                                const vertical = index === 0 || index === 2
+                                const mask = ctx.createLinearGradient(0, 0, vertical ? 0 : width, vertical ? height : 0)
                                 for (const stop of themeTokens.orielPerimeterMaskStops(index, perimeterData, progress))
-                                    mask.addColorStop(stop.position, "rgba(0,0,0," + stop.alpha + ")");
-                                ctx.globalCompositeOperation = "destination-in";
-                                ctx.fillStyle = mask;
-                                ctx.fillRect(0, 0, width, height);
-                                ctx.globalCompositeOperation = "source-over";
+                                    mask.addColorStop(stop.position, "rgba(0,0,0," + stop.alpha + ")")
+                                ctx.globalCompositeOperation = "destination-in"
+                                ctx.fillStyle = mask
+                                ctx.fillRect(0, 0, width, height)
+                                ctx.globalCompositeOperation = "source-over"
                             }
                         }
                     }
@@ -159,7 +159,7 @@ ApplicationWindow {
                 acceptedButtons: Qt.LeftButton
                 onActiveChanged: {
                     if (frameWindowDrag.active && frameDragArea.enabled)
-                        root.startSystemMove();
+                        root.startSystemMove()
                 }
             }
         }
@@ -197,8 +197,7 @@ ApplicationWindow {
                 if (frameRegionStyle) {
                     if (!frameInteracting)
                         return frameRegionStyle.base
-                    return themeTokens.mixColor(frameRegionStyle.base, frameRegionStyle.ink,
-                                                pressed ? 0.18 : 0.10)
+                    return themeTokens.mixColor(frameRegionStyle.base, frameRegionStyle.ink, pressed ? 0.18 : 0.10)
                 }
                 if (pressed)
                     return themeTokens.sidebarPressed
@@ -290,10 +289,10 @@ ApplicationWindow {
                         })
                     }
                     onObjectAdded: function (index, object) {
-                        profileMenu.insertItem(index, object);
+                        profileMenu.insertItem(index, object)
                     }
                     onObjectRemoved: function (index, object) {
-                        profileMenu.removeItem(object);
+                        profileMenu.removeItem(object)
                     }
                 }
                 OrielMenuSeparator {
@@ -308,8 +307,8 @@ ApplicationWindow {
                     onTriggered: {
                         root.act("new_tab", {
                             private: true
-                        });
-                        root.focusAddress();
+                        })
+                        root.focusAddress()
                     }
                 }
             }
@@ -367,7 +366,7 @@ ApplicationWindow {
     property int memoryPressureLevel: 0
     readonly property int effectiveMemoryPressure: adaptiveMemory ? memoryPressureLevel : 0
     readonly property var deepSleepCandidates: Object.values(tabViews).filter(function (surface) {
-        return surface && surface.mayDeepSleep;
+        return surface && surface.mayDeepSleep
     })
     Timer {
         interval: root.effectiveMemoryPressure === 2 ? 1500 : root.effectiveMemoryPressure === 1 ? 5000 : 30000
@@ -375,9 +374,9 @@ ApplicationWindow {
         running: root.deepSleep && root.smartSleep && !root.shutdownComplete && root.deepSleepCandidates.length > 0
         onTriggered: {
             // Release at most one renderer per tick; avoid a burst of teardown work.
-            const surface = MemoryPolicy.choose(root.deepSleepCandidates, Date.now(), root.effectiveMemoryPressure);
+            const surface = MemoryPolicy.choose(root.deepSleepCandidates, Date.now(), root.effectiveMemoryPressure)
             if (surface)
-                surface.discardForMemory();
+                surface.discardForMemory()
         }
     }
     property alias frameColorOverride: preferences.frameColorOverride
@@ -388,42 +387,42 @@ ApplicationWindow {
     property alias orielStudioColors: preferences.orielStudioColors
     property string orielStudioPreview: ""
     function orielStudioIndex(target) {
-        return /^studio[0-3]$/.test(target) ? Number(target.slice(-1)) : -1;
+        return /^studio[0-3]$/.test(target) ? Number(target.slice(-1)) : -1
     }
     function orielSetStudioColor(index, value, preview) {
         if (index < 0 || index > 3 || !/^#[0-9a-fA-F]{6}$/.test(value))
-            return;
-        const colors = themeTokens.orielReadStudioColors(orielStudioColors);
-        const previous = colors[0];
-        colors[index] = value.toUpperCase();
-        const serialized = JSON.stringify(colors);
+            return
+        const colors = themeTokens.orielReadStudioColors(orielStudioColors)
+        const previous = colors[0]
+        colors[index] = value.toUpperCase()
+        const serialized = JSON.stringify(colors)
         if (preview) {
-            orielStudioPreview = serialized;
-            return;
+            orielStudioPreview = serialized
+            return
         }
-        orielStudioColors = serialized;
-        orielStudioPreview = "";
+        orielStudioColors = serialized
+        orielStudioPreview = ""
         if (index === 0 && orielColorPreset === "casement-studio" && frameColorOverride.toUpperCase() === previous)
-            frameColorOverride = colors[0];
+            frameColorOverride = colors[0]
     }
     function orielSetGradientArea(location, enabled, strength) {
         if (themeTokens.orielGradientLocations.indexOf(location) === -1)
-            return;
-        const areas = themeTokens.orielReadGradientAreas(orielGradientAreas, orielGradientLocation, orielGradientStrength);
-        const entry = areas[location];
+            return
+        const areas = themeTokens.orielReadGradientAreas(orielGradientAreas, orielGradientLocation, orielGradientStrength)
+        const entry = areas[location]
         if (typeof enabled === "boolean")
-            entry.enabled = enabled;
+            entry.enabled = enabled
         if (typeof strength === "number")
-            entry.strength = themeTokens.orielNormalizeStrength(strength, entry.strength);
-        const serialized = JSON.stringify(areas);
+            entry.strength = themeTokens.orielNormalizeStrength(strength, entry.strength)
+        const serialized = JSON.stringify(areas)
         if (serialized !== orielGradientAreas)
-            orielGradientAreas = serialized;
+            orielGradientAreas = serialized
     }
     function orielDisableGradients() {
-        const areas = themeTokens.orielReadGradientAreas(orielGradientAreas, orielGradientLocation, orielGradientStrength);
+        const areas = themeTokens.orielReadGradientAreas(orielGradientAreas, orielGradientLocation, orielGradientStrength)
         for (const key of themeTokens.orielGradientLocations)
-            areas[key].enabled = false;
-        orielGradientAreas = JSON.stringify(areas);
+            areas[key].enabled = false
+        orielGradientAreas = JSON.stringify(areas)
     }
     property alias orielTabsOverride: preferences.orielTabsOverride
     property alias orielActiveTabOverride: preferences.orielActiveTabOverride
@@ -437,167 +436,167 @@ ApplicationWindow {
     property alias orielShadeOpacity: preferences.orielShadeOpacity
     function orielMigrateIndependentColors() {
         if (preferences.orielIndependentColorsMigrated)
-            return;
-        const old = themeTokens.orielLegacyColors(frameColorOverride, orielColorPreset);
-        orielAccentOverride = old.accent;
-        orielTabTextOverride = old.tabText;
-        orielShadeOverride = old.shade;
-        orielShadeOpacity = old.opacity;
-        preferences.orielIndependentColorsMigrated = true;
+            return
+        const old = themeTokens.orielLegacyColors(frameColorOverride, orielColorPreset)
+        orielAccentOverride = old.accent
+        orielTabTextOverride = old.tabText
+        orielShadeOverride = old.shade
+        orielShadeOpacity = old.opacity
+        preferences.orielIndependentColorsMigrated = true
     }
     property string orielPreviewTarget: ""
     property string orielPreviewColor: ""
     function orielClearChromePreview() {
-        orielPreviewTarget = "";
-        orielPreviewColor = "";
+        orielPreviewTarget = ""
+        orielPreviewColor = ""
     }
     function orielChromeOverride(target) {
-        const index = orielStudioIndex(target);
+        const index = orielStudioIndex(target)
         if (index >= 0)
-            return themeTokens.orielReadStudioColors(orielStudioColors)[index];
+            return themeTokens.orielReadStudioColors(orielStudioColors)[index]
         switch (target) {
         case "tabs":
-            return orielTabsOverride;
+            return orielTabsOverride
         case "active":
-            return orielActiveTabOverride;
+            return orielActiveTabOverride
         case "toolbar":
-            return orielToolbarOverride;
+            return orielToolbarOverride
         case "address":
-            return orielAddressOverride;
+            return orielAddressOverride
         case "home":
-            return orielHomeOverride;
+            return orielHomeOverride
         case "accent":
-            return orielAccentOverride;
+            return orielAccentOverride
         case "tabText":
-            return orielTabTextOverride;
+            return orielTabTextOverride
         case "shade":
-            return orielShadeOverride;
+            return orielShadeOverride
         default:
-            return frameColorOverride;
+            return frameColorOverride
         }
     }
     function orielSetChromeOverride(target, value) {
         if (value !== "" && !/^#[0-9a-fA-F]{6}$/.test(value))
-            return;
-        orielClearChromePreview();
-        const studioIndex = orielStudioIndex(target);
+            return
+        orielClearChromePreview()
+        const studioIndex = orielStudioIndex(target)
         if (studioIndex >= 0) {
-            orielSetStudioColor(studioIndex, value || themeTokens.orielStudioDefaults[studioIndex], false);
-            return;
+            orielSetStudioColor(studioIndex, value || themeTokens.orielStudioDefaults[studioIndex], false)
+            return
         }
         switch (target) {
         case "tabs":
-            orielTabsOverride = value;
-            break;
+            orielTabsOverride = value
+            break
         case "active":
-            orielActiveTabOverride = value;
-            break;
+            orielActiveTabOverride = value
+            break
         case "toolbar":
-            orielToolbarOverride = value;
-            break;
+            orielToolbarOverride = value
+            break
         case "address":
-            orielAddressOverride = value;
-            break;
+            orielAddressOverride = value
+            break
         case "home":
-            orielHomeOverride = value;
-            break;
+            orielHomeOverride = value
+            break
         case "accent":
-            orielAccentOverride = value;
-            break;
+            orielAccentOverride = value
+            break
         case "tabText":
-            orielTabTextOverride = value;
-            break;
+            orielTabTextOverride = value
+            break
         case "shade":
-            orielShadeOverride = value;
-            break;
+            orielShadeOverride = value
+            break
         default:
-            frameColorPreview = "";
-            frameColorOverride = value;
-            break;
+            frameColorPreview = ""
+            frameColorOverride = value
+            break
         }
     }
     function orielEffectiveOverride(target) {
-        return orielPreviewTarget === target && orielPreviewColor ? orielPreviewColor : orielChromeOverride(target);
+        return orielPreviewTarget === target && orielPreviewColor ? orielPreviewColor : orielChromeOverride(target)
     }
     // Recover a real wallpaper for users who installed the first gradient collection.
     function orielMigrateWallpaper() {
         if (themeTokens.orielPresetFor(homeWallpaper))
-            homeWallpaper = String(appearanceAsset(state.active_profile, "wallpaper")) ? "custom" : "follow";
+            homeWallpaper = String(appearanceAsset(state.active_profile, "wallpaper")) ? "custom" : "follow"
     }
     property string frameColorPreview: ""
     readonly property string appearanceRoot: browserBackend.storageRoot
     function appearanceAsset(profile, kind) {
-        return AppearanceImages.asset(appearanceRoot, profile || "", kind, AppearanceImages.revision);
+        return AppearanceImages.asset(appearanceRoot, profile || "", kind, AppearanceImages.revision)
     }
     readonly property bool nightWallpaper: homeWallpaper === "night" || (homeWallpaper === "follow" && themeTokens.darkMode)
     property bool focusMode: false
     readonly property bool focusActive: focusMode && state.route === "browser" && !pageFullscreen
     function updateShield() {
-        PrivacyShield.configure(blockAds, blockTrackers);
+        PrivacyShield.configure(blockAds, blockTrackers)
     }
     onBlockAdsChanged: updateShield()
     onBlockTrackersChanged: updateShield()
     function toggleReaderMode() {
         if (activeSurface && state.route === "browser" && !pageFullscreen)
-            activeSurface.toggleReader();
+            activeSurface.toggleReader()
     }
     function toggleFocusMode() {
         if (pageFullscreen || state.route !== "browser")
-            return;
-        focusMode = !focusMode;
+            return
+        focusMode = !focusMode
         if (focusMode) {
-            findVisible = false;
-            focusPage();
+            findVisible = false
+            focusPage()
         }
     }
     onStateChanged: if (state.route !== "browser")
         focusMode = false
     property bool startupKeychainAttempted: false
     function setUiScale(value) {
-        preferences.interfaceScale = Math.max(0.8, Math.min(1.5, value));
+        preferences.interfaceScale = Math.max(0.8, Math.min(1.5, value))
     }
     function rememberedProfileIds() {
         try {
-            var ids = JSON.parse(preferences.keychainProfiles);
-            return Array.isArray(ids) ? ids : [];
+            var ids = JSON.parse(preferences.keychainProfiles)
+            return Array.isArray(ids) ? ids : []
         } catch (_) {
-            return [];
+            return []
         }
     }
     function remembersProfile(id) {
-        return rememberedProfileIds().indexOf(id) >= 0;
+        return rememberedProfileIds().indexOf(id) >= 0
     }
     function setRememberedProfile(id, enabled) {
         var ids = rememberedProfileIds().filter(function (value) {
-            return value !== id;
-        });
+            return value !== id
+        })
         if (enabled)
-            ids.push(id);
-        preferences.keychainProfiles = JSON.stringify(ids);
+            ids.push(id)
+        preferences.keychainProfiles = JSON.stringify(ids)
     }
     function tryStartupKeychain() {
         if (startupKeychainAttempted || !state.active_profile)
-            return;
-        startupKeychainAttempted = true;
+            return
+        startupKeychainAttempted = true
         if (Qt.platform.os === "osx" && remembersProfile(state.active_profile))
             vaultCall("unlock_keychain", {}, function (result) {
                 if (!result.ok)
-                    toast(qsTranslate("OrielUI", "Pęk kluczy nie odblokował sejfu. Możesz użyć hasła głównego."));
-            });
+                    toast(qsTranslate("OrielUI", "Pęk kluczy nie odblokował sejfu. Możesz użyć hasła głównego."))
+            })
         else
             // Existing locked vaults still need an initial native status. An
             // unlock_keychain request publishes that same status on its own.
             vaultCall("status", {}, function (result) {
                 if (!result.ok)
-                    toast(qsTranslate("OrielUI", "Nie udało się sprawdzić sejfu."));
-            });
+                    toast(qsTranslate("OrielUI", "Nie udało się sprawdzić sejfu."))
+            })
     }
     onVaultStatusChanged: {
         if (vaultStatus.unlocked && activeSurface)
             Qt.callLater(function () {
                 if (root.activeSurface)
-                    root.activeSurface.tryAutoFill();
-            });
+                    root.activeSurface.tryAutoFill()
+            })
     }
     onAutoFillEnabledChanged: if (autoFillEnabled && activeSurface)
         activeSurface.tryAutoFill()
@@ -651,18 +650,18 @@ ApplicationWindow {
     property var vaultRequests: ({})
     readonly property var vaultStatus: {
         try {
-            return JSON.parse(browserBackend.vaultStatusJson || "{}");
+            return JSON.parse(browserBackend.vaultStatusJson || "{}")
         } catch (_) {
             return ({
                     unlocked: false,
                     exists: false,
                     busy: false
-                });
+                })
         }
     }
     readonly property bool sidebarCollapsedByChoice: !!state.settings.sidebar_collapsed
     readonly property var activeTab: (state.tabs || []).find(function (t) {
-        return t.id === state.active_id;
+        return t.id === state.active_id
     }) || ({})
     readonly property var activeSurface: tabViews[state.active_id] || null
     readonly property var activeWebView: activeSurface && !activeSurface.homeShown && !activeSurface.inPictureInPicture && !activeSurface.readerActive ? activeSurface.webView : null
@@ -696,189 +695,189 @@ ApplicationWindow {
         id: browserBackend
         onStateJsonChanged: root.applySnapshot(stateJson)
         onReadyChanged: if (ready) {
-            root.applySnapshot(stateJson);
-            root.orielMigrateWallpaper();
-            root.layoutPanes();
-            root.tryStartupKeychain();
+            root.applySnapshot(stateJson)
+            root.orielMigrateWallpaper()
+            root.layoutPanes()
+            root.tryStartupKeychain()
         }
         onVaultResult: function (requestId, result) {
-            root.vaultResponse(requestId, result);
+            root.vaultResponse(requestId, result)
         }
     }
     Component.onCompleted: {
-        root.orielMigrateIndependentColors();
-        root.updateShield();
-        browserBackend.initialize();
+        root.orielMigrateIndependentColors()
+        root.updateShield()
+        browserBackend.initialize()
     }
 
     // Native macOS sleep/session-lock notifications also call this function.
     // Inactive windows do not imply a lock: native file dialogs can deactivate them.
     function lockSensitiveState() {
         if (!browserBackend.ready)
-            return;
-        browserBackend.lockSensitiveData();
+            return
+        browserBackend.lockSensitiveData()
         if (pipSurface || pipPending)
-            closePictureInPicture(false);
+            closePictureInPicture(false)
         if (translator.busy)
-            translator.cancel();
+            translator.cancel()
     }
     Connections {
         target: Application
         function onStateChanged() {
             if (Application.state === Qt.ApplicationSuspended)
-                root.lockSensitiveState();
+                root.lockSensitiveState()
         }
     }
 
     function act(action, payload) {
         if (!browserBackend.ready)
-            return null;
+            return null
         try {
-            var raw = browserBackend.dispatch(action, JSON.stringify(payload || {}));
+            var raw = browserBackend.dispatch(action, JSON.stringify(payload || {}))
             // The synchronous Qt property signal may already have applied this snapshot.
             if (!applying && raw === lastApplied)
-                return state;
-            var result = JSON.parse(raw);
+                return state
+            var result = JSON.parse(raw)
             if (result.ok === false || result.error) {
-                toast(UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się wykonać polecenia."));
-                return null;
+                toast(UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się wykonać polecenia."))
+                return null
             }
-            applySnapshot(raw, result);
-            return result;
+            applySnapshot(raw, result)
+            return result
         } catch (error) {
-            toast(qsTranslate("OrielUI", "Nie udało się wykonać polecenia: ") + error);
-            return null;
+            toast(qsTranslate("OrielUI", "Nie udało się wykonać polecenia: ") + error)
+            return null
         }
     }
     function applySnapshot(raw, parsed) {
         if (!raw || raw === lastApplied)
-            return;
+            return
         if (applying) {
-            pendingSnapshot = raw;
-            return;
+            pendingSnapshot = raw
+            return
         }
-        applying = true;
+        applying = true
         try {
-            var next = parsed || JSON.parse(raw);
+            var next = parsed || JSON.parse(raw)
             if (!next.tabs || !next.settings)
-                return;
-            lastApplied = raw;
-            var previous = state;
+                return
+            lastApplied = raw
+            var previous = state
             if (pageFullscreen && ((immersiveFullscreenActive && (next.route !== "browser" || next.active_id !== fullscreenTabId)) || next.active_profile !== previous.active_profile || next.active_space !== previous.active_space || !next.tabs.some(function (tab) {
-                    return tab.id === fullscreenTabId;
+                    return tab.id === fullscreenTabId
                 })))
-                cancelPageFullscreen(true);
+                cancelPageFullscreen(true)
             if (pipSurface && (next.active_profile !== previous.active_profile || next.active_space !== previous.active_space || !next.tabs.some(function (tab) {
-                    return tab.id === pipTabId && tab.navigation_seq === pipSurface.tabState.navigation_seq;
+                    return tab.id === pipTabId && tab.navigation_seq === pipSurface.tabState.navigation_seq
                 })))
-                closePictureInPicture(false);
+                closePictureInPicture(false)
             if (pipPending && (next.active_profile !== previous.active_profile || next.active_space !== previous.active_space || next.active_id !== pipPendingTabId || next.route !== "browser"))
-                invalidatePipRequest();
-            var registry = tabViews;
-            var registryChanged = false;
-            var ids = Object.create(null);
+                invalidatePipRequest()
+            var registry = tabViews
+            var registryChanged = false
+            var ids = Object.create(null)
             next.tabs.forEach(function (tab) {
-                ids[tab.id] = true;
-            });
+                ids[tab.id] = true
+            })
             Object.keys(registry).forEach(function (id) {
-                var surface = registry[id];
+                var surface = registry[id]
                 if (surface.tabState.profile_id === next.active_profile && !ids[id]) {
-                    surface.destroy();
-                    delete registry[id];
-                    registryChanged = true;
+                    surface.destroy()
+                    delete registry[id]
+                    registryChanged = true
                 }
-            });
+            })
             // Reuse unchanged menu models rather than recreate their delegates on page events.
             if (SnapshotPolicy.sameFlatList(previous.profiles, next.profiles))
-                next.profiles = previous.profiles;
+                next.profiles = previous.profiles
             if (SnapshotPolicy.sameFlatList(previous.spaces, next.spaces))
-                next.spaces = previous.spaces;
-            state = next;
+                next.spaces = previous.spaces
+            state = next
             next.tabs.forEach(function (tab) {
-                var surface = registry[tab.id];
+                var surface = registry[tab.id]
                 if (surface) {
                     if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab))
-                        surface.tabState = tab;
+                        surface.tabState = tab
                 } else {
                     registry[tab.id] = surfaceComponent.createObject(paneHost, {
                         app: root,
                         tabId: tab.id,
                         tabState: tab
-                    });
-                    registryChanged = true;
+                    })
+                    registryChanged = true
                 }
-            });
+            })
             if (registryChanged)
-                tabViews = Object.assign({}, registry);
+                tabViews = Object.assign({}, registry)
             if (registryChanged || SnapshotPolicy.tabStripPresentationChanged(previous, next))
-                syncTabList(previous);
+                syncTabList(previous)
             if (previous.active_profile !== next.active_profile || previous.settings.download_directory !== next.settings.download_directory) {
                 Object.keys(profiles).forEach(function (key) {
-                    var p = profiles[key];
+                    var p = profiles[key]
                     if (p && key.indexOf(next.active_profile + ":") === 0)
-                        p.downloadPath = next.settings.download_directory || "";
-                });
+                        p.downloadPath = next.settings.download_directory || ""
+                })
             }
             if (registryChanged || SnapshotPolicy.paneLayoutChanged(previous, next))
-                layoutPanes();
+                layoutPanes()
             if (registryChanged)
-                Qt.callLater(cleanPrivateProfiles);
+                Qt.callLater(cleanPrivateProfiles)
         } catch (error) {
-            toast(qsTranslate("OrielUI", "Błąd aktualizacji interfejsu: ") + error);
+            toast(qsTranslate("OrielUI", "Błąd aktualizacji interfejsu: ") + error)
         } finally {
-            applying = false;
+            applying = false
             if (pendingSnapshot) {
-                var pending = pendingSnapshot;
-                pendingSnapshot = "";
+                var pending = pendingSnapshot
+                pendingSnapshot = ""
                 Qt.callLater(function () {
-                    root.applySnapshot(pending);
-                });
+                    root.applySnapshot(pending)
+                })
             }
         }
     }
     // The closing row is presentation-only: Rust and the page surface are
     // already updated. Keep it just long enough for the strip's exit animation.
     function syncTabList(previous) {
-        var tabs = visibleTabs();
-        var wanted = Object.create(null);
-        var existingIds = Object.create(null);
+        var tabs = visibleTabs()
+        var wanted = Object.create(null)
+        var existingIds = Object.create(null)
         tabs.forEach(function (t) {
-            wanted[t.id] = true;
-        });
-        var allTabs = state.tabs || [];
+            wanted[t.id] = true
+        })
+        var allTabs = state.tabs || []
         allTabs.forEach(function (t) {
-            existingIds[t.id] = true;
-        });
-        var animate = !!previous && previous.active_profile === state.active_profile && previous.active_space === state.active_space && themeTokens.motionEnabled;
+            existingIds[t.id] = true
+        })
+        var animate = !!previous && previous.active_profile === state.active_profile && previous.active_space === state.active_space && themeTokens.motionEnabled
         for (var i = tabList.count - 1; i >= 0; --i) {
-            var row = tabList.get(i);
+            var row = tabList.get(i)
             if (wanted[row.tabId]) {
                 if (row.closingTab)
-                    tabList.remove(i);
-                continue;
+                    tabList.remove(i)
+                continue
             }
             if (animate && !existingIds[row.tabId]) {
                 if (!row.closingTab)
-                    tabList.setProperty(i, "closingTab", true);
+                    tabList.setProperty(i, "closingTab", true)
             } else
-                tabList.remove(i);
+                tabList.remove(i)
         }
-        var target = 0, activeIndex = -1;
+        var target = 0, activeIndex = -1
         for (var k = 0; k < tabs.length; ++k) {
-            var candidate = target < tabList.count ? tabList.get(target) : null;
+            var candidate = target < tabList.count ? tabList.get(target) : null
             while (candidate && candidate.closingTab) {
-                ++target;
-                candidate = target < tabList.count ? tabList.get(target) : null;
+                ++target
+                candidate = target < tabList.count ? tabList.get(target) : null
             }
-            var t = tabs[k];
-            var found = -1;
+            var t = tabs[k]
+            var found = -1
             if (candidate && candidate.tabId === t.id)
-                found = target;
+                found = target
             else
                 for (var j = target + 1; j < tabList.count; ++j)
                     if (tabList.get(j).tabId === t.id) {
-                        found = j;
-                        break;
+                        found = j
+                        break
                     }
             var nextRow = {
                 tabId: t.id,
@@ -888,67 +887,67 @@ ApplicationWindow {
                 privateTab: !!t.private,
                 loadingTab: !!t.loading,
                 closingTab: false
-            };
+            }
             if (found < 0)
-                tabList.insert(target, nextRow);
+                tabList.insert(target, nextRow)
             else {
                 if (found !== target) {
-                    tabList.move(found, target, 1);
-                    candidate = tabList.get(target);
+                    tabList.move(found, target, 1)
+                    candidate = tabList.get(target)
                 }
-                var current = candidate;
+                var current = candidate
                 Object.keys(nextRow).forEach(function (key) {
                     if (current[key] !== nextRow[key])
-                        tabList.setProperty(target, key, nextRow[key]);
-                });
+                        tabList.setProperty(target, key, nextRow[key])
+                })
             }
             if (t.id === state.active_id)
                 activeIndex = target;
-            ++target;
+            ++target
         }
-        tabBarActiveIndex = activeIndex;
+        tabBarActiveIndex = activeIndex
     }
     function finishClosingTab(id) {
         for (var i = tabList.count - 1; i >= 0; --i) {
-            var row = tabList.get(i);
+            var row = tabList.get(i)
             if (row.tabId === id && row.closingTab) {
-                tabList.remove(i);
+                tabList.remove(i)
                 if (tabBarActiveIndex > i)
-                    --tabBarActiveIndex;
-                return;
+                    --tabBarActiveIndex
+                return
             }
         }
     }
     readonly property var visibleTabSnapshot: (state.tabs || []).filter(function (t) {
-        return t.profile_id === state.active_profile && t.space_id === state.active_space;
+        return t.profile_id === state.active_profile && t.space_id === state.active_space
     })
     function visibleTabs() {
-        return visibleTabSnapshot;
+        return visibleTabSnapshot
     }
     function tabIndex(id) {
         return visibleTabs().findIndex(function (t) {
-            return t.id === id;
-        });
+            return t.id === id
+        })
     }
     function moveTab(id, direction) {
         var visible = visibleTabs().map(function (t) {
-            return t.id;
-        });
-        var index = visible.indexOf(id), target = index + direction;
+            return t.id
+        })
+        var index = visible.indexOf(id), target = index + direction
         if (index < 0 || target < 0 || target >= visible.length)
-            return;
-        var swap = visible[target];
-        visible[target] = id;
-        visible[index] = swap;
+            return
+        var swap = visible[target]
+        visible[target] = id
+        visible[index] = swap
         act("reorder_tabs", {
             ids: visible
-        });
+        })
     }
     function profileKey(tab) {
-        return tab.profile_id + ":" + tab.container_id + ":" + (tab.private ? "private" : "normal");
+        return tab.profile_id + ":" + tab.container_id + ":" + (tab.private ? "private" : "normal")
     }
     function profileFor(tab) {
-        var key = profileKey(tab);
+        var key = profileKey(tab)
         if (!profiles[key]) {
             var p = profileComponent.createObject(root, {
                 storageName: tab.private ? "" : "oriel-" + tab.profile_id + "-" + tab.container_id,
@@ -957,347 +956,359 @@ ApplicationWindow {
                 orielProfileKey: key,
                 orielPrivate: !!tab.private,
                 downloadPath: state.settings.download_directory || ""
-            });
-            profiles[key] = p;
+            })
+            profiles[key] = p
         }
-        return profiles[key];
+        return profiles[key]
     }
     function cleanPrivateProfiles() {
         Object.keys(profiles).forEach(function (key) {
             if (!key.endsWith(":private"))
-                return;
+                return
             var used = Object.keys(root.tabViews).some(function (id) {
-                return root.profileKey(root.tabViews[id].tabState) === key;
-            });
+                return root.profileKey(root.tabViews[id].tabState) === key
+            })
             if (!used && !downloadManager.hasActiveForProfileKey(key)) {
-                downloadManager.forgetProfile(key);
-                var p = root.profiles[key];
-                delete root.profiles[key];
+                downloadManager.forgetProfile(key)
+                var p = root.profiles[key]
+                delete root.profiles[key]
                 if (p)
-                    p.destroy();
+                    p.destroy()
             }
-        });
+        })
     }
     function layoutPanes() {
-        var ids = browserBackend.ready && state.route === "browser" ? (immersiveFullscreenActive ? [fullscreenTabId] : state.mode === "single" ? [state.active_id] : state.panes || []) : [];
-        var w = paneHost.width, h = paneHost.height, gap = ids.length > 1 ? 4 : 0;
-        var cells = [], count = ids.length;
+        var ids = []
+        if (browserBackend.ready && state.route === "browser") {
+            if (immersiveFullscreenActive)
+                ids = [fullscreenTabId]
+            else if (state.mode === "single")
+                ids = [state.active_id]
+            else
+                ids = state.panes || []
+        }
+        var paneWidth = paneHost.width
+        var paneHeight = paneHost.height
+        var gap = ids.length > 1 ? 4 : 0
+        var cells = []
+        var count = ids.length
         if (count === 1)
             cells.push({
                 x: 0,
                 y: 0,
-                width: w,
-                height: h
-            });
+                width: paneWidth,
+                height: paneHeight
+            })
         else if (count === 2) {
-            var ratio = dragRatio >= 0 ? dragRatio : (state.split_ratio || 0.5);
-            var first = Math.round((w - gap) * ratio);
+            var ratio = dragRatio >= 0 ? dragRatio : (state.split_ratio || 0.5)
+            var firstWidth = Math.round((paneWidth - gap) * ratio)
             cells.push({
                 x: 0,
                 y: 0,
-                width: first,
-                height: h
+                width: firstWidth,
+                height: paneHeight
             }, {
-                x: first + gap,
+                x: firstWidth + gap,
                 y: 0,
-                width: w - first - gap,
-                height: h
-            });
+                width: paneWidth - firstWidth - gap,
+                height: paneHeight
+            })
         } else if (count > 2) {
-            var columns = state.mode === "grid" || (count === 4 && w < 900) ? 2 : count;
-            var rows = Math.ceil(count / columns);
-            var cw = (w - gap * (columns - 1)) / columns, ch = (h - gap * (rows - 1)) / rows;
+            var columns = state.mode === "grid" || (count === 4 && paneWidth < 900) ? 2 : count
+            var rows = Math.ceil(count / columns)
+            var cellWidth = (paneWidth - gap * (columns - 1)) / columns
+            var cellHeight = (paneHeight - gap * (rows - 1)) / rows
             for (var i = 0; i < count; i++)
                 cells.push({
-                    x: (i % columns) * (cw + gap),
-                    y: Math.floor(i / columns) * (ch + gap),
-                    width: cw,
-                    height: ch
-                });
+                    x: (i % columns) * (cellWidth + gap),
+                    y: Math.floor(i / columns) * (cellHeight + gap),
+                    width: cellWidth,
+                    height: cellHeight
+                })
         }
-        var nextPipCell = Qt.rect(0, 0, 0, 0);
+        var nextPipCell = Qt.rect(0, 0, 0, 0)
         presentedPaneIds.forEach(function (id) {
             if (ids.indexOf(id) >= 0 || id === pipTabId)
-                return;
-            var surface = root.tabViews[id];
+                return
+            var surface = root.tabViews[id]
             if (surface) {
-                surface.selected = false;
-                surface.visible = false;
+                surface.selected = false
+                surface.visible = false
             }
-        });
+        })
         ids.forEach(function (id, index) {
-            var surface = root.tabViews[id];
+            var surface = root.tabViews[id]
             if (!surface)
-                return;
-            var cell = cells[index];
+                return
+            var cell = cells[index]
             if (id === pipTabId) {
-                nextPipCell = Qt.rect(cell.x, cell.y, cell.width, cell.height);
-                return;
+                nextPipCell = Qt.rect(cell.x, cell.y, cell.width, cell.height)
+                return
             }
-            surface.x = cell.x;
-            surface.y = cell.y;
-            surface.width = Math.max(1, cell.width);
-            surface.height = Math.max(1, cell.height);
-            surface.inPane = count > 1;
-            surface.selected = id === root.state.active_id;
+            surface.x = cell.x
+            surface.y = cell.y
+            surface.width = Math.max(1, cell.width)
+            surface.height = Math.max(1, cell.height)
+            surface.inPane = count > 1
+            surface.selected = id === root.state.active_id
             if (!surface.visible) {
-                surface.visible = true;
-                surface.ensureLoaded(false);
+                surface.visible = true
+                surface.ensureLoaded(false)
             }
-        });
-        pipCell = nextPipCell;
+        })
+        pipCell = nextPipCell
         if (presentedPaneIds.length !== ids.length || presentedPaneIds.some(function (id, i) {
-            return ids[i] !== id;
+            return ids[i] !== id
         }))
-            presentedPaneIds = ids.slice();
+            presentedPaneIds = ids.slice()
     }
     function openWindowRequest(source, request) {
         if (!request.userInitiated) {
-            toast(qsTranslate("OrielUI", "Zablokowano automatyczne wyskakujące okno."));
-            return;
+            toast(qsTranslate("OrielUI", "Zablokowano automatyczne wyskakujące okno."))
+            return
         }
-        var previous = state.active_id;
+        var previous = state.active_id
         var next = act("new_tab", {
             source_id: source.tabId,
             url: "about:blank"
-        });
+        })
         if (!next)
-            return;
-        var destination = tabViews[next.active_id];
+            return
+        var destination = tabViews[next.active_id]
         if (!destination)
-            return;
-        destination.ensureLoaded(true);
-        destination.nativeBlank = true;
-        destination.acceptingPageEvents = true;
-        destination.webView.acceptAsNewWindow(request);
+            return
+        destination.ensureLoaded(true)
+        destination.nativeBlank = true
+        destination.acceptingPageEvents = true
+        destination.webView.acceptAsNewWindow(request)
         if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab)
             act("activate", {
                 id: previous
-            });
+            })
     }
     function isHome(url) {
-        return !url || url === "oriel://newtab" || url === "oriel://home" || url === "glass://newtab" || url === "about:blank";
+        return !url || url === "oriel://newtab" || url === "oriel://home" || url === "glass://newtab" || url === "about:blank"
     }
     function profileName() {
         var profile = (state.profiles || []).find(function (p) {
-            return p.id === root.state.active_profile;
-        });
-        return profile ? profile.name : qsTranslate("OrielUI", "Osobisty");
+            return p.id === root.state.active_profile
+        })
+        return profile ? profile.name : qsTranslate("OrielUI", "Osobisty")
     }
     function spaceName() {
         var space = (state.spaces || []).find(function (s) {
-            return s.id === root.state.active_space;
-        });
-        return space ? space.name : qsTranslate("OrielUI", "Przestrzeń osobista");
+            return s.id === root.state.active_space
+        })
+        return space ? space.name : qsTranslate("OrielUI", "Przestrzeń osobista")
     }
     function addressText() {
         if (state.route !== "browser")
-            return "oriel://" + state.route;
+            return "oriel://" + state.route
         if (activeSurface && activeSurface.nativeBlank && isHome(activeTab.url))
-            return "about:blank";
-        return isHome(activeTab.url) ? "" : activeTab.url || "";
+            return "about:blank"
+        return isHome(activeTab.url) ? "" : activeTab.url || ""
     }
     function isBookmarked(url) {
         return !!url && (state.bookmarks || []).some(function (b) {
-            return b.url === url;
-        });
+            return b.url === url
+        })
     }
     function connectionDescription() {
         if (activeSurface && activeSurface.nativeBlank && isHome(activeTab.url))
-            return qsTranslate("OrielUI", "Okno utworzone przez witrynę (about:blank).");
+            return qsTranslate("OrielUI", "Okno utworzone przez witrynę (about:blank).")
         if (isHome(activeTab.url) || state.route !== "browser")
-            return qsTranslate("OrielUI", "Wewnętrzna strona Oriel");
+            return qsTranslate("OrielUI", "Wewnętrzna strona Oriel")
         if (activeSurface && activeSurface.certificateIssue)
-            return qsTranslate("OrielUI", "Błąd certyfikatu: ") + activeSurface.certificateIssue;
+            return qsTranslate("OrielUI", "Błąd certyfikatu: ") + activeSurface.certificateIssue
         if (/^https:\/\//i.test(activeTab.url || ""))
-            return qsTranslate("OrielUI", "Adres HTTPS. Oriel weryfikuje certyfikat podczas ładowania strony.");
-        return qsTranslate("OrielUI", "Adres HTTP — połączenie nie jest szyfrowane.");
+            return qsTranslate("OrielUI", "Adres HTTPS. Oriel weryfikuje certyfikat podczas ładowania strony.")
+        return qsTranslate("OrielUI", "Adres HTTP — połączenie nie jest szyfrowane.")
     }
     function localSuggestions(query) {
         try {
-            return JSON.parse(browserBackend.localSuggestions(query));
+            return JSON.parse(browserBackend.localSuggestions(query))
         } catch (_) {
-            return [];
+            return []
         }
     }
     function originForUrl(url) {
-        return browserBackend.canonicalOrigin(url || "");
+        return browserBackend.canonicalOrigin(url || "")
     }
     function vaultCall(action, payload, callback) {
-        var id = "vault-" + (++vaultSequence);
+        var id = "vault-" + (++vaultSequence)
         var args = Object.assign({}, payload || {}, {
             request_id: id,
             profile_id: state.active_profile
-        });
+        })
         vaultRequests[id] = {
             profile: state.active_profile,
             callback: callback
-        };
-        browserBackend.vaultCommand(action, JSON.stringify(args));
+        }
+        browserBackend.vaultCommand(action, JSON.stringify(args))
     }
     function vaultResponse(id, raw) {
-        var request = vaultRequests[id];
-        delete vaultRequests[id];
+        var request = vaultRequests[id]
+        delete vaultRequests[id]
         if (!request || request.profile !== state.active_profile)
-            return;
+            return
         try {
-            request.callback(JSON.parse(raw));
+            request.callback(JSON.parse(raw))
         } catch (_) {
-            toast(qsTranslate("OrielUI", "Nie udało się ukończyć operacji sejfu."));
+            toast(qsTranslate("OrielUI", "Nie udało się ukończyć operacji sejfu."))
         }
     }
     function focusAddress() {
         if (focusMode) {
-            focusMode = false;
+            focusMode = false
             Qt.callLater(function () {
-                browserToolbar.focusAddress();
-            });
+                browserToolbar.focusAddress()
+            })
         } else
-            browserToolbar.focusAddress();
+            browserToolbar.focusAddress()
     }
     function focusPage() {
         if (activeSurface && activeSurface.readerActive)
-            return;
+            return
         if (activeWebView)
-            activeWebView.forceActiveFocus();
+            activeWebView.forceActiveFocus()
         else
-            paneHost.forceActiveFocus();
+            paneHost.forceActiveFocus()
     }
     function cycleTabs(direction) {
-        var tabs = visibleTabs();
+        var tabs = visibleTabs()
         if (!tabs.length)
-            return;
+            return
         var current = tabs.findIndex(function (t) {
-            return t.id === root.state.active_id;
-        });
+            return t.id === root.state.active_id
+        })
         act("activate", {
             id: tabs[(current + direction + tabs.length) % tabs.length].id
-        });
+        })
     }
     readonly property bool pageZoomAvailable: !!activeWebView && !!state.active_id && state.route === "browser"
     readonly property int pageZoomPercent: Math.round((activeTab.zoom || 1) * 100)
     readonly property var pageZoomLevels: [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
     function setPageZoomPercent(percent, expectedTabId) {
         if (!pageZoomAvailable || (expectedTabId && state.active_id !== expectedTabId))
-            return false;
+            return false
         if (typeof percent !== "number" || !Number.isFinite(percent) || Math.floor(percent) !== percent || percent < 25 || percent > 500)
-            return false;
+            return false
         if (Math.abs((activeTab.zoom || 1) - percent / 100) < 0.000001)
-            return true;
+            return true
         return !!act("zoom", {
             id: state.active_id,
             value: percent / 100
-        });
+        })
     }
     function stepPageZoom(direction) {
         if (!pageZoomAvailable || (direction !== 1 && direction !== -1))
-            return false;
-        var current = pageZoomPercent;
-        var levels = pageZoomLevels;
+            return false
+        var current = pageZoomPercent
+        var levels = pageZoomLevels
         if (direction > 0) {
             for (var i = 0; i < levels.length; ++i)
                 if (levels[i] > current)
-                    return setPageZoomPercent(levels[i]);
+                    return setPageZoomPercent(levels[i])
         } else {
             for (var j = levels.length - 1; j >= 0; --j)
                 if (levels[j] < current)
-                    return setPageZoomPercent(levels[j]);
+                    return setPageZoomPercent(levels[j])
         }
-        return false;
+        return false
     }
     function showFind() {
         if (!activeWebView)
-            return;
-        findVisible = true;
-        findField.forceActiveFocus();
-        findField.selectAll();
+            return
+        findVisible = true
+        findField.forceActiveFocus()
+        findField.selectAll()
     }
     function searchPage(backward) {
         if (activeWebView)
-            activeWebView.findText(findField.text, backward ? WebEngineView.FindBackward : 0);
+            activeWebView.findText(findField.text, backward ? WebEngineView.FindBackward : 0)
     }
     function toast(text) {
-        toastText = text;
-        toastTimer.restart();
+        toastText = text
+        toastTimer.restart()
     }
     function localFileUrl(path) {
-        return "file://" + path.split("/").map(encodeURIComponent).join("/");
+        return "file://" + path.split("/").map(encodeURIComponent).join("/")
     }
     function localPath(url) {
-        var value = url.toString();
-        return value.startsWith("file:///") ? decodeURIComponent(value.slice(7)) : "";
+        var value = url.toString()
+        return value.startsWith("file:///") ? decodeURIComponent(value.slice(7)) : ""
     }
     function handlePageFullscreen(source, request) {
         if (!request.toggleOn) {
-            request.accept();
+            request.accept()
             if (fullscreenTabId === source.tabId)
-                finishPageFullscreen(true);
-            return;
+                finishPageFullscreen(true)
+            return
         }
         // Never let a background page take over the window or another tab's fullscreen.
         if (!browserBackend.ready || state.route !== "browser" || !source.visible || source.inPictureInPicture || source.tabId !== state.active_id || !source.webView || source.homeShown || source.readerActive || presentedPaneIds.indexOf(source.tabId) < 0 || (pageFullscreen && fullscreenTabId !== source.tabId)) {
-            request.reject();
-            return;
+            request.reject()
+            return
         }
         if (pageFullscreen) {
-            request.accept();
-            return;
+            request.accept()
+            return
         }
         if (pipSurface)
-            closePictureInPicture(false);
+            closePictureInPicture(false)
         if (pipPending)
-            invalidatePipRequest();
-        focusMode = false;
-        beforePageFullscreen = visibility;
-        fullscreenHidesChrome = immersiveWebFullscreen;
-        fullscreenWindowReached = visibility === Window.FullScreen;
-        fullscreenTabId = source.tabId;
-        fullscreenHint = request.origin.toString() + qsTranslate("OrielUI", " — Esc: wyjdź z pełnego ekranu");
-        fullscreenHintTimer.restart();
-        layoutPanes();
-        request.accept();
+            invalidatePipRequest()
+        focusMode = false
+        beforePageFullscreen = visibility
+        fullscreenHidesChrome = immersiveWebFullscreen
+        fullscreenWindowReached = visibility === Window.FullScreen
+        fullscreenTabId = source.tabId
+        fullscreenHint = request.origin.toString() + qsTranslate("OrielUI", " — Esc: wyjdź z pełnego ekranu")
+        fullscreenHintTimer.restart()
+        layoutPanes()
+        request.accept()
         if (visibility !== Window.FullScreen)
-            showFullScreen();
+            showFullScreen()
         // Keep site keyboard shortcuts (including YouTube F) with the live web view.
-        source.webView.forceActiveFocus();
+        source.webView.forceActiveFocus()
     }
     function finishPageFullscreen(restoreWindow) {
         if (!pageFullscreen)
-            return;
-        var previousVisibility = beforePageFullscreen;
-        fullscreenTabId = "";
-        fullscreenHidesChrome = false;
-        fullscreenWindowReached = false;
-        fullscreenHintTimer.stop();
-        fullscreenHint = "";
+            return
+        var previousVisibility = beforePageFullscreen
+        fullscreenTabId = ""
+        fullscreenHidesChrome = false
+        fullscreenWindowReached = false
+        fullscreenHintTimer.stop()
+        fullscreenHint = ""
         if (restoreWindow) {
             if (previousVisibility === Window.Maximized)
-                showMaximized();
+                showMaximized()
             else if (previousVisibility === Window.FullScreen)
-                showFullScreen();
+                showFullScreen()
             else
-                showNormal();
+                showNormal()
         }
-        layoutPanes();
+        layoutPanes()
     }
     function cancelPageFullscreen(restoreWindow) {
         if (!pageFullscreen)
-            return;
-        var owner = tabViews[fullscreenTabId];
-        var view = owner ? owner.webView : null;
-        finishPageFullscreen(restoreWindow);
+            return
+        var owner = tabViews[fullscreenTabId]
+        var view = owner ? owner.webView : null
+        finishPageFullscreen(restoreWindow)
         if (view && view.isFullScreen)
-            view.fullScreenCancelled();
+            view.fullScreenCancelled()
     }
     // macOS may complete the native transition asynchronously. Do not interpret
     // the pre-transition windowed state as a cancellation of a fresh request.
     function pageFullscreenVisibilityChanged() {
         if (!pageFullscreen)
-            return;
+            return
         if (visibility === Window.FullScreen)
-            fullscreenWindowReached = true;
+            fullscreenWindowReached = true
         else if (fullscreenWindowReached && (visibility === Window.Windowed || visibility === Window.Maximized || visibility === Window.Minimized))
-            cancelPageFullscreen(false);
+            cancelPageFullscreen(false)
     }
     onVisibilityChanged: pageFullscreenVisibilityChanged()
     Timer {
@@ -1308,91 +1319,91 @@ ApplicationWindow {
 
     function invalidatePipRequest(keepPrepared) {
         if (pipPending && !keepPrepared) {
-            const pending = tabViews[pipPendingTabId];
+            const pending = tabViews[pipPendingTabId]
             if (pending)
-                pending.restorePip(pipRequest);
+                pending.restorePip(pipRequest)
         }
-        ++pipRequest;
-        pipPending = false;
-        pipPendingTabId = "";
-        pipRequestTimeout.stop();
+        ++pipRequest
+        pipPending = false
+        pipPendingTabId = ""
+        pipRequestTimeout.stop()
     }
     function togglePictureInPicture() {
         if (pipSurface) {
-            closePictureInPicture(true);
-            return;
+            closePictureInPicture(true)
+            return
         }
-        var source = activeSurface;
+        var source = activeSurface
         if (!source || !activeWebView || source.homeShown || source.readerActive || !source.visible || pageFullscreen || pipPending || state.route !== "browser" || source.loadError || source.certificateIssue || !/^https?:\/\//i.test(source.tabState.url || ""))
-            return;
-        var view = source.webView;
-        var url = view.url.toString();
-        var ticket = ++pipRequest;
-        var sourceId = source.tabId;
-        pipPending = true;
-        pipPendingTabId = source.tabId;
-        pipRequestTimeout.restart();
+            return
+        var view = source.webView
+        var url = view.url.toString()
+        var ticket = ++pipRequest
+        var sourceId = source.tabId
+        pipPending = true
+        pipPendingTabId = source.tabId
+        pipRequestTimeout.restart()
         source.preparePip(ticket, function (result) {
             if (ticket !== root.pipRequest || !root.pipPending || root.activeSurface !== source || root.activeWebView !== view || !view || view.url.toString() !== url || root.pageFullscreen || root.state.route !== "browser") {
                 if (root.tabViews[sourceId] === source && source && source.webView === view)
-                    source.restorePip(ticket);
+                    source.restorePip(ticket)
                 if (ticket === root.pipRequest)
-                    root.invalidatePipRequest();
-                return;
+                    root.invalidatePipRequest()
+                return
             }
-            root.invalidatePipRequest(!!(result && result.ok));
+            root.invalidatePipRequest(!!(result && result.ok))
             if (!result || !result.ok) {
-                root.toast(qsTranslate("OrielUI", "Nie znaleziono obsługiwanego filmu w tej karcie."));
-                return;
+                root.toast(qsTranslate("OrielUI", "Nie znaleziono obsługiwanego filmu w tej karcie."))
+                return
             }
-            root.pipSurface = source;
-            root.pipTabId = source.tabId;
-            root.pipPaused = !!result.paused;
-            source.inPictureInPicture = true;
-            source.selected = false;
-            source.inPane = false;
-            pipWindow.prepareWindow(result.aspect);
-            source.parent = pipWindow.videoHost;
-            pipWindow.fitVideo();
-            source.visible = true;
-            root.layoutPanes();
-            pipWindow.show();
-        });
+            root.pipSurface = source
+            root.pipTabId = source.tabId
+            root.pipPaused = !!result.paused
+            source.inPictureInPicture = true
+            source.selected = false
+            source.inPane = false
+            pipWindow.prepareWindow(result.aspect)
+            source.parent = pipWindow.videoHost
+            pipWindow.fitVideo()
+            source.visible = true
+            root.layoutPanes()
+            pipWindow.show()
+        })
     }
     function closePictureInPicture(selectTab) {
         if (pipPending)
-            invalidatePipRequest();
+            invalidatePipRequest()
         if (!pipSurface)
-            return;
-        var source = pipSurface;
-        var id = pipTabId;
-        pipSurface = null;
-        pipTabId = "";
-        pipWindow.hide();
-        source.visible = false;
-        source.parent = paneHost;
-        source.inPictureInPicture = false;
-        source.restorePip(source.pipDocumentTicket);
-        layoutPanes();
+            return
+        var source = pipSurface
+        var id = pipTabId
+        pipSurface = null
+        pipTabId = ""
+        pipWindow.hide()
+        source.visible = false
+        source.parent = paneHost
+        source.inPictureInPicture = false
+        source.restorePip(source.pipDocumentTicket)
+        layoutPanes()
         if (selectTab && visibleTabs().some(function (tab) {
-            return tab.id === id;
+            return tab.id === id
         })) {
             act("activate", {
                 id: id
-            });
+            })
             if (visibility === Window.Minimized)
-                showMaximized();
-            raise();
-            requestActivate();
-            focusPage();
+                showMaximized()
+            raise()
+            requestActivate()
+            focusPage()
         }
     }
     Timer {
         id: pipRequestTimeout
         interval: 5000
         onTriggered: {
-            root.invalidatePipRequest();
-            root.toast(qsTranslate("OrielUI", "Nie udało się otworzyć okna filmu."));
+            root.invalidatePipRequest()
+            root.toast(qsTranslate("OrielUI", "Nie udało się otworzyć okna filmu."))
         }
     }
     PictureInPictureWindow {
@@ -1414,7 +1425,7 @@ ApplicationWindow {
             persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
             Component.onCompleted: PrivacyShield.attach(createdProfile)
             onDownloadRequested: function (download) {
-                downloadManager.accept(download, orielProfileId, orielProfileKey, orielPrivate);
+                downloadManager.accept(download, orielProfileId, orielProfileKey, orielPrivate)
             }
             onDownloadFinished: Qt.callLater(root.cleanPrivateProfiles)
         }
@@ -1435,20 +1446,20 @@ ApplicationWindow {
     onDragRatioChanged: layoutPanes()
     onClosing: function (event) {
         if (shutdownComplete)
-            return;
+            return
         if (!quitConfirmed && downloadManager.activeCount() > 0) {
-            event.accepted = false;
-            browserDialogs.confirmQuit();
-            return;
+            event.accepted = false
+            browserDialogs.confirmQuit()
+            return
         }
         if (browserBackend.ready && !browserBackend.shutdown()) {
-            event.accepted = false;
-            browserDialogs.showSiteInfo(qsTranslate("OrielUI", "Nie udało się zapisać sesji"), UiText.error(browserBackend.errorMessage));
-            return;
+            event.accepted = false
+            browserDialogs.showSiteInfo(qsTranslate("OrielUI", "Nie udało się zapisać sesji"), UiText.error(browserBackend.errorMessage))
+            return
         }
         if (pipSurface || pipPending)
-            closePictureInPicture(false);
-        shutdownComplete = true;
+            closePictureInPicture(false)
+        shutdownComplete = true
     }
 
     Rectangle {
@@ -1471,20 +1482,20 @@ ApplicationWindow {
             // Only the logical sidebar width is animated. Content and every
             // presented web view follow its actual geometry on each frame.
             function retarget() {
-                sidebarMotion.stop();
+                sidebarMotion.stop()
                 if (!browserBackend.ready || !themeTokens.motionEnabled || Math.abs(logicalWidth - targetWidth) < 0.5) {
-                    logicalWidth = targetWidth;
-                    return;
+                    logicalWidth = targetWidth
+                    return
                 }
-                sidebarMotion.from = logicalWidth;
-                sidebarMotion.to = targetWidth;
-                sidebarMotion.start();
+                sidebarMotion.from = logicalWidth
+                sidebarMotion.to = targetWidth
+                sidebarMotion.start()
             }
             onTargetWidthChanged: if (initialized)
                 retarget()
             Component.onCompleted: {
-                logicalWidth = targetWidth;
-                initialized = true;
+                logicalWidth = targetWidth
+                initialized = true
             }
             NumberAnimation {
                 id: sidebarMotion
@@ -1497,7 +1508,7 @@ ApplicationWindow {
                 target: themeTokens
                 function onMotionEnabledChanged() {
                     if (sidebarHost.initialized && !themeTokens.motionEnabled)
-                        sidebarHost.retarget();
+                        sidebarHost.retarget()
                 }
             }
             Sidebar {
@@ -1606,10 +1617,10 @@ ApplicationWindow {
                             onTextEdited: root.searchPage(false)
                             onAccepted: root.searchPage(false)
                             Keys.onEscapePressed: {
-                                root.findVisible = false;
+                                root.findVisible = false
                                 if (root.activeWebView)
-                                    root.activeWebView.findText("");
-                                root.focusPage();
+                                    root.activeWebView.findText("")
+                                root.focusPage()
                             }
                         }
                         Text {
@@ -1634,10 +1645,10 @@ ApplicationWindow {
                             glyph: "close"
                             label: qsTranslate("OrielUI", "Zamknij wyszukiwanie")
                             onClicked: {
-                                root.findVisible = false;
+                                root.findVisible = false
                                 if (root.activeWebView)
-                                    root.activeWebView.findText("");
-                                root.focusPage();
+                                    root.activeWebView.findText("")
+                                root.focusPage()
                             }
                         }
                     }
@@ -1768,19 +1779,19 @@ ApplicationWindow {
                             hoverEnabled: true
                             cursorShape: Qt.SplitHCursor
                             onPressed: {
-                                root.dragRatio = root.state.split_ratio || 0.5;
-                                divider.forceActiveFocus();
+                                root.dragRatio = root.state.split_ratio || 0.5
+                                divider.forceActiveFocus()
                             }
                             onPositionChanged: function (mouse) {
                                 if (pressed)
-                                    root.dragRatio = Math.max(0.15, Math.min(0.85, mapToItem(paneHost, mouse.x, mouse.y).x / Math.max(1, paneHost.width - 4)));
+                                    root.dragRatio = Math.max(0.15, Math.min(0.85, mapToItem(paneHost, mouse.x, mouse.y).x / Math.max(1, paneHost.width - 4)))
                             }
                             onReleased: {
-                                var ratio = root.dragRatio;
+                                var ratio = root.dragRatio
                                 root.act("split_ratio", {
                                     value: ratio
-                                });
-                                root.dragRatio = -1;
+                                })
+                                root.dragRatio = -1
                             }
                             onCanceled: root.dragRatio = -1
                         }
@@ -1952,8 +1963,8 @@ ApplicationWindow {
         sequence: "Ctrl+T"
         enabled: browserBackend.ready
         onActivated: {
-            root.act("new_tab", {});
-            root.focusAddress();
+            root.act("new_tab", {})
+            root.focusAddress()
         }
     }
     Shortcut {
@@ -1962,8 +1973,8 @@ ApplicationWindow {
         onActivated: {
             root.act("new_tab", {
                 private: true
-            });
-            root.focusAddress();
+            })
+            root.focusAddress()
         }
     }
     Shortcut {

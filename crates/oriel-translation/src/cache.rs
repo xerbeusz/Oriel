@@ -158,60 +158,56 @@ impl Cache {
             uuid::Uuid::new_v4().simple()
         ));
         let _cleanup = TemporaryDownload(temporary.clone());
-        let result = async {
+        check_cancelled(cancel)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        }
+        let mut output = options
+            .open(&temporary)
+            .map_err(|error| format!("model_cache_create: {error}"))?;
+        let mut hasher = Sha256::new();
+        let mut total = 0_u64;
+        loop {
             check_cancelled(cancel)?;
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options
-                    .mode(0o600)
-                    .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+            let Some(chunk) = cancellable(cancel, response.chunk())
+                .await?
+                .map_err(|error| format!("model_download_read: {error}"))?
+            else {
+                break;
+            };
+            check_cancelled(cancel)?;
+            total += chunk.len() as u64;
+            if total > model.size || total > MAX_MODEL_BYTES {
+                return Err("model_download_size_limit".into());
             }
-            let mut output = options
-                .open(&temporary)
-                .map_err(|error| format!("model_cache_create: {error}"))?;
-            let mut hasher = Sha256::new();
-            let mut total = 0_u64;
-            loop {
-                check_cancelled(cancel)?;
-                let Some(chunk) = cancellable(cancel, response.chunk())
-                    .await?
-                    .map_err(|error| format!("model_download_read: {error}"))?
-                else {
-                    break;
-                };
-                check_cancelled(cancel)?;
-                total += chunk.len() as u64;
-                if total > model.size || total > MAX_MODEL_BYTES {
-                    return Err("model_download_size_limit".into());
-                }
-                hasher.update(&chunk);
-                check_cancelled(cancel)?;
-                output
-                    .write_all(&chunk)
-                    .map_err(|error| format!("model_cache_write: {error}"))?;
-            }
-            if total != model.size || format!("{:x}", hasher.finalize()) != model.sha256 {
-                return Err("model_download_integrity_failed".into());
-            }
+            hasher.update(&chunk);
             check_cancelled(cancel)?;
             output
-                .sync_all()
-                .map_err(|error| format!("model_cache_sync: {error}"))?;
-            drop(output);
-            check_cancelled(cancel)?;
-            fs::rename(&temporary, self.path(model))
-                .map_err(|error| format!("model_cache_commit: {error}"))?;
-            #[cfg(unix)]
-            File::open(&self.root)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|error| format!("model_cache_sync: {error}"))?;
-            Ok(())
+                .write_all(&chunk)
+                .map_err(|error| format!("model_cache_write: {error}"))?;
         }
-        .await;
-        result
+        if total != model.size || format!("{:x}", hasher.finalize()) != model.sha256 {
+            return Err("model_download_integrity_failed".into());
+        }
+        check_cancelled(cancel)?;
+        output
+            .sync_all()
+            .map_err(|error| format!("model_cache_sync: {error}"))?;
+        drop(output);
+        check_cancelled(cancel)?;
+        fs::rename(&temporary, self.path(model))
+            .map_err(|error| format!("model_cache_commit: {error}"))?;
+        #[cfg(unix)]
+        File::open(&self.root)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| format!("model_cache_sync: {error}"))?;
+        Ok(())
     }
 }
 

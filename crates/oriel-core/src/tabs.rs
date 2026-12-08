@@ -34,11 +34,8 @@ impl Core {
         let private =
             source.map(|t| t.private).unwrap_or(false) || requested_private.unwrap_or(false);
         let container = optional_string(args, "container_id")?
-            .unwrap_or_else(|| {
-                source
-                    .map(|t| t.container_id.as_str())
-                    .unwrap_or(&profile.default_container)
-            })
+            .or_else(|| source.map(|tab| tab.container_id.as_str()))
+            .unwrap_or(&profile.default_container)
             .to_owned();
         if Uuid::parse_str(&container).is_err() {
             return Err("Nieprawidłowy identyfikator kontenera.".into());

@@ -21,29 +21,22 @@ Item {
     readonly property int requestState: request ? request.state : -1
     readonly property var contextView: pageSurface.webView
     readonly property string contextAddress: contextView ? contextView.url.toString() : ""
-    readonly property bool contextAllowed: !!pageSurface.webView && pageSurface.visible && pageSurface.selected &&
-        app.state.route === "browser" && app.state.active_id === pageSurface.tabId &&
-        app.state.active_profile === pageSurface.tabState.profile_id && !pageSurface.homeShown &&
-        !pageSurface.readerActive && !pageSurface.inPictureInPicture && !app.pageFullscreen &&
-        !pageSurface.loadError && !pageSurface.certificateIssue
+    readonly property bool contextAllowed: !!pageSurface.webView && pageSurface.visible && pageSurface.selected && app.state.route === "browser" && app.state.active_id === pageSurface.tabId && app.state.active_profile === pageSurface.tabState.profile_id && !pageSurface.homeShown && !pageSurface.readerActive && !pageSurface.inPictureInPicture && !app.pageFullscreen && !pageSurface.loadError && !pageSurface.certificateIssue
 
     function current() {
-        return !!request && contextAllowed && pageSurface.webView === boundView &&
-            pageSurface.webView.url.toString() === boundAddress &&
-            pageSurface.tabState.profile_id === boundProfile &&
-            pageSurface.tabState.container_id === boundContainer &&
-            !!pageSurface.tabState.private === boundPrivate
+        return !!request && contextAllowed && pageSurface.webView === boundView && pageSurface.webView.url.toString() === boundAddress && pageSurface.tabState.profile_id === boundProfile && pageSurface.tabState.container_id === boundContainer && !!pageSurface.tabState.private === boundPrivate
     }
     function terminal(value) {
-        return value === WebEngineWebAuthUxRequest.WebAuthUxState.Completed ||
-            value === WebEngineWebAuthUxRequest.WebAuthUxState.Cancelled
+        return value === WebEngineWebAuthUxRequest.WebAuthUxState.Completed || value === WebEngineWebAuthUxRequest.WebAuthUxState.Cancelled
     }
     function begin(value) {
-        if (!value) return
-        if (value === request) return
-        if (terminal(value.state)) return
-        if (request || !contextAllowed || !app.active ||
-            !app.originForUrl(pageSurface.webView.url.toString()).startsWith("https://")) {
+        if (!value)
+            return
+        if (value === request)
+            return
+        if (terminal(value.state))
+            return
+        if (request || !contextAllowed || !app.active || !app.originForUrl(pageSurface.webView.url.toString()).startsWith("https://")) {
             value.cancel()
             return
         }
@@ -68,46 +61,60 @@ Item {
         failureReason = -1
         pin.text = ""
         pinConfirmation.text = ""
-        if (dialog.visible) dialog.close()
+        if (dialog.visible)
+            dialog.close()
     }
     function cancel() {
-        if (!request && !boundView) return
+        if (!request && !boundView)
+            return
         const previous = request
         finish()
-        if (previous && !terminal(previous.state)) previous.cancel()
+        if (previous && !terminal(previous.state))
+            previous.cancel()
     }
     function refresh() {
-        if (!request || terminal(request.state)) { finish(); return }
-        if (!current()) { cancel(); return }
+        if (!request || terminal(request.state)) {
+            finish()
+            return
+        }
+        if (!current()) {
+            cancel()
+            return
+        }
         // Qt declares these request properties CONSTANT. Snapshot them on every
         // state signal, even CollectPin -> CollectPin, so retries update the UI.
         if (requestState === WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin) {
             const details = request.pinRequest
-            pinDetails = { reason: details.reason, error: details.error,
-                minPinLength: details.minPinLength, remainingAttempts: details.remainingAttempts }
-        } else pinDetails = null
-        accountNames = requestState === WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount ?
-            Array.prototype.slice.call(request.userNames) : []
-        failureReason = requestState === WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed ?
-            request.requestFailureReason : -1
+            pinDetails = {
+                reason: details.reason,
+                error: details.error,
+                minPinLength: details.minPinLength,
+                remainingAttempts: details.remainingAttempts
+            }
+        } else
+            pinDetails = null
+        accountNames = requestState === WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount ? Array.prototype.slice.call(request.userNames) : []
+        failureReason = requestState === WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed ? request.requestFailureReason : -1
         responding = false
         pin.text = ""
         pinConfirmation.text = ""
-        if (!dialog.visible) dialog.open()
+        if (!dialog.visible)
+            dialog.open()
         if (requestState === WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin)
-            Qt.callLater(function() { if (controller.current() && pin.visible) pin.forceActiveFocus() })
+            Qt.callLater(function () {
+                if (controller.current() && pin.visible)
+                    pin.forceActiveFocus()
+            })
     }
     function choose(name) {
-        if (!current() || !app.active || responding ||
-            requestState !== WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount ||
-            Array.prototype.indexOf.call(request.userNames, name) < 0) return
+        if (!current() || !app.active || responding || requestState !== WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount || Array.prototype.indexOf.call(request.userNames, name) < 0)
+            return
         responding = true
         request.setSelectedAccount(name)
     }
     function sendPin() {
-        if (!current() || !app.active || responding ||
-            requestState !== WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin ||
-            !pinReady()) return
+        if (!current() || !app.active || responding || requestState !== WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin || !pinReady())
+            return
         const value = pin.text
         pin.text = ""
         pinConfirmation.text = ""
@@ -115,24 +122,27 @@ Item {
         request.setPin(value)
     }
     function settingPin() {
-        return !!pinDetails && (pinDetails.reason === WebEngineWebAuthUxRequest.PinEntryReason.Set ||
-            pinDetails.reason === WebEngineWebAuthUxRequest.PinEntryReason.Change)
+        return !!pinDetails && (pinDetails.reason === WebEngineWebAuthUxRequest.PinEntryReason.Set || pinDetails.reason === WebEngineWebAuthUxRequest.PinEntryReason.Change)
     }
     function validPin(value) {
-        if (!pinDetails || !value || value.charCodeAt(value.length - 1) === 0) return false
+        if (!pinDetails || !value || value.charCodeAt(value.length - 1) === 0)
+            return false
         // Match Chromium's device::pin::ValidatePIN: at least four Unicode
         // code points, minPinLength UTF-8 bytes and at most 63 UTF-8 bytes.
         // encodeURIComponent also rejects unpaired UTF-16 surrogates.
         try {
             const bytes = encodeURIComponent(value).replace(/%[0-9A-F]{2}/g, "x").length
             return Array.from(value).length >= 4 && bytes >= Math.max(1, pinDetails.minPinLength) && bytes <= 63
-        } catch (_) { return false }
+        } catch (_) {
+            return false
+        }
     }
     function pinReady() {
         return validPin(pin.text) && (!settingPin() || pin.text === pinConfirmation.text)
     }
     function pinPrompt() {
-        if (!pinDetails) return ""
+        if (!pinDetails)
+            return ""
         if (pinDetails.reason === WebEngineWebAuthUxRequest.PinEntryReason.Set)
             return qsTranslate("OrielUI", "Ustaw PIN klucza bezpieczeństwa")
         if (pinDetails.reason === WebEngineWebAuthUxRequest.PinEntryReason.Change)
@@ -140,7 +150,8 @@ Item {
         return qsTranslate("OrielUI", "Wpisz PIN klucza bezpieczeństwa")
     }
     function pinErrorMessage() {
-        if (!pinDetails) return ""
+        if (!pinDetails)
+            return ""
         switch (pinDetails.error) {
         case WebEngineWebAuthUxRequest.PinEntryError.InternalUvLocked:
             return qsTranslate("OrielUI", "Weryfikacja biometryczna klucza jest zablokowana. Wpisz jego PIN.")
@@ -152,18 +163,17 @@ Item {
             return qsTranslate("OrielUI", "PIN zawiera niedozwolone znaki lub jest za długi.")
         case WebEngineWebAuthUxRequest.PinEntryError.SameAsCurrentPin:
             return qsTranslate("OrielUI", "Nowy PIN musi się różnić od dotychczasowego.")
-        default: return ""
+        default:
+            return ""
         }
     }
     function pinAttemptsMessage() {
-        if (!pinDetails || pinDetails.reason !== WebEngineWebAuthUxRequest.PinEntryReason.Challenge ||
-            pinDetails.remainingAttempts < 0) return ""
+        if (!pinDetails || pinDetails.reason !== WebEngineWebAuthUxRequest.PinEntryReason.Challenge || pinDetails.remainingAttempts < 0)
+            return ""
         return qsTranslate("OrielUI", "Pozostałe próby PIN: %1").arg(pinDetails.remainingAttempts)
     }
     function waitingForAuthenticator() {
-        return requestState === WebEngineWebAuthUxRequest.WebAuthUxState.NotStarted ||
-            requestState === WebEngineWebAuthUxRequest.WebAuthUxState.Discovery ||
-            requestState === WebEngineWebAuthUxRequest.WebAuthUxState.FinishTokenCollection
+        return requestState === WebEngineWebAuthUxRequest.WebAuthUxState.NotStarted || requestState === WebEngineWebAuthUxRequest.WebAuthUxState.Discovery || requestState === WebEngineWebAuthUxRequest.WebAuthUxState.FinishTokenCollection
     }
     function statusMessage() {
         if (requestState === WebEngineWebAuthUxRequest.WebAuthUxState.Discovery)
@@ -173,7 +183,8 @@ Item {
         return qsTranslate("OrielUI", "Oczekiwanie na klucz bezpieczeństwa…")
     }
     function failureMessage() {
-        if (!request) return ""
+        if (!request)
+            return ""
         switch (failureReason) {
         case WebEngineWebAuthUxRequest.RequestFailureReason.Timeout:
             return qsTranslate("OrielUI", "Upłynął czas oczekiwania na klucz bezpieczeństwa.")
@@ -205,21 +216,27 @@ Item {
         }
     }
     function retry() {
-        if (!current() || !app.active || responding ||
-            requestState !== WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed) return
+        if (!current() || !app.active || responding || requestState !== WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed)
+            return
         responding = true
         request.retry()
     }
-    readonly property string contextKey: String(pageSurface.tabState.profile_id) + ":" +
-        String(pageSurface.tabState.container_id) + ":" + String(!!pageSurface.tabState.private)
-    onContextAllowedChanged: if (!contextAllowed && request) cancel()
-    onContextKeyChanged: if (request && !current()) cancel()
-    onContextViewChanged: if (request && !current()) cancel()
-    onContextAddressChanged: if (request && !current()) cancel()
-    onRequestChanged: if (!request && boundView) finish()
+    readonly property string contextKey: String(pageSurface.tabState.profile_id) + ":" + String(pageSurface.tabState.container_id) + ":" + String(!!pageSurface.tabState.private)
+    onContextAllowedChanged: if (!contextAllowed && request)
+        cancel()
+    onContextKeyChanged: if (request && !current())
+        cancel()
+    onContextViewChanged: if (request && !current())
+        cancel()
+    onContextAddressChanged: if (request && !current())
+        cancel()
+    onRequestChanged: if (!request && boundView)
+        finish()
     Connections {
         target: controller.request
-        function onStateChanged(state) { controller.refresh() }
+        function onStateChanged(state) {
+            controller.refresh()
+        }
     }
     Component.onDestruction: {
         const previous = request
@@ -227,7 +244,8 @@ Item {
         request = null
         pin.text = ""
         pinConfirmation.text = ""
-        if (previous && !terminal(previous.state)) previous.cancel()
+        if (previous && !terminal(previous.state))
+            previous.cancel()
     }
     OrielDialog {
         id: dialog
@@ -241,7 +259,8 @@ Item {
         closePolicy: Popup.CloseOnEscape
         standardButtons: Dialog.Cancel
         onRejected: controller.cancel()
-        onClosed: if (controller.request) controller.cancel()
+        onClosed: if (controller.request)
+            controller.cancel()
         contentItem: ColumnLayout {
             spacing: 12
             Label {
@@ -294,8 +313,10 @@ Item {
                 maximumLength: 63
                 enabled: controller.app.active && !controller.responding
                 onAccepted: {
-                    if (controller.settingPin()) pinConfirmation.forceActiveFocus()
-                    else controller.sendPin()
+                    if (controller.settingPin())
+                        pinConfirmation.forceActiveFocus()
+                    else
+                        controller.sendPin()
                 }
             }
             OrielField {

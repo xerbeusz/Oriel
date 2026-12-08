@@ -11,16 +11,26 @@ Button {
     readonly property bool colored: enabled && (selected || hovered || down)
     readonly property color glyphAccent: {
         switch (glyph) {
-        case "home": return "#87B5E5"
-        case "bookmark": return "#E5C478"
-        case "history": return "#B5A0E1"
-        case "download": return "#89C9A3"
-        case "key": return "#DCA18B"
-        case "plus": return "#83C9CF"
-        case "folder": return "#D6B87D"
-        case "star": return "#E5C478"
-        case "settings": return "#A4B5CB"
-        default: return motionTheme.sidebarText
+        case "home":
+            return "#87B5E5"
+        case "bookmark":
+            return "#E5C478"
+        case "history":
+            return "#B5A0E1"
+        case "download":
+            return "#89C9A3"
+        case "key":
+            return "#DCA18B"
+        case "plus":
+            return "#83C9CF"
+        case "folder":
+            return "#D6B87D"
+        case "star":
+            return "#E5C478"
+        case "settings":
+            return "#A4B5CB"
+        default:
+            return motionTheme.sidebarText
         }
     }
     property var frameRegionStyle: null
@@ -50,7 +60,10 @@ Button {
         border.color: control.frameRegionStyle && !control.colored ? control.frameIdleInk : control.motionTheme.customShellActive ? control.motionTheme.readableOn(control.motionTheme.accent, control.displayedBackground) : control.motionTheme.accent
         Behavior on color {
             enabled: control.motionTheme.motionEnabled && !control.motionTheme.orielGradientAnimating
-            ColorAnimation { duration: control.motionTheme.selectionDuration; easing.type: Easing.OutCubic }
+            ColorAnimation {
+                duration: control.motionTheme.selectionDuration
+                easing.type: Easing.OutCubic
+            }
         }
     }
     contentItem: Item {
@@ -59,7 +72,8 @@ Button {
             id: navGlyphShadow
             name: control.glyph
             tint: "#000000"
-            width: navGlyph.width; height: navGlyph.height
+            width: navGlyph.width
+            height: navGlyph.height
             anchors.left: navGlyph.left
             anchors.verticalCenter: navGlyph.verticalCenter
             anchors.verticalCenterOffset: 1.5
@@ -85,20 +99,31 @@ Button {
             transformOrigin: Item.Center
             Behavior on scale {
                 enabled: control.enabled && control.motionTheme.motionEnabled
-                NumberAnimation { duration: control.motionTheme.selectionDuration; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    duration: control.motionTheme.selectionDuration
+                    easing.type: Easing.OutCubic
+                }
             }
             property real orielHoverShadow: control.enabled && control.hovered ? 0.32 : 0.0
             Behavior on orielHoverShadow {
                 enabled: control.enabled && control.motionTheme.motionEnabled
-                NumberAnimation { duration: control.motionTheme.selectionDuration; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    duration: control.motionTheme.selectionDuration
+                    easing.type: Easing.OutCubic
+                }
             }
             tint: control.colored ? control.displayedAccent : control.frameRegionStyle ? control.frameIdleInk : control.motionTheme.sidebarMuted
             Behavior on tint {
                 enabled: control.motionTheme.motionEnabled && !control.motionTheme.orielGradientAnimating
-                ColorAnimation { duration: control.motionTheme.selectionDuration; easing.type: Easing.OutCubic }
+                ColorAnimation {
+                    duration: control.motionTheme.selectionDuration
+                    easing.type: Easing.OutCubic
+                }
             }
-            width: 16; height: 16
-            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            height: 16
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
         }
         Text {
             clip: true
@@ -112,7 +137,10 @@ Button {
             color: control.colored ? control.displayedAccent : control.frameIdleInk
             Behavior on color {
                 enabled: control.motionTheme.motionEnabled && !control.motionTheme.orielGradientAnimating
-                ColorAnimation { duration: control.motionTheme.selectionDuration; easing.type: Easing.OutCubic }
+                ColorAnimation {
+                    duration: control.motionTheme.selectionDuration
+                    easing.type: Easing.OutCubic
+                }
             }
             font.pixelSize: 13
             font.weight: control.colored ? Font.Bold : Font.DemiBold

@@ -63,7 +63,9 @@ def metadata(qt_version, webengine_version, host):
         "linux": ("linux_x64", "x86_64", "linux_gcc_64"),
         "mac": ("mac_x64", "clang_64", "clang_64"),
     }[host]
-    folder = f"{BASE}/{os_directory}/extensions/qtwebengine/{qt_digits}/{engine_digits}/{extension_arch}"
+    folder = (
+        f"{BASE}/{os_directory}/extensions/qtwebengine/{qt_digits}/{engine_digits}/{extension_arch}"
+    )
     xml_url = folder + "/Updates.xml"
     expected = checksum(xml_url)
     content = fetch(xml_url)
@@ -71,14 +73,20 @@ def metadata(qt_version, webengine_version, host):
         raise RuntimeError("The Qt WebEngine metadata failed its SHA-256 check")
     document = ET.fromstring(content)
     name = f"extensions.qtwebengine.{qt_digits}.{engine_digits}.{package_arch}"
-    matches = [entry for entry in document.findall("PackageUpdate") if entry.findtext("Name") == name]
+    matches = [
+        entry for entry in document.findall("PackageUpdate") if entry.findtext("Name") == name
+    ]
     if len(matches) != 1:
         raise RuntimeError(f"Expected one exact WebEngine runtime package: {name}")
     package = matches[0]
     version = package.findtext("Version", "")
     if not re.fullmatch(r"[0-9A-Za-z.+_-]+", version):
         raise RuntimeError("Unexpected package version in official metadata")
-    archives = [entry.strip() for entry in package.findtext("DownloadableArchives", "").split(",") if entry.strip()]
+    archives = [
+        entry.strip()
+        for entry in package.findtext("DownloadableArchives", "").split(",")
+        if entry.strip()
+    ]
     if not archives:
         raise RuntimeError("The selected WebEngine runtime package has no archives")
     extract_names = set()
@@ -97,7 +105,7 @@ def metadata(qt_version, webengine_version, host):
     expected_prefix = f"@TargetDir@/{qt_version}/"
     if not destination.startswith(expected_prefix):
         raise RuntimeError("Qt WebEngine metadata targets a different SDK version")
-    install_arch = destination[len(expected_prefix):]
+    install_arch = destination[len(expected_prefix) :]
     if not install_arch or "/" in install_arch or install_arch in {".", ".."}:
         raise RuntimeError("Unexpected platform directory in Qt metadata")
     result = []
@@ -107,10 +115,15 @@ def metadata(qt_version, webengine_version, host):
         url = f"{folder}/{name}/{version}{archive}"
         result.append({"name": archive, "url": url, "sha256": checksum(url)})
     return {
-        "qt_version": qt_version, "webengine_version": webengine_version,
-        "host": host, "package_arch": package_arch, "install_arch": install_arch,
-        "metadata_url": xml_url, "metadata_sha256": expected,
-        "package": name, "archives": result,
+        "qt_version": qt_version,
+        "webengine_version": webengine_version,
+        "host": host,
+        "package_arch": package_arch,
+        "install_arch": install_arch,
+        "metadata_url": xml_url,
+        "metadata_sha256": expected,
+        "package": name,
+        "archives": result,
     }
 
 
@@ -122,7 +135,10 @@ def download(archive, cache):
     print(f"Downloading verified Qt archive: {archive['name']}", flush=True)
     digest = hashlib.sha256()
     try:
-        with urllib.request.urlopen(archive["url"], timeout=90) as response, temporary.open("wb") as output:
+        with (
+            urllib.request.urlopen(archive["url"], timeout=90) as response,
+            temporary.open("wb") as output,
+        ):
             for chunk in iter(lambda: response.read(1024 * 1024), b""):
                 output.write(chunk)
                 digest.update(chunk)
@@ -141,7 +157,9 @@ def install(manifest, qt_root, cache):
     from aqt.updater import Updater
 
     if qt_root.name != manifest["install_arch"] or qt_root.parent.name != manifest["qt_version"]:
-        raise RuntimeError("Use an aqt SDK path ending with <Qt version>/<platform>; refusing to alter another Qt installation")
+        raise RuntimeError(
+            "Use an aqt SDK path ending with <Qt version>/<platform>; refusing to alter another Qt installation"
+        )
     qmake = qt_root / "bin/qmake"
     if not qmake.is_file():
         raise RuntimeError(f"Install the base Qt SDK first; missing {qmake}")
@@ -156,17 +174,28 @@ def install(manifest, qt_root, cache):
             for name in source.getnames():
                 normalized = name.replace("\\", "/")
                 member = PurePosixPath(normalized)
-                if member.is_absolute() or ".." in member.parts or re.match(r"^[A-Za-z]:", normalized):
+                if (
+                    member.is_absolute()
+                    or ".." in member.parts
+                    or re.match(r"^[A-Za-z]:", normalized)
+                ):
                     raise RuntimeError("Unsafe path in Qt archive")
             source.extractall(path=qt_root)
     Settings.load_settings()
-    target = TargetConfig(manifest["qt_version"], "desktop", manifest["package_arch"], manifest["host"])
+    target = TargetConfig(
+        manifest["qt_version"], "desktop", manifest["package_arch"], manifest["host"]
+    )
     Updater.update(target, qt_root.parent.parent, None)
     required = qt_root / "lib/cmake/Qt6WebEngineQuick/Qt6WebEngineQuickConfig.cmake"
     if not required.is_file():
         raise RuntimeError("WebEngine archives extracted, but the WebEngineQuick SDK is missing")
-    (qt_root / "oriel-webengine-install.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Installed Qt WebEngine {manifest['webengine_version']} for Qt {manifest['qt_version']}", flush=True)
+    (qt_root / "oriel-webengine-install.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        f"Installed Qt WebEngine {manifest['webengine_version']} for Qt {manifest['qt_version']}",
+        flush=True,
+    )
 
 
 def main():
@@ -176,7 +205,11 @@ def main():
     parser.add_argument("--webengine-version", default="6.140.0")
     parser.add_argument("--host", choices=("mac", "linux"))
     parser.add_argument("--cache-dir", type=Path)
-    parser.add_argument("--dry-run", action="store_true", help="Verify official metadata and print archive URLs; do not install")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Verify official metadata and print archive URLs; do not install",
+    )
     arguments = parser.parse_args()
     for value in (arguments.qt_version, arguments.webengine_version):
         if not re.fullmatch(r"\d+\.\d+\.\d+", value):
@@ -187,7 +220,9 @@ def main():
         parser.error("Only macOS and Linux x86_64 SDKs are supported")
     if not arguments.dry_run:
         if host != native_host:
-            parser.error("Install the SDK on its native host; cross-host metadata can be inspected with --dry-run")
+            parser.error(
+                "Install the SDK on its native host; cross-host metadata can be inspected with --dry-run"
+            )
         if host == "linux" and platform.machine() not in {"x86_64", "AMD64"}:
             parser.error("The Linux SDK route currently supports x86_64 only")
         if arguments.qt_root is None:
@@ -206,6 +241,12 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (RuntimeError, OSError, ET.ParseError, subprocess.CalledProcessError, ImportError) as error:
+    except (
+        RuntimeError,
+        OSError,
+        ET.ParseError,
+        subprocess.CalledProcessError,
+        ImportError,
+    ) as error:
         print(f"Qt WebEngine installation failed: {error}", file=sys.stderr)
         sys.exit(1)

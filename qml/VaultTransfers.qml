@@ -13,9 +13,20 @@ Item {
     property bool busy: false
     signal transferFinished(string operation, var result)
     signal transferFailed(string message)
-    function importLegacy() { operation = "import"; openFile.title = qsTranslate("OrielUI", "Importuj stary sejf GLASS"); openFile.open() }
-    function importCodes() { operation = "codes_import"; openFile.title = qsTranslate("OrielUI", "Importuj zaszyfrowaną kopię kodów 2FA"); openFile.open() }
-    function exportCodes() { operation = "codes_export"; saveFile.open() }
+    function importLegacy() {
+        operation = "import"
+        openFile.title = qsTranslate("OrielUI", "Importuj stary sejf GLASS")
+        openFile.open()
+    }
+    function importCodes() {
+        operation = "codes_import"
+        openFile.title = qsTranslate("OrielUI", "Importuj zaszyfrowaną kopię kodów 2FA")
+        openFile.open()
+    }
+    function exportCodes() {
+        operation = "codes_export"
+        saveFile.open()
+    }
     function clearSensitive() {
         transferPassword.text = ""
         passwordAgain.text = ""
@@ -24,7 +35,10 @@ Item {
         openFile.close()
         saveFile.close()
     }
-    Component.onDestruction: { transferPassword.text = ""; passwordAgain.text = "" }
+    Component.onDestruction: {
+        transferPassword.text = ""
+        passwordAgain.text = ""
+    }
     function requestPassword(path) {
         selectedPath = path
         transferPassword.text = ""
@@ -48,8 +62,8 @@ Item {
         onAccepted: transfer.requestPassword(transfer.app.localPath(selectedFile))
     }
     OrielDialog {
-        app: transfer.app
         id: passwordDialog
+        app: transfer.app
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(500, transfer.app.width - 40)
@@ -57,30 +71,70 @@ Item {
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         function updateButton() {
-            if (!visible) return
-            standardButton(Dialog.Ok).enabled = transfer.operation === "codes_export"
-                ? transferPassword.text.length >= 16 && transferPassword.text === passwordAgain.text
-                : transferPassword.text.length > 0
+            if (!visible)
+                return
+            standardButton(Dialog.Ok).enabled = transfer.operation === "codes_export" ? transferPassword.text.length >= 16 && transferPassword.text === passwordAgain.text : transferPassword.text.length > 0
         }
-        onOpened: { transferPassword.forceActiveFocus(); updateButton() }
+        onOpened: {
+            transferPassword.forceActiveFocus()
+            updateButton()
+        }
         onAccepted: {
             var kind = transfer.operation
             transfer.busy = true
-            transfer.app.vaultCall(kind, {path:transfer.selectedPath,password:transferPassword.text}, function(result) {
+            transfer.app.vaultCall(kind, {
+                path: transfer.selectedPath,
+                password: transferPassword.text
+            }, function (result) {
                 transfer.busy = false
-                if (result.ok) transfer.transferFinished(kind, result)
-                else transfer.transferFailed(UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się przenieść danych sejfu."))
+                if (result.ok)
+                    transfer.transferFinished(kind, result)
+                else
+                    transfer.transferFailed(UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się przenieść danych sejfu."))
             })
             transferPassword.text = ""
             passwordAgain.text = ""
         }
-        onClosed: { transferPassword.text = ""; passwordAgain.text = "" }
+        onClosed: {
+            transferPassword.text = ""
+            passwordAgain.text = ""
+        }
         contentItem: ColumnLayout {
             spacing: 12
-            Label { Layout.fillWidth: true; text: transfer.selectedPath; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere; color: transfer.app.theme.muted; font.pixelSize: 12 }
-            Label { Layout.fillWidth: true; text: transfer.operation === "codes_export" ? qsTranslate("OrielUI", "Wybierz osobne hasło do zaszyfrowanej kopii — co najmniej 16 znaków. Będzie potrzebne przy imporcie.") : transfer.operation === "import" ? qsTranslate("OrielUI", "Wpisy zostaną odszyfrowane hasłem starego sejfu i zapisane w otwartym profilu Oriel.") : qsTranslate("OrielUI", "Wpisz hasło użyte przy tworzeniu tej kopii."); wrapMode: Text.WordWrap }
-            OrielField { motionTheme: transfer.app.theme; id: transferPassword; Layout.fillWidth: true; placeholderText: qsTranslate("OrielUI", "Hasło"); echoMode: TextInput.Password; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase; Accessible.name: qsTranslate("OrielUI", "Hasło kopii lub sejfu"); onTextChanged: passwordDialog.updateButton() }
-            OrielField { motionTheme: transfer.app.theme; id: passwordAgain; visible: transfer.operation === "codes_export"; Layout.fillWidth: true; placeholderText: qsTranslate("OrielUI", "Powtórz hasło"); echoMode: TextInput.Password; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase; Accessible.name: qsTranslate("OrielUI", "Powtórz hasło kopii"); onTextChanged: passwordDialog.updateButton() }
+            Label {
+                Layout.fillWidth: true
+                text: transfer.selectedPath
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                color: transfer.app.theme.muted
+                font.pixelSize: 12
+            }
+            Label {
+                Layout.fillWidth: true
+                text: transfer.operation === "codes_export" ? qsTranslate("OrielUI", "Wybierz osobne hasło do zaszyfrowanej kopii — co najmniej 16 znaków. Będzie potrzebne przy imporcie.") : transfer.operation === "import" ? qsTranslate("OrielUI", "Wpisy zostaną odszyfrowane hasłem starego sejfu i zapisane w otwartym profilu Oriel.") : qsTranslate("OrielUI", "Wpisz hasło użyte przy tworzeniu tej kopii.")
+                wrapMode: Text.WordWrap
+            }
+            OrielField {
+                id: transferPassword
+                motionTheme: transfer.app.theme
+                Layout.fillWidth: true
+                placeholderText: qsTranslate("OrielUI", "Hasło")
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                Accessible.name: qsTranslate("OrielUI", "Hasło kopii lub sejfu")
+                onTextChanged: passwordDialog.updateButton()
+            }
+            OrielField {
+                id: passwordAgain
+                motionTheme: transfer.app.theme
+                visible: transfer.operation === "codes_export"
+                Layout.fillWidth: true
+                placeholderText: qsTranslate("OrielUI", "Powtórz hasło")
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                Accessible.name: qsTranslate("OrielUI", "Powtórz hasło kopii")
+                onTextChanged: passwordDialog.updateButton()
+            }
         }
     }
 }

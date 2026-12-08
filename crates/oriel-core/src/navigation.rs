@@ -47,13 +47,7 @@ pub fn normalize_input(input: &str, engine: &str) -> Result<String, String> {
     if input.starts_with("//") {
         return canonical_page_url(&format!("https:{input}"));
     }
-    let host_part = input
-        .split('/')
-        .next()
-        .unwrap_or(input)
-        .split('?')
-        .next()
-        .unwrap_or(input);
+    let host_part = input.split(['/', '?']).next().unwrap_or(input);
     let local = host_part == "localhost"
         || host_part.starts_with("localhost:")
         || host_part.starts_with("[");
