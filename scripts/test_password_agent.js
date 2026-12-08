@@ -120,7 +120,7 @@ function fixture(formAttrs = {method:'post'}, userAttrs = {id:'u',autocomplete:'
         origin,form_key:result.login.key,username,password,automatic:true,...overrides}));
     const advance = (ms,runTimers=true) => { now += ms;if(runTimers)flush(); };
     return {agent,document,window,body,form,u,p,button,others,Element,scan,emit,type,enter,flush,fill,advance,
-        bridgeCalls,usernameBridgeCalls,location:world.location,connectBridge:()=>connectBridge?.()};
+        bridgeCalls,usernameBridgeCalls,location:world.location,connectBridge:()=>connectBridge?.(),now:()=>now};
 }
 function assertCandidate(result) {
     assert.equal(result.candidate?.username,username);
@@ -281,9 +281,10 @@ test('username handoff rejects wrong scope, origin, document, expiry and disable
     const stage={documentId:'previous-document',username,submitted:Date.now()-100};
     for (const change of [h=>{h.token='foreign';},h=>{h.origin='https://foreign.test';},
         h=>{h.documentId='unverified';},h=>{h.sourceDocumentId=h.documentId;},
-        h=>{h.expires=Date.now()-1;},h=>{h.expires=h.submitted+120001;},h=>{h.submitted=Date.now()+10000;}]) {
+        (h,f)=>{h.expires=f.now()-1;},(h,f)=>{h.expires=f.now();},
+        h=>{h.expires=h.submitted+120001;},(h,f)=>{h.submitted=f.now()+10000;}]) {
         const f=fixture();f.u.remove();const documentId=f.scan(true,false).documentId;
-        const hint=stageHint(stage,documentId);change(hint);f.scan(true,false,false,origin,'test-token',hint);
+        const hint=stageHint(stage,documentId);change(hint,f);f.scan(true,false,false,origin,'test-token',hint);
         f.type(f.p,password);f.emit('click',f.button);assert.equal(f.scan(true,false).candidate,null);
     }
     const f=fixture();f.u.remove();const documentId=f.scan(false).documentId;
