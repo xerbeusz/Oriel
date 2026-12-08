@@ -77,6 +77,9 @@ Item {
                 sourceLanguage.currentIndex = index
         })
     }
+    function hasJobForView(profileId, tabId, view) {
+        return busy && !!job && !!view && job.profile === profileId && job.tab === tabId && job.view === view
+    }
     function stillCurrent() {
         return job && job.view && app.state.active_profile === job.profile && app.state.active_id === job.tab && job.view === app.activeWebView && job.view.url.toString() === job.url
     }

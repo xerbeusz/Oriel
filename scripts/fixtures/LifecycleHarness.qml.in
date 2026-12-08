@@ -1,0 +1,161 @@
+import QtQuick
+import QtWebEngine
+import "../../qml" as Oriel
+import "PolicyCounter.js" as MemoryPolicy
+
+Item {
+    id: root
+    property bool deepSleep: true
+    property bool smartSleep: true
+    property string pipPendingTabId: ""
+    property string fullscreenTabId: ""
+    property var presentedPaneIds: []
+    property var state: ({active_id: "", active_profile: ""})
+    property QtObject activeWebView
+    property alias translation: translator
+    property alias downloads: downloadManager
+    property var tabViews: ({})
+    property var profiles: ({})
+    property QtObject retainedProfile
+    property QtObject otherProfile
+    property var requests: []
+    readonly property int frozen: WebEngineView.LifecycleState.Frozen
+    readonly property int active: WebEngineView.LifecycleState.Active
+    readonly property int discarded: WebEngineView.LifecycleState.Discarded
+    function toast(message) {}
+    // PRODUCTION_PROFILE_KEY
+    // PRODUCTION_PROFILE_CLEANUP
+    Oriel.DownloadsModel { id: downloadManager; app: root }
+    Component { id: profileFactory; QtObject {} }
+    Component {
+        id: requestFactory
+        QtObject {
+            property QtObject view
+            property bool isFinished: false
+            property bool isPaused: false
+            property string downloadFileName: "fixture"
+            function accept() {}
+            function cancel() { isFinished = true }
+            function pause() { isPaused = true }
+            function resume() { isPaused = false }
+        }
+    }
+    function addDownload(surface, unknown = false) {
+        const request = requestFactory.createObject(root, {view: unknown ? null : surface.webView})
+        downloadManager.accept(request, surface.tabState.profile_id, profileKey(surface.tabState), surface.tabState.private)
+        requests.push(request)
+    }
+    QtObject {
+        id: translator
+        property var app: root
+        // PRODUCTION_JOB_STATE
+        readonly property var languages: [{code: "en"}, {code: "pl"}]
+        property QtObject sourceLanguage: QtObject { property int currentIndex: 0 }
+        property QtObject targetLanguage: QtObject { property int currentIndex: 1 }
+        property QtObject backend: QtObject {
+            function prepareTranslation(from, to, download, id) {}
+            function cancelTranslation(id) {}
+        }
+        property Timer poll: Timer {}
+        property QtObject engine: QtObject {
+            property url url: "about:blank"
+            function runJavaScript(code, callback) {
+                if (callback) callback({status: "done", texts: ["translated"]})
+            }
+        }
+        // PRODUCTION_TRANSLATION_METHODS
+    }
+    function translate(surface) {
+        state = {active_id: surface.tabId, active_profile: surface.tabState.profile_id}
+        activeWebView = surface.webView
+        translation.start()
+    }
+    function completeTranslation() {
+        translation.job.document = {generation: 1}
+        translation.phase = "running"
+        translation.started = Date.now()
+        translation.check()
+    }
+    Component {
+        id: surfaceFactory
+        Item {
+            id: surface
+            required property string tabId
+            required property var tabState
+            property var app: root
+            visible: false
+            property bool selected: false
+            property bool inPictureInPicture: false
+            property bool homeShown: false
+            property bool readerActive: false
+            property bool readerPending: false
+            property bool initialized: true
+            property bool acceptingPageEvents: true
+            readonly property bool scheduled: sleepDelay.running
+            property string loadError: ""
+            property string certificateIssue: ""
+            property int permissionEpoch: 0
+            property alias authRequest: webAuth.request
+            property bool authenticateOnDetach: false
+            property bool channelReattached: false
+            property QtObject webView: QtObject {
+                property int lifecycleState: WebEngineView.LifecycleState.Frozen
+                property int recommendedState: WebEngineView.LifecycleState.Discarded
+                property bool loading: false
+                property bool recentlyAudible: false
+                property bool visible: false
+                property bool isFullScreen: false
+                property url url: "https://example.test/"
+                function runJavaScript(code, world, callback) { callback({ok: true}) }
+            }
+            QtObject {
+                id: loginOffer
+                property var candidate: null
+                property bool fillBusy: false
+                property bool saving: false
+                property bool busy: false
+                function clear() {}
+                function detach() { if (surface.authenticateOnDetach) webAuth.request = ({}) }
+                function configure(view) { surface.channelReattached = (view === surface.webView) }
+            }
+            QtObject { id: webAuth; property var request: null }
+            // PRODUCTION_LIFECYCLE
+        }
+    }
+    function addSurface(id, profile, container, privateMode) {
+        const tabState = {profile_id: profile, container_id: container, private: privateMode, pinned: false}
+        const surface = surfaceFactory.createObject(root, {tabId: id, tabState})
+        surface.frozenSince = 1
+        tabViews[id] = surface
+        return surface
+    }
+    property var a
+    property var b
+    property var other
+    property var container
+    property var priv
+    Component.onCompleted: {
+        a = addSurface("a", "one", "main", false)
+        b = addSurface("b", "one", "main", false)
+        other = addSurface("other", "two", "main", false)
+        container = addSurface("container", "one", "work", false)
+        priv = addSurface("priv", "one", "main", true)
+    }
+    function closePrivateOwner() {
+        retainedProfile = profileFactory.createObject(root)
+        otherProfile = profileFactory.createObject(root)
+        profiles[profileKey(priv.tabState)] = retainedProfile
+        profiles["one:work:private"] = otherProfile
+        addDownload(priv)
+        delete tabViews[priv.tabId]
+        priv.destroy()
+        cleanPrivateProfiles()
+    }
+    function countPinnedReads() {
+        a.tabState = {profile_id: "one", container_id: "main", private: false,
+            get pinned() { return MemoryPolicy.readPinned() }}
+    }
+    function pinnedReads() { return MemoryPolicy.reads() }
+    function policyCalls() { return MemoryPolicy.calls() }
+    function resetCalls() { MemoryPolicy.reset() }
+}

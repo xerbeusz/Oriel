@@ -115,3 +115,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/pdf-qt/bin/python" scripts/pdf_canvas_qt_test.py \
             --pdfjs-dir "$RUNNER_TEMP/pdfjs-fixture/package"
+      - name: Verify tab lifecycle ownership and native download completion
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/lifecycle_qt_test.py
