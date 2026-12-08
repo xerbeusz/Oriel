@@ -1,4 +1,7 @@
-use super::{model::NEW_TAB, normalize_input, storage, Core};
+use super::{
+    model::{MAX_TABS, NEW_TAB},
+    normalize_input, storage, Core,
+};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use uuid::Uuid;
@@ -279,6 +282,82 @@ fn layouts_and_space_switches_never_refer_to_missing_or_other_space_tabs() {
     let before = core.snapshot();
     assert!(core.dispatch("split_ratio", json!({"value":0.99})).is_err());
     assert_eq!(before, core.snapshot());
+}
+
+#[test]
+fn space_selection_respects_the_tab_limit_across_restarts() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let first_space = core.snapshot()["active_space"].clone();
+    let second = core
+        .dispatch("space_create", json!({"name":"Reading"}))
+        .unwrap();
+    let second_space = &second["active_space"];
+    let private_url = "https://private.example/empty-space";
+    let private_id = active(
+        &core
+            .dispatch("new_tab", json!({"url":private_url,"private":true}))
+            .unwrap(),
+    );
+    core.dispatch("close", json!({"id":second["active_id"]}))
+        .unwrap();
+    core.dispatch("space_select", json!({"id":first_space}))
+        .unwrap();
+    core.flush().unwrap();
+    for name in [storage::STATE_FILE, storage::BACKUP_FILE] {
+        let bytes = fs::read_to_string(directory.0.join(name)).unwrap();
+        assert!(!bytes.contains(private_url));
+        assert!(!bytes.contains(&private_id));
+    }
+    drop(core);
+
+    let mut core = directory.core();
+    let restored = core.snapshot();
+    assert_eq!(restored["spaces"], second["spaces"]);
+    assert_eq!(restored["active_space"], first_space);
+    assert_eq!(restored["tabs"].as_array().unwrap().len(), 1);
+    for _ in 1..MAX_TABS {
+        core.dispatch("new_tab", json!({})).unwrap();
+    }
+    let expected = core.dispatch("set_mode", json!({"mode":"two"})).unwrap();
+    let before = core.dispatch("route", json!({"route":"settings"})).unwrap();
+    assert_eq!(before["tabs"].as_array().unwrap().len(), MAX_TABS);
+    assert_eq!(
+        core.dispatch("space_select", json!({"id":second_space}))
+            .unwrap_err(),
+        "Osiągnięto limit kart."
+    );
+    assert_eq!(core.snapshot(), before);
+    core.flush().unwrap();
+    drop(core);
+
+    let mut core = directory.core();
+    assert_eq!(core.snapshot(), expected);
+
+    core.dispatch("close", json!({"id":expected["active_id"]}))
+        .unwrap();
+    let selected = core
+        .dispatch("space_select", json!({"id":second_space}))
+        .unwrap();
+    assert_eq!(&selected["active_space"], second_space);
+    let tabs = selected["tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), MAX_TABS);
+    let new_tab = tabs
+        .iter()
+        .find(|tab| tab["id"] == selected["active_id"])
+        .unwrap();
+    assert_eq!(&new_tab["space_id"], second_space);
+    assert_eq!(new_tab["url"], NEW_TAB);
+    assert_eq!(new_tab["private"], false);
+
+    let selected = core
+        .dispatch("space_select", json!({"id":first_space}))
+        .unwrap();
+    assert_eq!(selected["active_space"], first_space);
+    assert_eq!(selected["tabs"].as_array().unwrap().len(), MAX_TABS);
+    core.flush().unwrap();
+    drop(core);
+    assert_eq!(directory.core().snapshot(), selected);
 }
 
 #[test]

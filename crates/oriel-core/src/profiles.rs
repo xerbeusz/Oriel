@@ -86,6 +86,10 @@ impl Core {
         }
         let changed = profile.active_space != id;
         if changed {
+            if profile.tabs.len() >= MAX_TABS && !profile.tabs.iter().any(|tab| tab.space_id == id)
+            {
+                return Err("Osiągnięto limit kart.".into());
+            }
             profile.active_space = id.to_owned();
             profile.mode = Mode::Single;
             profile.panes.clear();
