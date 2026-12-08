@@ -32,7 +32,7 @@ for path in selected:
     elif kind == "qml":
         root = Path(os.environ["QT_ROOT_DIR"])
         tool = next(p for p in [root / "bin/qmlformat", root / "libexec/qmlformat"] if p.is_file())
-        formatted = subprocess.check_output([tool, "--ignore-settings", "--column-width", "100", "--semicolon-rule", "essential", path])
+        formatted = subprocess.check_output([tool, "--ignore-settings", "--semicolon-rule", "essential", path])
     else:
         text = original.decode("utf-8")
         if path.parent == Path("qml") and any(line.startswith("var source = ") for line in text.splitlines()):
