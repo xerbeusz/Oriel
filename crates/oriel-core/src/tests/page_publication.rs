@@ -1,7 +1,7 @@
-use super::{active, history, storage, Core, TestDirectory};
+use super::{active, history, matching_state, page, storage, Core, TestDirectory};
 use crate::{model::Visit, PageUpdate};
 use serde_json::{json, Value};
-use std::fs;
+use std::{fs, sync::Arc};
 
 // Keep one shell mirror, comparing it with the same Core (including real visit IDs).
 fn deliver(core: &mut Core, view: &mut Value, args: Value) -> PageUpdate {
@@ -203,6 +203,87 @@ fn private_inactive_and_other_space_metadata_stay_scoped() {
 }
 
 #[test]
+fn retained_library_records_share_unchanged_entries_across_live_edits() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let first = page(&mut core, "https://first.test/", "First");
+    core.dispatch("bookmark", json!({"id":first})).unwrap();
+    let second = page(&mut core, "https://second.test/", "Second");
+    core.flush().unwrap();
+
+    let (at_gate, release) = core.writer.gate_next_commit();
+    let mut view = core
+        .dispatch("zoom", json!({"id":first,"value":1.5}))
+        .unwrap();
+    at_gate.recv().unwrap();
+    let in_flight = Arc::downgrade(&core.data.profiles[0]);
+
+    assert_eq!(
+        deliver(
+            &mut core,
+            &mut view,
+            json!({"id":first,"title":"First","visited":true})
+        ),
+        PageUpdate::Unchanged
+    );
+    for command in ["history_remove", "bookmark_remove"] {
+        assert_eq!(
+            core.dispatch(command, json!({"id":"missing"})).unwrap(),
+            view
+        );
+    }
+    assert!(in_flight.ptr_eq(&Arc::downgrade(&core.data.profiles[0])));
+
+    // The writer holds the old profile even after the live profile detaches.
+    view = core
+        .dispatch("zoom", json!({"id":first,"value":1.75}))
+        .unwrap();
+    let retained = in_flight.upgrade().unwrap();
+    assert!(Arc::ptr_eq(&retained.history, &core.profile().history));
+    assert!(Arc::ptr_eq(&retained.bookmarks, &core.profile().bookmarks));
+    assert!(matches!(
+        deliver(
+            &mut core,
+            &mut view,
+            json!({"id":first,"title":"Corrected"})
+        ),
+        PageUpdate::Local(_)
+    ));
+    let visits = &core.profile().history;
+    assert!(Arc::ptr_eq(&retained.history[0], &visits[0]));
+    assert_eq!(retained.history[1].title, "First");
+    assert_eq!(visits[1].id, retained.history[1].id);
+    assert_eq!(visits[1].title, "Corrected");
+
+    core.dispatch("bookmark", json!({"id":second})).unwrap();
+    assert!(Arc::ptr_eq(
+        &retained.bookmarks[0],
+        &core.profile().bookmarks[0]
+    ));
+    let second_bookmark = core.profile().bookmarks[1].clone();
+    core.dispatch("bookmark_remove", json!({"id":retained.bookmarks[0].id}))
+        .unwrap();
+    assert_eq!(retained.bookmarks.len(), 1);
+    assert_eq!(retained.bookmarks[0].title, "First");
+    assert_eq!(core.profile().bookmarks.len(), 1);
+    assert!(Arc::ptr_eq(&second_bookmark, &core.profile().bookmarks[0]));
+
+    let visible = core.dispatch("route", json!({"route":"history"})).unwrap();
+    release.send(()).unwrap();
+    core.flush().unwrap();
+    let saved = matching_state(&directory);
+    drop(core);
+    let restored = directory
+        .core()
+        .dispatch("route", json!({"route":"history"}))
+        .unwrap();
+    for field in ["history", "bookmarks"] {
+        assert_eq!(saved["profiles"][0][field], visible[field]);
+        assert_eq!(restored[field], visible[field]);
+    }
+}
+
+#[test]
 fn visible_history_fallback_includes_cap_eviction() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
@@ -213,8 +294,10 @@ fn visible_history_fallback_includes_cap_eviction() {
             title: "seed".into(),
             at: i,
         })
+        .map(Arc::new)
         .collect::<Vec<_>>()
         .into();
+    let retained = core.profile().history.clone();
     let mut view = core.dispatch("route", json!({"route":"history"})).unwrap();
     let id = active(&view);
     let update = deliver(
@@ -226,6 +309,11 @@ fn visible_history_fallback_includes_cap_eviction() {
     let visits = view["history"].as_array().unwrap();
     assert_eq!(visits.len(), 3000);
     assert_eq!(visits.last().unwrap()["id"], "seed-2998");
+    assert_eq!(retained[2999].id, "seed-2999");
+    assert!(retained[..2999]
+        .iter()
+        .zip(&core.profile().history[1..])
+        .all(|(old, live)| Arc::ptr_eq(old, live)));
     assert_eq!(visits[0]["url"], "https://new.test/");
 }
 

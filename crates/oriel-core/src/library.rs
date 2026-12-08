@@ -92,7 +92,7 @@ impl Core {
                 title: tab.title.clone(),
                 collection: collection.to_owned(),
             };
-            Arc::make_mut(&mut self.profile_mut().bookmarks).push(bookmark);
+            Arc::make_mut(&mut self.profile_mut().bookmarks).push(Arc::new(bookmark));
         }
         Ok((true, true))
     }

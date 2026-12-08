@@ -164,8 +164,8 @@ pub(crate) struct Profile {
     pub panes: Vec<String>,
     pub mode: Mode,
     pub split_ratio: f64,
-    pub bookmarks: Arc<Vec<Bookmark>>,
-    pub history: Arc<Vec<Visit>>,
+    pub bookmarks: Arc<Vec<Arc<Bookmark>>>,
+    pub history: Arc<Vec<Arc<Visit>>>,
     pub closed_tabs: Vec<Arc<Tab>>,
 }
 

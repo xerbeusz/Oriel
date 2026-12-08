@@ -204,7 +204,7 @@ impl Core {
                 tab.last_visit_epoch = Some(tab.load_epoch);
                 tab.last_visit_url = Some(tab.url.clone());
                 let history = Arc::make_mut(&mut profile.history);
-                history.insert(0, visit);
+                history.insert(0, Arc::new(visit));
                 history.truncate(3000);
                 history_changed = true;
             } else if let Some(index) = profile
@@ -214,7 +214,8 @@ impl Core {
             {
                 if profile.history[index].title != tab.title {
                     let title = tab.title.clone();
-                    Arc::make_mut(&mut Arc::make_mut(profile).history)[index].title = title;
+                    let history = Arc::make_mut(&mut Arc::make_mut(profile).history);
+                    Arc::make_mut(&mut history[index]).title = title;
                     history_changed = true;
                 }
             }
