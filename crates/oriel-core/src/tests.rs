@@ -228,6 +228,48 @@ fn profile_isolation_rejects_cross_profile_commands_and_inherits_popup_container
 }
 
 #[test]
+fn snapshot_projects_active_profile_tabs_and_profile_summaries() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let personal = core.snapshot();
+    let work = core
+        .dispatch("profile_create", json!({"name":"Work"}))
+        .unwrap();
+    let private = core.dispatch("new_tab", json!({"private":true})).unwrap();
+    let snapshot = core
+        .dispatch("navigate", json!({"input":"https://example.com/"}))
+        .unwrap();
+
+    assert_eq!(
+        snapshot["profiles"],
+        json!([
+            {"id": personal["active_profile"], "name": "Osobisty"},
+            {"id": work["active_profile"], "name": "Work"},
+        ])
+    );
+    assert_eq!(
+        snapshot["tabs"],
+        json!([
+            work["tabs"][0],
+            {
+                "id": private["active_id"],
+                "title": "Ładowanie…",
+                "url": "https://example.com/",
+                "profile_id": work["active_profile"],
+                "container_id": work["tabs"][0]["container_id"],
+                "space_id": work["active_space"],
+                "pinned": false,
+                "private": true,
+                "loading": true,
+                "muted": false,
+                "zoom": 1.0,
+                "navigation_seq": 2,
+            },
+        ])
+    );
+}
+
+#[test]
 fn tab_close_reopen_and_last_tab_keep_a_valid_active_view() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
