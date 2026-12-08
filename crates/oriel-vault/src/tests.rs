@@ -241,6 +241,18 @@ fn totp_rfc6238_vectors_and_metadata_never_expose_secret() {
 }
 
 #[test]
+fn totp_normalization_preserves_raw_and_uri_setup() {
+    // Public RFC 6238 test seed, not a credential for any account.
+    let seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    let lowercase = seed.to_ascii_lowercase();
+    let raw = format!(" {} \n{}", &lowercase[..16], &lowercase[16..]);
+    assert_eq!(totp::parse(&raw).unwrap().secret, seed);
+    let uri = format!("OTPAUTH://totp/RFC-test?secret={lowercase}");
+    assert_eq!(totp::parse(&uri).unwrap().secret, seed);
+    assert!(totp::parse("ąąąąą").is_err());
+}
+
+#[test]
 fn totp_input_rejects_ambiguous_or_malformed_setup() {
     for setup in [
         "AAAA",

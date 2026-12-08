@@ -35,13 +35,13 @@ pub(crate) fn decode(value: &str) -> Result<(String, Zeroizing<Vec<u8>>), String
     if value.len() > 512 {
         return Err(INVALID.into());
     }
-    let normalized = Zeroizing::new(
+    let mut normalized = Zeroizing::new(
         value
             .chars()
             .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
-            .collect::<String>()
-            .to_ascii_uppercase(),
+            .collect::<String>(),
     );
+    normalized.make_ascii_uppercase();
     let secret = normalized.trim_end_matches('=');
     let remainder = secret.len() % 8;
     if secret.is_empty()
@@ -94,7 +94,10 @@ pub(crate) fn parse(value: &str) -> Result<Setup, String> {
         return Err(INVALID.into());
     }
     let value = value.trim();
-    if !value.to_ascii_lowercase().starts_with("otpauth:") {
+    if !value
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("otpauth:"))
+    {
         return Ok(Setup {
             secret: validate(value, "sha1", 6, 30)?,
             algorithm: "sha1".into(),

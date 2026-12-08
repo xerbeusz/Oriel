@@ -5,6 +5,7 @@ workflows:
     max_build_duration: 60
     environment:
       vars:
+        CI: 'true'
         CARGO_TERM_COLOR: always
         MACOSX_DEPLOYMENT_TARGET: '14.4'
         ORIEL_SIGN_IDENTITY: '-'

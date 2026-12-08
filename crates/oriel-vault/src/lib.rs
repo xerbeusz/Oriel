@@ -248,6 +248,7 @@ impl Vault {
     }
 
     pub fn upsert(&mut self, mut record: Value) -> Result<Value, String> {
+        let password = take_secret(&mut record, "password");
         let current = self.require()?;
         let origin = canonical_origin(text(&record, "origin")?)?;
         let container = container_field(&record)?.to_owned();
@@ -288,7 +289,7 @@ impl Vault {
         }) {
             return Err("Takie konto jest już zapisane w tej witrynie i kontenerze.".into());
         }
-        let password = take_secret(&mut record, "password")?;
+        let mut password = password?;
         if password.is_empty() || password.len() > 8192 {
             return Err("Hasło wymaga od 1 do 8192 bajtów.".into());
         }
@@ -297,7 +298,7 @@ impl Vault {
             origin,
             container,
             username,
-            password: password.to_string(),
+            password: std::mem::take(&mut *password),
             label,
         };
         let metadata = entry.metadata();
@@ -400,6 +401,7 @@ impl Vault {
     }
 
     pub fn add_code(&mut self, mut input: Value) -> Result<Value, String> {
+        let raw = take_secret(&mut input, "setup");
         let current = self.require()?;
         if current.contents.codes.len() >= 500 {
             return Err("Osiągnięto limit kodów 2FA.".into());
@@ -418,8 +420,7 @@ impl Vault {
             .unwrap_or("")
             .to_owned();
         validate_text(&username, 512, true)?;
-        let raw = take_secret(&mut input, "setup")?;
-        let setup = totp::parse(&raw)?;
+        let mut setup = totp::parse(&raw?)?;
         let label = input
             .get("label")
             .and_then(Value::as_str)
@@ -447,8 +448,8 @@ impl Vault {
             container,
             username,
             label,
-            secret: setup.secret.clone(),
-            algorithm: setup.algorithm.clone(),
+            secret: std::mem::take(&mut setup.secret),
+            algorithm: std::mem::take(&mut setup.algorithm),
             digits: setup.digits,
             period: setup.period,
         };
