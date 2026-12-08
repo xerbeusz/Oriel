@@ -41,11 +41,11 @@
         // Screen lock has a distributed system notification rather than a
         // public NSWorkspace constant. Ignore its payload; it only requests a lock.
         [[NSDistributedNotificationCenter defaultCenter]
-            addObserver:self
-               selector:@selector(lockSensitiveState:)
-                   name:@"com.apple.screenIsLocked"
-                 object:nil
-     suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+                   addObserver:self
+                      selector:@selector(lockSensitiveState:)
+                          name:@"com.apple.screenIsLocked"
+                        object:nil
+            suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
     }
     return self;
 }
@@ -81,9 +81,11 @@ QStringList macos_preferred_localizations() {
         // Bundle matching honors macOS preferred languages, including the
         // language override for this application. For an unpackaged dev run,
         // let Qt supply the system preference list instead.
-        if (![bundle objectForInfoDictionaryKey:@"CFBundleLocalizations"]) return result;
+        if (![bundle objectForInfoDictionaryKey:@"CFBundleLocalizations"])
+            return result;
         for (NSString *language in [bundle preferredLocalizations]) {
-            if (const char *utf8 = [language UTF8String]) result.append(QString::fromUtf8(utf8));
+            if (const char *utf8 = [language UTF8String])
+                result.append(QString::fromUtf8(utf8));
         }
     }
     return result;
@@ -94,9 +96,9 @@ namespace {
 // Keep the real window title for accessibility and window management;
 // only its native title-bar presentation is hidden.
 void hideUnifiedWindowTitle(QWindow *window) {
-    if (!window || !window->isVisible()
-        || QGuiApplication::platformName() != QStringLiteral("cocoa")
-        || !window->flags().testFlag(Qt::ExpandedClientAreaHint)) {
+    if (!window || !window->isVisible() ||
+        QGuiApplication::platformName() != QStringLiteral("cocoa") ||
+        !window->flags().testFlag(Qt::ExpandedClientAreaHint)) {
         return;
     }
     @autoreleasepool {
@@ -109,7 +111,7 @@ void hideUnifiedWindowTitle(QWindow *window) {
 }
 
 class MacLifecycleMonitor final : public QObject {
-public:
+  public:
     explicit MacLifecycleMonitor(QObject *root) : QObject(root) {
         @autoreleasepool {
             observer_ = [[OrielSensitiveStateObserver alloc] initWithRoot:root];
@@ -118,7 +120,7 @@ public:
         if (auto *window = qobject_cast<QWindow *>(root)) {
             hideUnifiedWindowTitle(window);
             QObject::connect(window, &QWindow::visibilityChanged, this,
-                [window](QWindow::Visibility) { hideUnifiedWindowTitle(window); });
+                             [window](QWindow::Visibility) { hideUnifiedWindowTitle(window); });
         }
     }
 
@@ -134,26 +136,33 @@ public:
         }
     }
 
-private:
+  private:
     void installMemoryPressureMonitor(QObject *root) {
-        memoryPressure_ = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
-            DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN |
-            DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_main_queue());
-        if (!memoryPressure_) return;
+        memoryPressure_ =
+            dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                                   DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN |
+                                       DISPATCH_MEMORYPRESSURE_CRITICAL,
+                                   dispatch_get_main_queue());
+        if (!memoryPressure_)
+            return;
 
         const QPointer<QObject> guardedRoot(root);
         const dispatch_source_t source = memoryPressure_;
         dispatch_source_set_event_handler(source, ^{
-            if (!guardedRoot) return;
-            const unsigned long event = dispatch_source_get_data(source);
-            const int level = (event & DISPATCH_MEMORYPRESSURE_CRITICAL) ? 2 :
-                (event & DISPATCH_MEMORYPRESSURE_WARN) ? 1 : 0;
-            guardedRoot->setProperty("memoryPressureLevel", QVariant(level));
-            if (!level || !guardedRoot->property("adaptiveMemory").toBool()) return;
-            // Only disposable UI caches, never the active document, disk cache,
-            // cookies, passwords, or live QML objects.
-            QPixmapCache::clear();
-            if (auto *engine = qmlEngine(guardedRoot.data())) engine->trimComponentCache();
+          if (!guardedRoot)
+              return;
+          const unsigned long event = dispatch_source_get_data(source);
+          const int level = (event & DISPATCH_MEMORYPRESSURE_CRITICAL) ? 2
+                            : (event & DISPATCH_MEMORYPRESSURE_WARN)   ? 1
+                                                                       : 0;
+          guardedRoot->setProperty("memoryPressureLevel", QVariant(level));
+          if (!level || !guardedRoot->property("adaptiveMemory").toBool())
+              return;
+          // Only disposable UI caches, never the active document, disk cache,
+          // cookies, passwords, or live QML objects.
+          QPixmapCache::clear();
+          if (auto *engine = qmlEngine(guardedRoot.data()))
+              engine->trimComponentCache();
         });
         dispatch_resume(memoryPressure_);
     }

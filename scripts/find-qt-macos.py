@@ -57,8 +57,12 @@ def validate_qmake(candidate):
         raise DiscoveryError(f"Brak wykonywalnego pliku qmake: {candidate}")
     try:
         result = subprocess.run(
-            [str(candidate), "-query"], capture_output=True, text=True,
-            errors="replace", timeout=10, check=False,
+            [str(candidate), "-query"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=10,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DiscoveryError(f"Nie można uruchomić qmake: {candidate} ({error})") from error
@@ -80,19 +84,37 @@ def validate_qmake(candidate):
             f"(zalecane 6.12.1): {candidate}"
         )
     if not properties.get("QT_INSTALL_PREFIX") or not properties.get("QT_INSTALL_LIBS"):
-        raise DiscoveryError(f"qmake nie podał ścieżek QT_INSTALL_PREFIX/QT_INSTALL_LIBS: {candidate}")
+        raise DiscoveryError(
+            f"qmake nie podał ścieżek QT_INSTALL_PREFIX/QT_INSTALL_LIBS: {candidate}"
+        )
     prefix = Path(properties["QT_INSTALL_PREFIX"])
     libraries = Path(properties["QT_INSTALL_LIBS"])
     if not prefix.is_absolute() or not libraries.is_absolute():
         raise DiscoveryError(f"qmake zwrócił niepoprawne, względne ścieżki SDK: {candidate}")
     requirements = (
-        (libraries / "QtWebEngineCore.framework/QtWebEngineCore", "binary", "biblioteki Qt WebEngine Core"),
-        (libraries / "QtWebEngineQuick.framework/QtWebEngineQuick", "binary", "biblioteki Qt WebEngine Quick"),
-        (libraries / "cmake/Qt6WebEngineQuick/Qt6WebEngineQuickConfig.cmake", "file", "konfiguracji CMake Qt WebEngine Quick"),
+        (
+            libraries / "QtWebEngineCore.framework/QtWebEngineCore",
+            "binary",
+            "biblioteki Qt WebEngine Core",
+        ),
+        (
+            libraries / "QtWebEngineQuick.framework/QtWebEngineQuick",
+            "binary",
+            "biblioteki Qt WebEngine Quick",
+        ),
+        (
+            libraries / "cmake/Qt6WebEngineQuick/Qt6WebEngineQuickConfig.cmake",
+            "file",
+            "konfiguracji CMake Qt WebEngine Quick",
+        ),
         (prefix / "bin/macdeployqt", "exe", "macdeployqt"),
         (libraries / "QtSerialPort.framework/QtSerialPort", "binary", "Qt SerialPort"),
         (prefix / "plugins/platforms/libqcocoa.dylib", "binary", "Cocoa Qt platform plugin"),
-        (prefix / "qml/QtQuick/Controls/libqtquickcontrols2plugin.dylib", "binary", "Qt Quick Controls plugin"),
+        (
+            prefix / "qml/QtQuick/Controls/libqtquickcontrols2plugin.dylib",
+            "binary",
+            "Qt Quick Controls plugin",
+        ),
         (prefix / "qml/QtWebEngine/qmldir", "file", "Qt WebEngine QML module"),
     )
     missing = []
@@ -109,7 +131,9 @@ def validate_qmake(candidate):
         if not present:
             missing.append(label)
     if missing:
-        raise DiscoveryError(f"Niekompletny Qt {raw_version} w {prefix}: brakuje {', '.join(missing)}.")
+        raise DiscoveryError(
+            f"Niekompletny Qt {raw_version} w {prefix}: brakuje {', '.join(missing)}."
+        )
     # Keep the tested executable's name. Some qmake launchers are symlinks to a
     # dispatcher whose behavior depends on argv[0]; resolving that final symlink
     # would turn a validated qmake invocation into a different command.
@@ -122,7 +146,9 @@ def qmake_candidates(root):
         return []
     candidates = []
     for name in ("qmake", "qmake6"):
-        candidates.extend((root / "bin" / name, root / "macos/bin" / name, root / "clang_64/bin" / name))
+        candidates.extend(
+            (root / "bin" / name, root / "macos/bin" / name, root / "clang_64/bin" / name)
+        )
         for pattern in (f"*/macos/bin/{name}", f"*/clang_64/bin/{name}"):
             candidates.extend(sorted(root.glob(pattern), key=str))
     return [path for path in candidates if executable(path)]
@@ -145,10 +171,12 @@ def choose_sdk(candidates, failures, seen):
         return None
     # Preserve root/PATH priority when the version is equal. Across automatic
     # locations, prefer the tested pin, then the newest compatible patch.
-    usable.sort(key=lambda sdk: (
-        sdk.version != PREFERRED_VERSION,
-        tuple(-part for part in sdk.version),
-    ))
+    usable.sort(
+        key=lambda sdk: (
+            sdk.version != PREFERRED_VERSION,
+            tuple(-part for part in sdk.version),
+        )
+    )
     return usable[0]
 
 
@@ -211,7 +239,11 @@ def discover_sdk(project_root, *, environ=None, home=None, system_roots=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parent.parent)
-    parser.add_argument("--quiet", action="store_true", help="Nie wypisuj diagnostyki przy sprawdzaniu dostępności SDK.")
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Nie wypisuj diagnostyki przy sprawdzaniu dostępności SDK.",
+    )
     arguments = parser.parse_args()
     try:
         sdk = discover_sdk(arguments.project_root.resolve())

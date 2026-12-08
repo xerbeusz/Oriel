@@ -23,21 +23,44 @@ ApplicationWindow {
 
     function evaluate(expression, world) {
         jsResult = ""
-        page.runJavaScript(expression, world, function(result) {
-            harness.jsResult = JSON.stringify({value: result})
+        page.runJavaScript(expression, world, function (result) {
+            harness.jsResult = JSON.stringify({
+                value: result
+            })
         })
     }
-    function navigate(path) { page.url = fixtureOrigin + path }
-    function focusPage() { page.forceActiveFocus() }
-    function setAutofillEnabled(enabled) { fixtureApp.autoFillEnabled = enabled }
-    function setPrivate(enabled) {
-        surface.tabState = {profile_id: fixtureProfile, container_id: fixtureContainer, private: enabled}
+    function navigate(path) {
+        page.url = fixtureOrigin + path
     }
-    function applyVaultStatus(encoded) { fixtureApp.vaultStatus = JSON.parse(encoded) }
-    function snapshotJson() { return JSON.stringify(fixtureApp.state) }
-    function mainHasScan() { return Object.values(offer.documents).some(function(item) { return item.main }) }
+    function focusPage() {
+        page.forceActiveFocus()
+    }
+    function setAutofillEnabled(enabled) {
+        fixtureApp.autoFillEnabled = enabled
+    }
+    function setPrivate(enabled) {
+        surface.tabState = {
+            profile_id: fixtureProfile,
+            container_id: fixtureContainer,
+            private: enabled
+        }
+    }
+    function applyVaultStatus(encoded) {
+        fixtureApp.vaultStatus = JSON.parse(encoded)
+    }
+    function snapshotJson() {
+        return JSON.stringify(fixtureApp.state)
+    }
+    function mainHasScan() {
+        return Object.values(offer.documents).some(function (item) {
+            return item.main
+        })
+    }
 
-    Oriel.Theme { id: palette; motionEnabled: false }
+    Oriel.Theme {
+        id: palette
+        motionEnabled: false
+    }
     WebEngineProfilePrototype {
         id: trustedProfile
         storageName: "oriel-real-vault-fixture"
@@ -53,19 +76,36 @@ ApplicationWindow {
         property bool pageFullscreen: false
         property real uiScale: 1
         property var theme: palette
-        property var state: ({route: "browser", active_id: fixtureTab, active_profile: fixtureProfile,
-            tabs: [{id: fixtureTab, profile_id: fixtureProfile, container_id: fixtureContainer,
-                    private: surface.tabState.private, url: page ? page.url.toString() : ""}]})
+        property var state: ({
+                route: "browser",
+                active_id: fixtureTab,
+                active_profile: fixtureProfile,
+                tabs: [
+                    {
+                        id: fixtureTab,
+                        profile_id: fixtureProfile,
+                        container_id: fixtureContainer,
+                        private: surface.tabState.private,
+                        url: page ? page.url.toString() : ""
+                    }
+                ]
+            })
         property var vaultStatus: JSON.parse(fixtureInitialVaultStatus)
-        function originForUrl(url) { return fixtureDriver.originForUrl(String(url)) }
+        function originForUrl(url) {
+            return fixtureDriver.originForUrl(String(url))
+        }
         function vaultCall(operation, args, callback) {
             // This preserves Main's asynchronous result ordering: publish the
             // real native status before delivering a result to the controller.
             var id = fixtureDriver.dispatch(operation, JSON.stringify(args), JSON.stringify(state))
             harness.pendingReplies[id] = callback
         }
-        function toast(message) { fixtureDriver.event("toast") }
-        function act(operation, args) { fixtureDriver.event("act:" + operation) }
+        function toast(message) {
+            fixtureDriver.event("toast")
+        }
+        function act(operation, args) {
+            fixtureDriver.event("act:" + operation)
+        }
     }
     Connections {
         target: fixtureDriver
@@ -74,7 +114,8 @@ ApplicationWindow {
             fixtureApp.vaultStatus = reply.status
             var callback = harness.pendingReplies[requestId]
             delete harness.pendingReplies[requestId]
-            if (callback) callback(reply.result)
+            if (callback)
+                callback(reply.result)
         }
     }
     Item {
@@ -82,7 +123,11 @@ ApplicationWindow {
         anchors.fill: parent
         property var webView: harness.page
         property string tabId: fixtureTab
-        property var tabState: ({profile_id: fixtureProfile, container_id: fixtureContainer, private: false})
+        property var tabState: ({
+                profile_id: fixtureProfile,
+                container_id: fixtureContainer,
+                private: false
+            })
         property bool selected: true
         property bool homeShown: false
         property bool readerActive: false
@@ -102,33 +147,50 @@ ApplicationWindow {
                     focus: true
                     profile: trustedProfile.instance()
                     onUrlChanged: offer.urlChanged()
-                    onNavigationRequested: function(request) { offer.beforeNavigation(request) }
-                    onLoadingChanged: function(info) {
-                        if (info.status === WebEngineView.LoadStartedStatus) offer.loadingStarted()
-                        else if (info.status === WebEngineView.LoadSucceededStatus) offer.loadingSucceeded(info)
+                    onNavigationRequested: function (request) {
+                        offer.beforeNavigation(request)
+                    }
+                    onLoadingChanged: function (info) {
+                        if (info.status === WebEngineView.LoadStartedStatus)
+                            offer.loadingStarted()
+                        else if (info.status === WebEngineView.LoadSucceededStatus)
+                            offer.loadingSucceeded(info)
                         else if (info.status === WebEngineView.LoadFailedStatus || info.status === WebEngineView.LoadStoppedStatus) {
                             offer.clear()
                             fixtureDriver.event("load-failed")
                         }
                     }
-                    onCertificateError: function(error) {
+                    onCertificateError: function (error) {
                         fixtureDriver.event("certificate-error")
                         error.rejectCertificate()
                     }
                 }
             }
         }
-        Oriel.LoginSaveOffer { id: offer; objectName: "loginOffer"; anchors.fill: parent; app: fixtureApp; pageSurface: surface }
+        Oriel.LoginSaveOffer {
+            id: offer
+            objectName: "loginOffer"
+            anchors.fill: parent
+            app: fixtureApp
+            pageSurface: surface
+        }
         Button {
             objectName: "manualFillButton"
             visible: harness.manualButtonVisible
-            x: 620; y: 640; width: 240; height: 40; z: 10
+            x: 620
+            y: 640
+            width: 240
+            height: 40
+            z: 10
             text: "Fill stored fixture account"
             onClicked: {
                 page.forceActiveFocus()
-                Qt.callLater(function() {
-                    offer.requestManualFill({id: harness.selectedRecordId,
-                        origin: fixtureOrigin, container_id: surface.tabState.container_id})
+                Qt.callLater(function () {
+                    offer.requestManualFill({
+                        id: harness.selectedRecordId,
+                        origin: fixtureOrigin,
+                        container_id: surface.tabState.container_id
+                    })
                 })
             }
         }

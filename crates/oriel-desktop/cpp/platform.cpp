@@ -27,7 +27,8 @@ void prepare_application() {
 void configure_application() {
     QQuickStyle::setStyle(QStringLiteral("OrielCasement"));
     QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
-    qmlRegisterSingletonType<AppearanceImages>("Oriel.Appearance", 1, 0, "AppearanceImages",
+    qmlRegisterSingletonType<AppearanceImages>(
+        "Oriel.Appearance", 1, 0, "AppearanceImages",
         [](QQmlEngine *, QJSEngine *) -> QObject * { return new AppearanceImages; });
     register_privacy_shield();
     QCoreApplication::setOrganizationName(QStringLiteral("Oriel"));
@@ -36,7 +37,8 @@ void configure_application() {
     if (QCoreApplication::arguments().contains(QStringLiteral("--oriel-package-smoke-test"))) {
         const QString smokeId = qEnvironmentVariable("ORIEL_PACKAGE_SMOKE_ID");
         QCoreApplication::setOrganizationName(QStringLiteral("OrielPackageSmoke"));
-        QCoreApplication::setOrganizationDomain(QStringLiteral("smoke-") + smokeId + QStringLiteral(".oriel.local"));
+        QCoreApplication::setOrganizationDomain(QStringLiteral("smoke-") + smokeId +
+                                                QStringLiteral(".oriel.local"));
         QCoreApplication::setApplicationName(QStringLiteral("OrielSmoke-") + smokeId);
         QStandardPaths::setTestModeEnabled(true);
     }
@@ -44,7 +46,8 @@ void configure_application() {
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Oriel Browser"));
     configure_ui_language();
 #if !defined(Q_OS_MACOS)
-    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Oriel/Browser/assets/oriel-icon.png")));
+    QGuiApplication::setWindowIcon(
+        QIcon(QStringLiteral(":/qt/qml/Oriel/Browser/assets/oriel-icon.png")));
 #endif
 }
 
@@ -63,4 +66,4 @@ void install_lifecycle_hooks(const QQmlApplicationEngine &engine) {
 #endif
 }
 
-}
+} // namespace oriel::platform

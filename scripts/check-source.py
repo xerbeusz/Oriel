@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check tracked first-party sources without rewriting them."""
+
 import argparse
 from pathlib import Path
 import subprocess
@@ -35,8 +36,7 @@ def check_syntax(files):
                 # Qt's library directive is not part of standard JavaScript.
                 source = path.read_text(encoding="utf-8")
                 source = "\n".join(
-                    "" if line.startswith(".pragma ") else line
-                    for line in source.splitlines()
+                    "" if line.startswith(".pragma ") else line for line in source.splitlines()
                 )
                 subprocess.run(["node", "--check"], input=source, text=True, check=True)
             else:
@@ -87,19 +87,25 @@ def report_qml(root, files):
     qml = [path for path in files if path.suffix == ".qml"]
     report_format(
         qt_tool(root, "qmlformat"),
-        ["--ignore-settings", "--column-width", "100", "--semicolon-rule", "essential"],
+        ["--ignore-settings", "--semicolon-rule", "essential"],
         qml,
     )
-    result = subprocess.run([
-        qt_tool(root, "qmllint"),
-        "-I", ROOT / "qml",
-        "-I", ROOT / "qml/styles",
-        *qml,
-    ])
+    result = subprocess.run(
+        [
+            qt_tool(root, "qmllint"),
+            "-I",
+            ROOT / "qml",
+            "-I",
+            ROOT / "qml/styles",
+            *qml,
+        ]
+    )
     if result.returncode:
         # Some Oriel types are registered by the native executable. Keep the
         # diagnostics visible; compilation and the relocated smoke test are required.
-        print(f"ADVISORY: qmllint exited {result.returncode}; review native type resolution and warnings")
+        print(
+            f"ADVISORY: qmllint exited {result.returncode}; review native type resolution and warnings"
+        )
     else:
         print("PASS: qmllint")
 

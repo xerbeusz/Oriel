@@ -17,10 +17,20 @@ Menu {
         border.color: surface.app.theme.border
         border.width: 1
         Rectangle {
-            anchors.fill: parent; anchors.margins: -3
-            radius: parent.radius + 3; color: "#10000000"; z: -1
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: parent.radius + 3
+            color: "#10000000"
+            z: -1
         }
     }
-    enter: PopupFade { motionTheme: surface.app.theme; zooming: true }
-    exit: PopupFade { motionTheme: surface.app.theme; entering: false; zooming: true }
+    enter: PopupFade {
+        motionTheme: surface.app.theme
+        zooming: true
+    }
+    exit: PopupFade {
+        motionTheme: surface.app.theme
+        entering: false
+        zooming: true
+    }
 }

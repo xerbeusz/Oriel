@@ -5,9 +5,9 @@ are fulfilled or aborted by the test context. Native Qt/QML is not tested here.
 Run: python3 scripts/password_agent_browser_test.py
 Set ORIEL_TEST_CHROMIUM to the Chromium/Chrome executable if necessary.
 """
+
 import json
 import os
-import re
 import shutil
 import unittest
 from pathlib import Path
@@ -20,8 +20,7 @@ PASSWORD = "fixture-only-test-password"
 
 
 def load_source(name):
-    source = (ROOT / "qml" / name).read_text(encoding="utf-8")
-    return json.loads(re.search(r"^var source = (.+)$", source, re.M).group(1))
+    return (ROOT / "qml" / name).read_text(encoding="utf-8")
 
 
 AGENT = load_source("PasswordAgent.js").replace(
@@ -34,7 +33,11 @@ class BrowserTests(unittest.TestCase):
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
         cls.addClassCleanup(cls.playwright.stop)
-        executable = os.environ.get("ORIEL_TEST_CHROMIUM") or shutil.which("chromium") or shutil.which("google-chrome")
+        executable = (
+            os.environ.get("ORIEL_TEST_CHROMIUM")
+            or shutil.which("chromium")
+            or shutil.which("google-chrome")
+        )
         cls.browser = cls.playwright.chromium.launch(executable_path=executable, headless=True)
         cls.addClassCleanup(cls.browser.close)
 
@@ -46,18 +49,28 @@ class BrowserTests(unittest.TestCase):
     def load(self, html):
         def route(request):
             if request.request.url.startswith(ORIGIN + "/"):
-                request.fulfill(status=200, content_type="text/html", body="<!doctype html><meta charset=utf-8>" + html)
+                request.fulfill(
+                    status=200,
+                    content_type="text/html",
+                    body="<!doctype html><meta charset=utf-8>" + html,
+                )
             else:
                 request.abort()
+
         self.context.route("**/*", route)
         self.page.goto(ORIGIN + "/")
         self.session = self.context.new_cdp_session(self.page)
         frame = self.session.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
-        self.world = self.session.send("Page.createIsolatedWorld", {"frameId": frame, "worldName": "oriel-test"})["executionContextId"]
+        self.world = self.session.send(
+            "Page.createIsolatedWorld", {"frameId": frame, "worldName": "oriel-test"}
+        )["executionContextId"]
         self.evaluate(AGENT)
 
     def evaluate(self, expression):
-        result = self.session.send("Runtime.evaluate", {"expression": expression, "contextId": self.world, "returnByValue": True})
+        result = self.session.send(
+            "Runtime.evaluate",
+            {"expression": expression, "contextId": self.world, "returnByValue": True},
+        )
         if "exceptionDetails" in result:
             self.fail(str(result["exceptionDetails"]))
         return result["result"].get("value")
@@ -118,7 +131,9 @@ class BrowserTests(unittest.TestCase):
         result = self.scan()
         self.candidate(result)
         self.assertEqual(result["state"], "login")
-        self.page.evaluate("document.querySelector('#host').shadowRoot.querySelector('form').remove()")
+        self.page.evaluate(
+            "document.querySelector('#host').shadowRoot.querySelector('form').remove()"
+        )
         self.assertEqual(self.scan(monitor=True)["state"], "gone")
 
     def test_same_document_two_step(self):
@@ -135,7 +150,9 @@ class BrowserTests(unittest.TestCase):
     def test_scripted_values_and_click_rejected(self):
         self.load(self.form())
         self.scan()
-        self.page.evaluate("document.querySelector('#u').value='fixture@example.invalid';document.querySelector('#p').value='synthetic';document.querySelector('#go').click()")
+        self.page.evaluate(
+            "document.querySelector('#u').value='fixture@example.invalid';document.querySelector('#p').value='synthetic';document.querySelector('#go').click()"
+        )
         self.assertIsNone(self.scan()["candidate"])
 
 

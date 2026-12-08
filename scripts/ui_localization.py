@@ -1,4 +1,5 @@
 """Validate complete embedded UI catalogs and stage matching native Qt catalogs."""
+
 from __future__ import annotations
 
 from collections import Counter
@@ -50,7 +51,9 @@ def validate(root):
     keys = set(catalogs["en"])
     for lang, catalog in catalogs.items():
         if set(catalog) != keys:
-            raise ValueError(f"Incomplete catalog {lang}: {len(keys-set(catalog))} missing, {len(set(catalog)-keys)} extra")
+            raise ValueError(
+                f"Incomplete catalog {lang}: {len(keys - set(catalog))} missing, {len(set(catalog) - keys)} extra"
+            )
     if any(key != text for key, text in catalogs["pl"].items()):
         raise ValueError("Polish base catalog must preserve the original source strings")
     required = set()
@@ -76,9 +79,14 @@ def stage_missing_qt_buttons(qt_root, destination, base):
     source = Path(__file__).parent / "qtbase_fallback" / (language + ".ts")
     if not source.is_file():
         return False
-    compiler = next((p for p in (qt_root / "bin/lrelease", qt_root / "libexec/lrelease") if p.is_file()), None)
+    compiler = next(
+        (p for p in (qt_root / "bin/lrelease", qt_root / "libexec/lrelease") if p.is_file()), None
+    )
     if compiler is None:
-        print(f"NOTE: Qt lrelease unavailable; supplementary standard-button catalog for {base} not built.", flush=True)
+        print(
+            f"NOTE: Qt lrelease unavailable; supplementary standard-button catalog for {base} not built.",
+            flush=True,
+        )
         return False
     target = destination / ("qtbase_" + base + ".qm")
     with tempfile.TemporaryDirectory(prefix="oriel-qtbuttons-", dir=destination) as folder:
@@ -112,10 +120,16 @@ def stage_qt_catalogs(qt_root, resources, languages):
                     continue
                 if path.is_file() and path.resolve().is_relative_to(qt_root.resolve()):
                     shutil.copy2(path, destination / path.name)
-        matching = [p for p in destination.glob(f"qtbase_{base}*.qm")
-                    if p.stem == "qtbase_" + base or p.stem.startswith("qtbase_" + base + "_")]
+        matching = [
+            p
+            for p in destination.glob(f"qtbase_{base}*.qm")
+            if p.stem == "qtbase_" + base or p.stem.startswith("qtbase_" + base + "_")
+        ]
         if not matching and not stage_missing_qt_buttons(qt_root, destination, base):
-            print(f"NOTE: Qt SDK has no qtbase catalog for {lang}; some native controls may remain English.", flush=True)
+            print(
+                f"NOTE: Qt SDK has no qtbase catalog for {lang}; some native controls may remain English.",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

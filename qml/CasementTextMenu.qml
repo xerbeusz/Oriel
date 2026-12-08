@@ -9,13 +9,27 @@ Menu {
     id: editingMenu
     required property Item editor
     popupType: Popup.Item
-    UndoAction { editor: editingMenu.editor }
-    RedoAction { editor: editingMenu.editor }
+    UndoAction {
+        editor: editingMenu.editor
+    }
+    RedoAction {
+        editor: editingMenu.editor
+    }
     MenuSeparator {}
-    CutAction { editor: editingMenu.editor }
-    CopyAction { editor: editingMenu.editor }
-    PasteAction { editor: editingMenu.editor }
-    DeleteAction { editor: editingMenu.editor }
+    CutAction {
+        editor: editingMenu.editor
+    }
+    CopyAction {
+        editor: editingMenu.editor
+    }
+    PasteAction {
+        editor: editingMenu.editor
+    }
+    DeleteAction {
+        editor: editingMenu.editor
+    }
     MenuSeparator {}
-    SelectAllAction { editor: editingMenu.editor }
+    SelectAllAction {
+        editor: editingMenu.editor
+    }
 }

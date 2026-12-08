@@ -10,10 +10,8 @@ import QtQuick.Templates as T
 T.Menu {
     id: control
 
-    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            implicitContentWidth + leftPadding + rightPadding)
-    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
-                             implicitContentHeight + topPadding + bottomPadding)
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding)
 
     popupType: T.Popup.Item
     margins: 8
@@ -25,20 +23,30 @@ T.Menu {
         return !!win && win.theme !== undefined && !!win.theme && win.theme.motionEnabled
     }
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: control.motionAllowed ? 145 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: control.motionAllowed ? 145 : 0
+            easing.type: Easing.OutCubic
+        }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: control.motionAllowed ? 95 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            property: "opacity"
+            from: 1
+            to: 0
+            duration: control.motionAllowed ? 95 : 0
+            easing.type: Easing.OutCubic
+        }
     }
 
-    delegate: MenuItem { }
+    delegate: MenuItem {}
 
     contentItem: ListView {
         implicitHeight: contentHeight
         model: control.contentModel
-        interactive: Window.window
-                     ? contentHeight + control.topPadding + control.bottomPadding > control.height
-                     : false
+        interactive: Window.window ? contentHeight + control.topPadding + control.bottomPadding > control.height : false
         clip: true
         currentIndex: control.currentIndex
 
@@ -65,7 +73,13 @@ T.Menu {
         radius: 12
         color: control.palette.window
         border.color: control.palette.dark
-        Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 15; color: "#18000000"; z: -1 }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: 15
+            color: "#18000000"
+            z: -1
+        }
     }
 
     T.Overlay.modal: Rectangle {

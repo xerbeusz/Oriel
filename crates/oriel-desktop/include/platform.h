@@ -11,4 +11,4 @@ bool forget_master_password(rust::Str profile);
 void configure_application();
 bool has_root_objects(const QQmlApplicationEngine &engine);
 void install_lifecycle_hooks(const QQmlApplicationEngine &engine);
-}
+} // namespace oriel::platform

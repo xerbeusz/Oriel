@@ -16,8 +16,10 @@ Rectangle {
     readonly property real areaHeight: Math.max(0, height - inset * 2)
     readonly property real cellWidth: (areaWidth - gap * (columns - 1)) / columns
     readonly property real cellHeight: (areaHeight - gap * (rows - 1)) / rows
-    radius: 5 * width / 48; color: selected ? (preview.motionTheme ? preview.motionTheme.listSelected : "#879c83") : (preview.motionTheme ? preview.motionTheme.subtle : "#879c83")
-    border.width: 1; border.color: selected ? (preview.motionTheme ? preview.motionTheme.accent : "#879c83") : (preview.motionTheme ? preview.motionTheme.border : "#879c83")
+    radius: 5 * width / 48
+    color: selected ? (preview.motionTheme ? preview.motionTheme.listSelected : "#879c83") : (preview.motionTheme ? preview.motionTheme.subtle : "#879c83")
+    border.width: 1
+    border.color: selected ? (preview.motionTheme ? preview.motionTheme.accent : "#879c83") : (preview.motionTheme ? preview.motionTheme.border : "#879c83")
     Repeater {
         model: preview.mode ? preview.columns * preview.rows : 0
         delegate: Rectangle {
