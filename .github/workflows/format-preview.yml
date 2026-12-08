@@ -1,4 +1,4 @@
-name: Verify and complete source formatting
+name: Renderer script readability and native verification
 
 on:
   push:
@@ -10,80 +10,61 @@ permissions:
 jobs:
   source:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        kind: [cpp, python, shell, js]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
+          ref: f3c1c8f7d5b0af19e8795a6e5141b75f9941d011
           persist-credentials: false
-      - name: Save formatter driver
-        run: cp scripts/format-preview.py "$RUNNER_TEMP/oriel-format-preview.py"
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          ref: 259d7cd614740deadd5e9c5689bc65765805e287
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Python formatter
-        if: matrix.kind == 'python'
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz -o ruff.tar.gz
-          echo '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3  ruff.tar.gz' | sha256sum -c
-          tar -xzf ruff.tar.gz
-      - name: Install shell formatter
-        if: matrix.kind == 'shell'
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64 -o shfmt
-          echo 'f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41  shfmt' | sha256sum -c
-          chmod +x shfmt
-      - name: Install JavaScript formatter
-        if: matrix.kind == 'js'
+      - name: Format standalone renderer scripts
         run: |
           npm install --prefix "$RUNNER_TEMP/format-tools" --ignore-scripts --no-audit --no-fund prettier@3.10.2
-          echo "$RUNNER_TEMP/format-tools/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Format and fingerprint candidate
-        run: |
-          python3 "$RUNNER_TEMP/oriel-format-preview.py" "${{ matrix.kind }}" "f972e504efdc5b9792e1b3deb76d9fee1f054c5b"
+          "$RUNNER_TEMP/format-tools/node_modules/.bin/prettier" --write --tab-width 4 --print-width 100 --single-quote --trailing-comma none qml/PasswordAgent.js qml/FathomLoginModel.js qml/WebAuthCapabilities.js
           git diff --check
+          python3 - <<'PY'
+          import hashlib, json, subprocess
+          from pathlib import Path
+          for name in ("PasswordAgent.js", "FathomLoginModel.js", "WebAuthCapabilities.js"):
+              path = Path("qml") / name
+              data = path.read_bytes()
+              original = subprocess.check_output(["git", "show", f"HEAD:{path}"])
+              sha = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+              print("ORIEL_BLOB " + json.dumps({"path": str(path), "expected": sha, "before_lines": len(original.splitlines()), "after_lines": len(data.splitlines())}))
+              source = data.decode("utf-8")
+              chunks = [source[i:i+4000] for i in range(0, len(source), 4000)]
+              for i, chunk in enumerate(chunks):
+                  print("ORIEL_FORMAT " + json.dumps({"path": str(path), "part": i, "total": len(chunks), "text": chunk}))
+          PY
       - name: Regression tests
         run: |
           python3 scripts/check-source.py
           node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
           python3 -m unittest discover -s scripts -p 'test_*.py'
 
-  qml:
+  native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
+          ref: f3c1c8f7d5b0af19e8795a6e5141b75f9941d011
           persist-credentials: false
-      - name: Save formatter driver
-        run: cp scripts/format-preview.py "$RUNNER_TEMP/oriel-format-preview.py"
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          ref: 259d7cd614740deadd5e9c5689bc65765805e287
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Qt formatter
+      - name: Install supported Qt SDK and WebEngine
         run: |
-          python3 -m venv "$RUNNER_TEMP/qt-format"
-          "$RUNNER_TEMP/qt-format/bin/pip" install 'aqtinstall==3.3.0' 'py7zr==1.1.4'
-          "$RUNNER_TEMP/qt-format/bin/python" -m aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$RUNNER_TEMP/Qt" --archives qtbase qtdeclarative icu
-          echo "QT_ROOT_DIR=$RUNNER_TEMP/Qt/6.12.1/gcc_64" >> "$GITHUB_ENV"
-      - name: Format and fingerprint candidate
+          python3 -m venv "$RUNNER_TEMP/oriel-qt"
+          "$RUNNER_TEMP/oriel-qt/bin/pip" install 'aqtinstall==3.3.0' 'py7zr==1.1.4'
+          "$RUNNER_TEMP/oriel-qt/bin/python" -m aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$RUNNER_TEMP/Qt" -m qtwebchannel qtpositioning qtshadertools qtserialport
+          qt="$RUNNER_TEMP/Qt/6.12.1/gcc_64"
+          "$RUNNER_TEMP/oriel-qt/bin/python" scripts/install-webengine.py --qt-root "$qt" --qt-version 6.12.1 --webengine-version 6.140.0
+          echo "QMAKE=$qt/bin/qmake" >> "$GITHUB_ENV"
+          echo "QT_ROOT_DIR=$qt" >> "$GITHUB_ENV"
+          echo "QT_VERSION_MAJOR=6" >> "$GITHUB_ENV"
+          echo "$qt/bin" >> "$GITHUB_PATH"
+      - name: Real native application authentication regression
         run: |
-          python3 "$RUNNER_TEMP/oriel-format-preview.py" qml "f972e504efdc5b9792e1b3deb76d9fee1f054c5b" "${{ matrix.part }}"
-          git diff --check
-      - name: Regression tests
-        run: |
-          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
-          python3 -m unittest discover -s scripts -p 'test_*.py'
+          if ! xvfb-run -a python3 scripts/full_app_auth_qt_test.py --work-dir "$RUNNER_TEMP/oriel-native-auth"; then
+            if [ -f "$RUNNER_TEMP/oriel-native-auth/build.log" ]; then
+              tail -n 80 "$RUNNER_TEMP/oriel-native-auth/build.log"
+            fi
+            exit 1
+          fi
