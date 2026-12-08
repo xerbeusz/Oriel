@@ -117,22 +117,21 @@ Item {
         var application = app
         var tab = app.activeTab
         var view = app.activeWebView
+        var surface = app.activeSurface
         if (!view) { message = qsTranslate("OrielUI", "Najpierw otwórz stronę logowania w aktywnej karcie."); return }
         var pageUrl = view.url.toString()
         var origin = app.originForUrl(pageUrl)
         if (!origin.startsWith("https://")) { message = qsTranslate("OrielUI", "Wypełnianie haseł wymaga strony HTTPS."); return }
-        busy = true
-        app.vaultCall("fill", {id:record.id,tab_id:tab.id,origin:origin,container_id:tab.container_id}, function(result) {
-            vault.busy = false
-            if (!result.ok || !result.script) { vault.message = UiText.error(result.error) || qsTranslate("OrielUI", "Nie udało się przygotować wypełnienia."); return }
-            if (app.state.active_id !== tab.id || app.activeTab.container_id !== tab.container_id || !view || view.url.toString() !== pageUrl) {
-                vault.message = qsTranslate("OrielUI", "Strona zmieniła się w trakcie operacji. Spróbuj ponownie.")
-                return
-            }
-            app.act("route", {route:"browser"})
-            view.runJavaScript(result.script, WebEngineScript.ApplicationWorld, function(value) {
-                application.toast(value && value.ok === true ? qsTranslate("OrielUI", "Wypełniono dane logowania. Formularz nie został wysłany.") : qsTranslate("OrielUI", "Nie znaleziono właściwego formularza logowania."))
-            })
+        if (!surface || record.origin !== origin || record.container_id !== tab.container_id) {
+            message = qsTranslate("OrielUI", "Wpis nie pasuje do witryny lub kontenera aktywnej karty."); return
+        }
+        var selected = {id:record.id,origin:record.origin,container_id:record.container_id}
+        if (!app.act("route", {route:"browser"})) return
+        view.forceActiveFocus()
+        Qt.callLater(function() {
+            if (application.state.active_id !== tab.id || application.activeSurface !== surface ||
+                !view || view.url.toString() !== pageUrl || !surface.requestManualFill(selected))
+                application.toast(qsTranslate("OrielUI", "Strona zmieniła się w trakcie operacji. Spróbuj ponownie."))
         })
     }
     onUnlockedChanged: {

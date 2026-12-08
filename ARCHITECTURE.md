@@ -40,14 +40,144 @@ schema, native bridge signatures, and resource URLs are unchanged by this split.
 - Windows still needs a native build, packaging and platform credential backend.
   The existing non-macOS credential fallback remains disabled, not a substitute.
 
+## Authentication
+
+`PasswordAgent.js` and the bundled `FathomLoginModel.js` form one isolated-world
+detector for login capture, automatic filling, the native account chooser and
+the vault's explicit **Fill** button. Fathom ranks field metadata locally;
+explicit autocomplete attributes, form ownership, origin checks, OTP exclusions
+and ambiguity checks constrain the result. The model does not receive passwords.
+Readable account identity and writable username inputs are separate: a readonly
+or scrolled-out username can identify a submitted login, but a different stored
+account must never fill its password into that form.
+
+The renderer receives a short native activation lease. Capture starts after the
+DOM is parsed, even if an auxiliary frame is still loading; stored credentials
+are not requested or filled until loading has finished. Trusted submissions
+reach `LoginSaveOffer.qml` through the main-frame WebChannel or a native frame
+scan. A bounded, same-origin main-document handoff supports POST redirects and
+identifier-first login. A save offer still requires the login form/error/OTP
+checks to pass and the user to confirm in native UI. This is a conservative
+heuristic, not a server-authentication oracle.
+
+Native QML and Rust independently validate the active profile, tab, container
+and HTTPS origin. Document nonce, form identity, scope token, vault epoch and
+live-field checks reject stale operations. Explicit vault filling selects only
+record metadata first, resolves the live form with the shared detector and then
+requests that account's secret. Its intent expires after ten seconds. Private
+tabs allow this explicit, same-origin fill only; automatic account discovery,
+filling and capture remain disabled. The former independent DOM filling script
+and its `fill`/`autofill` service actions have been removed.
+
+Vault encryption and macOS Keychain unlocking remain separate from page-form
+detection. Startup now requests vault status even when Keychain auto-unlock was
+not selected. `--oriel-auth-debug` emits static `ORIEL_AUTH` event codes only,
+without account names, passwords, URLs or page text.
+
+WebAuthn remains owned by Chromium/Qt and the authenticator, independently of
+password-vault entries. `WebAuthDialog.qml` handles discovery, account selection,
+PIN setup/change/challenge, retries and cancellation. Qt's request metadata is
+snapshotted on every state notification because its PIN/account/failure
+properties are declared `CONSTANT`, including repeated PIN states. Navigation
+or replacement of the requesting view cancels the bound request.
+
+`WebAuthCapabilities.js` runs at document creation in the page world, including
+subframes. It corrects Chromium's inherited Chrome capability advertisements:
+conditional mediation, and existing `conditionalGet`/`hybridTransport` flags,
+resolve to false because this Qt adapter has no corresponding UI. The native
+queries still run first and keep their security failures and pending behavior.
+Credential creation/assertion and platform-authenticator detection remain native.
+This compatibility guard does not implement the missing authentication paths.
+
+### Known engine and verification boundaries
+
+- Qt WebChannel transports messages from the primary main frame only. A complete
+  iframe POST navigation can destroy its captured submission before the next
+  native scan. The native regression records this as an expected failure; no
+  credential-bearing DOM or `postMessage` transport is used as a workaround.
+- Stock Qt's WebAuthn integration is not a complete macOS passkey provider.
+  Its native delegate does not configure Touch ID or expose the transport and
+  account-preselection flow needed for all discoverable/phone-authentication
+  paths. A virtual CTAP2 authenticator verifies registration and authentication
+  with an explicit credential ID, including the assertion signature; it does
+  not establish physical-key, Touch ID, iCloud or QR support.
+  Discoverable authentication with an empty credential allowlist currently
+  stalls in the native fixture without an account-selection event and is kept
+  as an explicit expected failure.
+- System passkeys for arbitrary websites require a native browser integration
+  with Apple's managed
+  [`com.apple.developer.web-browser.public-key-credential` entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential).
+  Adding a plist key alone does not grant that capability. The relevant engine
+  code is Qt's
+  [WebAuthn delegate](https://github.com/qt/qtwebengine/blob/6.140/src/core/authenticator_request_client_delegate_qt.cpp)
+  and Chromium's
+  [default platform delegate](https://github.com/qt/qtwebengine-chromium/blob/14793d9e645e40a96c789d5dd73784a019c2b761/chromium/content/public/browser/web_authentication_delegate.cc).
+- New authentication UI messages have Polish and English text. Other existing
+  locale catalogs preserve their translations and use explicit English
+  fallbacks for these newly introduced messages.
+
 ## Verification
 
 Run `python3 scripts/ui_localization.py`, `python3 -m unittest discover -s scripts -p 'test_*.py'`,
 `node scripts/test_ui_text.js`, `node scripts/test_snapshot_policy.js`, and
-`node --test scripts/test_password_agent.js` (isolated-agent unit tests).
+`node --test scripts/test_password_agent.js scripts/test_login_offer.js scripts/test_login_accounts.js scripts/test_manual_fill.js scripts/test_vault_startup.js scripts/test_webauth_dialog.js scripts/test_webauth_capabilities.js`
+(production agent/controller handler tests).
 For the optional real Chromium fixture tests, run
 `python3 scripts/password_agent_browser_test.py` with Playwright and Chromium
-installed; native Qt and authenticator checks still require macOS.
+installed.
+
+The optional native tests run with PySide6/Qt WebEngine 6.12.1 and OpenSSL:
+
+```sh
+python3 scripts/password_offer_qt_test.py
+python3 scripts/webauthn_qt_test.py
+```
+
+The WebAuthn test additionally requires `websockets` and `cryptography`. On a
+headless host set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software`. Both
+suites use ephemeral local HTTPS fixtures and synthetic accounts. The password
+test loads the production agent, controller, WebChannel and popup, with an
+in-memory vault stub; it does not exercise the complete Rust desktop backend or
+the complete Main/TabSurface application. The WebAuthn test enables CDP only on
+a temporary localhost port to control a virtual authenticator. It does not
+enable remote debugging in the application.
+
+To connect the native browser fixture to the actual encrypted Rust vault, build
+the optional adapter and run its integration suite:
+
+```sh
+cargo build --locked --manifest-path scripts/auth_backend_probe/Cargo.toml
+python3 scripts/password_vault_qt_test.py
+```
+
+This verifies consent, real inspect/save/update operations, both encrypted disk
+copies, process restart, wrong/correct master passwords and manual/automatic
+insertion into real page fields. The adapter directly compiles the production
+context guards, operations, fill-script generator and vault crate. Its JSON-lines
+transport and app snapshot still replace the CXX-Qt worker and Main; Keychain is
+explicitly unavailable in the adapter. See
+[`scripts/auth_backend_probe/README.md`](scripts/auth_backend_probe/README.md).
+
+With the complete supported Qt C++ SDK (including its QtTest QML module), Rust
+and OpenSSL available, the complete application can be exercised as well:
+
+```sh
+python3 scripts/full_app_auth_qt_test.py --work-dir /absolute/new/test-directory
+```
+
+This copies tracked working sources, replaces only the package-smoke entry with
+an in-process QtTest driver, and builds an isolated test executable. Actual Main,
+TabSurface, CXX-Qt, worker and vault code are unchanged. The fixture uses trusted
+native keyboard/mouse events and local HTTPS; an ephemeral CA is trusted only
+by its test WebEngine profile through Qt's normal profile API. It does not
+override certificate errors or weaken Chromium startup checks. The test checks
+native Save consent, the actual vault page's Fill button, automatic filling,
+locking, wrong/correct master passwords, capability injection, the POST count
+and encrypted files. Existing development executables are preserved. A required
+success marker makes a failed QtTest assertion fail the driver even if the
+application engine itself returns exit code zero. This remains a synthetic
+local-site test and does not establish macOS Keychain or physical passkey support.
+
 On macOS, with the existing supported Qt SDK and Rust toolchain, run
 `cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop`,
 `cargo test --locked --release -p oriel-vault`,
