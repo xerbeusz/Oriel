@@ -11,6 +11,7 @@ Core.Settings {
     property string homeWallpaper: "follow"
     property bool blockAds: true
     property bool blockTrackers: true
+    // Keep the stored key for the WebRTC public-interface preference.
     property bool limitFingerprint: false
     property bool smartSleep: true
     property bool deepSleep: false

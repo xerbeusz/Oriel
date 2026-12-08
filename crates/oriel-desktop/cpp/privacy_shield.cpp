@@ -32,6 +32,11 @@ class DomainInterceptor final : public QWebEngineUrlRequestInterceptor {
         if (info.isDownload())
             return;
 #endif
+        // Keep page layout and text usable when a listed host also serves styles or fonts.
+        const auto type = info.resourceType();
+        if (type == QWebEngineUrlRequestInfo::ResourceTypeStylesheet ||
+            type == QWebEngineUrlRequestInfo::ResourceTypeFontResource)
+            return;
         const auto url = info.requestUrl();
         const auto firstUrl = info.firstPartyUrl();
         if ((url.scheme() != QStringLiteral("http") && url.scheme() != QStringLiteral("https")) ||

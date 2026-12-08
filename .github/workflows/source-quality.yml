@@ -81,3 +81,37 @@ jobs:
       - name: Rust lint
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p oriel-core -p oriel-translation -p oriel-vault --all-targets -- -D warnings
+
+  pdf-rendering:
+    # Keep Chromium's sandbox enabled with the wheel-provided QtWebEngineProcess.
+    # Migrate before this image retires on 2027-04-17: actions/runner-images#14254.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Install pinned native Qt test runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libxkbfile1 libnss3 libasound2 \
+            libdbus-1-3 libfontconfig1 libglib2.0-0 libxcomposite1 libxdamage1 \
+            libxrandr2 libxtst6 libudev1 libgssapi-krb5-2 libzstd1 libatomic1 \
+            fonts-dejavu-core
+          python3 -m venv "$RUNNER_TEMP/pdf-qt"
+          "$RUNNER_TEMP/pdf-qt/bin/python" -m pip install --only-binary=:all: PySide6==6.12.1
+      - name: Fetch and verify the external PDF.js fixture
+        run: |
+          mkdir -p "$RUNNER_TEMP/pdfjs-fixture"
+          cd "$RUNNER_TEMP/pdfjs-fixture"
+          npm pack pdfjs-dist@5.4.624 --ignore-scripts
+          echo '5c387457cd03cc2e7b9c9b1ed642e8148d1ba44c3b8e5b5b771526feb24b61b9  pdfjs-dist-5.4.624.tgz' | sha256sum --check
+          tar -xzf pdfjs-dist-5.4.624.tgz
+      - name: Render PDF text with both privacy states and a cross-origin embed
+        run: |
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/pdf_canvas_qt_test.py \
+            --pdfjs-dir "$RUNNER_TEMP/pdfjs-fixture/package"
