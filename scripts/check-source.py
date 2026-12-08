@@ -87,7 +87,7 @@ def report_qml(root, files):
     qml = [path for path in files if path.suffix == ".qml"]
     report_format(
         qt_tool(root, "qmlformat"),
-        ["--ignore-settings", "--column-width", "100", "--semicolon-rule", "essential"],
+        ["--ignore-settings", "--semicolon-rule", "essential"],
         qml,
     )
     result = subprocess.run(
