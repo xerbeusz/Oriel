@@ -106,7 +106,18 @@ export class LocalBacking extends TranslatorBacking {
                 const id = ++serial;
                 pending.set(id, { resolve, reject });
                 try {
-                    worker.postMessage({ id, name, args });
+                    const message = { id, name, args };
+                    if (name === 'loadTranslationModel') {
+                        const [{ from, to }, { model, shortlist, vocabs, qualityModel }] = args;
+                        const transfer = new Set([model, shortlist, ...vocabs]);
+                        if (qualityModel) transfer.add(qualityModel);
+                        worker.postMessage(message, [...transfer]);
+                        // A successful post hands the bytes to our only worker. Its loaded
+                        // models serve later batches; a retry must fetch fresh source bytes.
+                        this.buffers.delete(JSON.stringify({ from, to }));
+                    } else {
+                        worker.postMessage(message);
+                    }
                 } catch (error) {
                     pending.delete(id);
                     reject(error);
