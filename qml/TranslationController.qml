@@ -274,6 +274,13 @@ Item {
         }
     }
     Connections {
+        target: controller.busy && controller.job ? controller.job.view : null
+        function onUrlChanged() {
+            if (controller.busy && !controller.stillCurrent())
+                controller.cancel()
+        }
+    }
+    Connections {
         target: backend
         function onTranslationResult(id, raw) {
             if (id !== controller.requestId || !controller.busy)
