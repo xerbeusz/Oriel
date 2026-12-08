@@ -1,0 +1,77 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import "../qml" as Oriel
+import "../qml/SnapshotPolicy.js" as SnapshotPolicy
+import "../qml/UiText.js" as UiText
+
+Window {
+    id: root
+    width: 900
+    height: 640
+    visible: true
+    // PRODUCTION_TITLE
+    // PRODUCTION_ACTIVE
+    // PRODUCTION_VISIBLE
+    // PRODUCTION_ADDRESS
+
+    property var state: ({tabs: [], settings: {}, profiles: [], spaces: [], panes: [], route: "browser"})
+    property var tabViews: ({})
+    property var profiles: ({})
+    property string lastApplied: ""
+    property bool applying: false
+    property bool snapshotPending: false
+    property int tabBarActiveIndex: -1
+    property bool pageFullscreen: false
+    property var pipSurface: null
+    property bool pipPending: false
+    property alias theme: themeTokens
+    property alias tabModel: tabList
+    property int layouts: 0
+    property int fullReads: 0
+    readonly property real uiScale: 1
+    property int surfaceWrites: 0
+    property string error: ""
+    property string patch: ""
+    property string complete: ""
+    property var entryState
+    property var entryTabs
+    property var entryVisible
+    readonly property string address: addressText()
+
+    Oriel.Theme { id: themeTokens; motionEnabled: true }
+    Oriel.Sidebar { id: sidebar; app: root; width: 230; height: parent.height }
+    Oriel.TabStrip { id: strip; app: root; x: 230; width: parent.width - x; height: 46 }
+    ListModel { id: tabList; objectName: "rows" }
+    Item { id: paneHost }
+    Component {
+        id: surfaceComponent
+        QtObject {
+            required property var app
+            required property string tabId
+            required property var tabState
+            property bool nativeBlank: false
+            property bool homeShown: false
+            property bool tabMuted: false
+            property bool tabAudible: false
+            property var tabFavicon: null
+            property int writes: 0
+            onTabStateChanged: { ++writes; ++root.surfaceWrites }
+        }
+    }
+    readonly property var browserBackend: ({
+        get stateJson() { ++root.fullReads; return root.complete },
+        latestPageUpdate() { return root.patch }
+    })
+
+    function layoutPanes() { ++layouts }
+    function cleanPrivateProfiles() {}
+    function toast(message) { error = message }
+    function capture() {
+        entryState = state
+        entryTabs = state.tabs
+        entryVisible = visibleTabs()
+    }
+    // PRODUCTION_HANDLERS
+    // PRODUCTION_STRIP
+}

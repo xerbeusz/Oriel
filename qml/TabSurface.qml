@@ -281,7 +281,7 @@ Rectangle {
         if (!acceptingPageEvents)
             return
         data.id = tabId
-        app.act("page_update", data)
+        app.updatePage(data)
     }
     onTabStateChanged: {
         if (visible)

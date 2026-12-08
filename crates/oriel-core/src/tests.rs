@@ -1152,3 +1152,5 @@ fn unchanged_metadata_and_selection_keep_a_shared_profile_attached() {
         assert!(std::sync::Arc::ptr_eq(&pinned, &core.data.profiles[0]));
     }
 }
+
+mod page_publication;

@@ -198,12 +198,108 @@ Item {
             return evaluate("document.querySelector('#u')?.value === '' && document.querySelector('#p')?.value === ''") === true
         }
 
+        function checkPagePublications() {
+            const app = smoke.app
+            const backend = app.translation.backend
+            const initial = JSON.parse(backend.stateJson)
+            let armed = true, signals = [], childId = ""
+            function onNewTab() {
+                const patch = backend.latestPageUpdate()
+                signals.push(patch ? "local" : "full")
+                if (armed) {
+                    armed = false
+                    childId = JSON.parse(backend.stateJson).active_id
+                    app.updatePage({id: childId, title: "Nested title"})
+                }
+            }
+            backend.stateJsonChanged.connect(onNewTab)
+            let result
+            try {
+                result = app.act("new_tab", {})
+            } finally {
+                backend.stateJsonChanged.disconnect(onNewTab)
+            }
+            compare(signals.join(","), "full,local")
+            compare(result.active_id, childId)
+            verify(result.tabs.find(t => t.id === childId).title !== "Nested title")
+            compare(app.activeTab.title, "Nested title")
+            compare(JSON.stringify(app.state), JSON.stringify(JSON.parse(backend.stateJson)))
+            const reload = smoke.findItems(app.contentItem, item =>
+                item.glyph === "reload" && item.label === qsTranslate("OrielUI", "Odśwież (⌘R)"))
+            compare(reload.length, 1)
+            app.updatePage({id: childId, loading: true})
+            compare(reload[0].glyph, "close")
+            compare(reload[0].label, qsTranslate("OrielUI", "Zatrzymaj ładowanie"))
+            app.updatePage({id: childId, loading: false})
+            compare(reload[0].glyph, "reload")
+            const stable = backend.stateJson
+            compare(backend.updatePage(JSON.stringify({id: childId, title: "Nested title"})), "")
+            compare(backend.dispatch("route", '{"route":"browser"}'), stable)
+            compare(JSON.parse(backend.updatePage("[]")).ok, false)
+            compare(JSON.parse(backend.updatePage("x".repeat(2 * 1024 * 1024 + 1))).ok, false)
+            compare(backend.stateJson, stable)
+
+            // A full command from a local state notification also takes effect synchronously.
+            armed = true
+            let nestedId = ""
+            function onMetadata() {
+                if (armed) {
+                    armed = false
+                    nestedId = app.act("new_tab", {}).active_id
+                }
+            }
+            backend.stateJsonChanged.connect(onMetadata)
+            try {
+                app.updatePage({id: childId, title: "Before nested new tab"})
+            } finally {
+                backend.stateJsonChanged.disconnect(onMetadata)
+            }
+            verify(nestedId && nestedId !== childId)
+            compare(app.state.active_id, nestedId)
+            compare(backend.latestPageUpdate(), "")
+            app.act("close", {id: nestedId})
+            app.act("close", {id: childId})
+
+            // Vault invalidation precedes the state signal. The nested patch supersedes
+            // that full notification, and Main must resync from the new profile's state.
+            let expectedId = "", published = [], stagedNotice = ""
+            function onVault() {
+                if (expectedId)
+                    return
+                const staged = JSON.parse(backend.stateJson)
+                expectedId = staged.active_id
+                stagedNotice = staged.notice
+                app.updatePage({id: expectedId, title: "New profile title"})
+            }
+            function onState() { published.push(backend.latestPageUpdate()) }
+            backend.vaultStatusJsonChanged.connect(onVault)
+            backend.stateJsonChanged.connect(onState)
+            try {
+                result = app.act("profile_create", {name: "Publication test"})
+            } finally {
+                backend.vaultStatusJsonChanged.disconnect(onVault)
+                backend.stateJsonChanged.disconnect(onState)
+            }
+            compare(result.active_id, expectedId)
+            compare(result.notice, stagedNotice)
+            verify(result.tabs[0].title !== "New profile title")
+            compare(published.length, 1)
+            compare(JSON.parse(published[0]).activeProfile, result.active_profile)
+            tryVerify(() => app.state.active_profile === result.active_profile
+                      && app.activeTab.title === "New profile title", 2000)
+            compare(JSON.stringify(app.state), JSON.stringify(JSON.parse(backend.stateJson)))
+            app.act("profile_select", {id: initial.active_profile})
+            compare(app.state.active_id, initial.active_id)
+            console.log("ORIEL_NATIVE_PAGE_PUBLICATION_OK_v1")
+        }
+
         function test_real_application_authentication() {
             verify(smoke.argumentIndex >= 0 && /^https:\/\/localhost:[0-9]+\/$/.test(smoke.baseUrl), "invalid-isolated-https-url")
             verify(smoke.certificateFile.startsWith("/"), "missing-test-ca-file")
             tryVerify(function () {
                 return !!smoke.app.state.active_id && !!smoke.app.state.active_profile && !!smoke.app.activeSurface
             }, 10000, "real-application-not-ready")
+            checkPagePublications()
             smoke.app.raise()
             smoke.app.requestActivate()
             tryVerify(function () {

@@ -15,6 +15,7 @@ mod storage;
 mod tabs;
 mod validation;
 
+pub use commands::PageUpdate;
 use model::{Document, Mode, Profile};
 pub use navigation::normalize_input;
 use serde_json::{json, Map, Value};
@@ -81,8 +82,12 @@ impl Core {
     }
 
     pub fn snapshot(&self) -> Value {
+        self.snapshot_with_notice(&self.effective_notice())
+    }
+
+    /// Materialize a previously published state with its exact sampled notice.
+    pub fn snapshot_with_notice(&self, published_notice: &str) -> Value {
         let profile = self.profile();
-        let notice = self.effective_notice();
         let tabs = profile
             .tabs
             .iter()
@@ -130,7 +135,7 @@ impl Core {
             ("bookmarks".into(), json!(profile.bookmarks)),
             ("history".into(), history),
             ("settings".into(), json!(profile.settings)),
-            ("notice".into(), Value::String(notice)),
+            ("notice".into(), Value::String(published_notice.to_owned())),
         ]))
     }
 

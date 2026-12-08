@@ -14,6 +14,14 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(super) struct PageEffect {
+    pub profile_index: usize,
+    pub tab_index: usize,
+    pub metadata_changed: bool,
+    pub history_changed: bool,
+    pub persist: bool,
+}
+
 impl Core {
     pub(super) fn new_tab(&mut self, args: &Map<String, Value>) -> Result<(bool, bool), String> {
         let requested_private = optional_bool(args, "private")?;
@@ -123,7 +131,7 @@ impl Core {
     pub(super) fn page_update(
         &mut self,
         args: &Map<String, Value>,
-    ) -> Result<(bool, bool), String> {
+    ) -> Result<Option<PageEffect>, String> {
         let id = string(args, "id")?;
         let url = optional_string(args, "url")?
             .map(canonical_page_url)
@@ -132,20 +140,16 @@ impl Core {
         let loading = optional_bool(args, "loading")?;
         let visited = optional_bool(args, "visited")?.unwrap_or(false);
         // Events from already closed native views are harmless and cannot create data.
-        let Some(profile_index) = self
+        let Some((profile_index, index)) = self
             .data
             .profiles
             .iter()
-            .position(|p| p.tabs.iter().any(|t| t.id == id))
+            .enumerate()
+            .find_map(|(p, profile)| profile.tabs.iter().position(|t| t.id == id).map(|t| (p, t)))
         else {
-            return Ok((false, false));
+            return Ok(None);
         };
         let profile = &mut self.data.profiles[profile_index];
-        let index = profile
-            .tabs
-            .iter()
-            .position(|t| t.id == id)
-            .expect("known tab");
         let tab = &profile.tabs[index];
         let private = tab.private;
         let url = url.filter(|url| *url != tab.url);
@@ -158,8 +162,9 @@ impl Core {
             })
             .filter(|title| !title.is_empty() && *title != tab.title);
         let loading = loading.filter(|value| *value != tab.loading);
-        let mut durable = url.is_some() || title.is_some();
-        let metadata_changed = durable || loading.is_some();
+        let durable_metadata = url.is_some() || title.is_some();
+        let mut history_changed = false;
+        let metadata_changed = durable_metadata || loading.is_some();
         if metadata_changed {
             let tab = Arc::make_mut(&mut Arc::make_mut(profile).tabs[index]);
             if let Some(url) = url {
@@ -201,7 +206,7 @@ impl Core {
                 let history = Arc::make_mut(&mut profile.history);
                 history.insert(0, visit);
                 history.truncate(3000);
-                durable = true;
+                history_changed = true;
             } else if let Some(index) = profile
                 .history
                 .iter()
@@ -210,11 +215,17 @@ impl Core {
                 if profile.history[index].title != tab.title {
                     let title = tab.title.clone();
                     Arc::make_mut(&mut Arc::make_mut(profile).history)[index].title = title;
-                    durable = true;
+                    history_changed = true;
                 }
             }
         }
-        Ok((metadata_changed || durable, durable && !private))
+        Ok((metadata_changed || history_changed).then_some(PageEffect {
+            profile_index,
+            tab_index: index,
+            metadata_changed,
+            history_changed,
+            persist: (durable_metadata || history_changed) && !private,
+        }))
     }
 
     pub(super) fn activate_tab(
