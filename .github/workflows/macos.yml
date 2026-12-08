@@ -20,7 +20,7 @@ permissions:
 jobs:
   bundle:
     runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
       MACOSX_DEPLOYMENT_TARGET: '14.4'
@@ -58,13 +58,31 @@ jobs:
       - name: Test the complete browser
         run: |
           cargo fmt --all -- --check
-          cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
+          cargo test --locked -p oriel-translation -p oriel-desktop
           cargo test --locked --release -p oriel-vault
           cargo clippy --locked -p oriel-desktop --all-targets
           node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
           python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Build, deploy Qt, sign locally, and verify the native bundle
         run: bash scripts/build-macos.sh
+      - name: Preserve bounded build gate diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macOS-rebuild-diagnostics-${{ inputs.architecture }}
+          path: |
+            ~/Library/Caches/OrielBuild/build-log-*/advanced.log
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/rebuild.json
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/core.log
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/fixtures.log
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/native.log
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/native/summary.json
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/native/process.json
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/native/samples.jsonl
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/native/events.jsonl
+            ~/Library/Caches/OrielBuild/build-log-*/rebuild/native/application.log
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload the actual macOS application and build record
         uses: actions/upload-artifact@v4
         with:

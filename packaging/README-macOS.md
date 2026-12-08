@@ -6,7 +6,7 @@
 - Narzędzia deweloperskie Apple z Xcode 16 i macOS 15 SDK lub nowsze.
 - Rust zainstalowany przez rustup. Plik `rust-toolchain.toml` wybiera Rust 1.100.1.
 - Python 3.11 lub nowszy dostępny jako `python3`.
-- Internet podczas pierwszego przygotowania i kompilacji, aby pobrać narzędzia, SDK i zależności Cargo. Modele tłumaczenia pobiera się osobno.
+- Internet podczas pierwszego przygotowania i kompilacji, aby pobrać narzędzia, SDK i zależności Cargo. Test kompilacji korzysta także z publicznych plików opisanych poniżej.
 
 ## Pierwsza kompilacja
 
@@ -30,6 +30,16 @@ Otwórz dokładną ścieżkę podaną po `PASS — standalone candidate:`. Zwyk�
 - `dist/Oriel-Browser-macOS-<arch>-<build-id>.build.json`
 
 Rekord zawiera m.in. SHA-256, architekturę, lokalne ścieżki i zakres sprawdzenia aplikacji po przeniesieniu. Domyślny podpis ad hoc służy do uruchomienia lokalnego. Jeżeli masz tożsamość Developer ID, możesz ją wskazać przez `ORIEL_SIGN_IDENTITY`. Publikacja binariów i notaryzacja Apple to osobne procedury. Informacje o dystrybucji zawierają [RELEASE-READINESS.md](../RELEASE-READINESS.md) i [ORIEL-RELEASE-NOTICES.md](../ORIEL-RELEASE-NOTICES.md).
+
+## Obowiązkowy test przed zapisaniem ZIP-a
+
+Po przeniesieniu podpisanej aplikacji skrypt uruchamia testy `oriel-core` (zapis, odtworzenie stanu, prywatność i aktualizacje pojedynczej karty) oraz test tej konkretnej aplikacji w tymczasowym profilu. Sprawdza zmianę tytułu karty w tle, usypianie i wybudzanie, pobieranie plików, renderowanie tekstu PDF bezpośrednio i w ramce, również przez PDF.js, oraz dwukrotne tłumaczenie strony EN→PL i przywrócenie oryginału. Obserwacja trwa 180 sekund. Z gotowymi narzędziami i danymi przewidź około pięciu minut na część natywną oraz dodatkowy czas na testy Rust. Dłuższe pomiary na Macu i ocena wizualna pozostają osobnymi próbami.
+
+Test alokacji zlicza żądania alokacji i realokacji oraz żądane bajty na wątku Rust wywołującym aktualizację. Wynik każdej operacji znajdziesz w `rebuild/core.log`; zużycie pamięci procesów Qt i Chromium, czas renderowania klatek oraz operacje dyskowe innych wątków wymagają osobnych pomiarów.
+
+Przy pierwszej kompilacji skrypt pobiera **31 574 527 bajtów**: oficjalne archiwum npm `pdfjs-dist-5.4.624.tgz` oraz model, leksykon i słownik `enpl` z rejestru `assets/translation/translation-models.json`. Przed kompilacją bez dostępu do sieci skopiuj cztery pliki z gotowego katalogu `~/Library/Caches/OrielBuild/fixtures/` z poprzedniej kompilacji do takiego samego prywatnego katalogu (uprawnienia `0700`). Możesz też przygotować je samodzielnie. Zapisz każdy oryginalny plik jako `<sha256>.bin`. Suma archiwum PDF.js to `5c387457cd03cc2e7b9c9b1ed642e8148d1ba44c3b8e5b5b771526feb24b61b9`, a adresy, rozmiary i sumy pozostałych trzech plików podają pola `name`, `size` i `expectedSha256Hash` w sekcji `enpl`. Skrypt ponownie sprawdza długość i sumę każdego pliku przy każdym użyciu. Kompilacja offline wymaga również przygotowanego SDK i zależności Cargo.
+
+Plik `rebuild/rebuild.json` w katalogu wypisanym przy `Build diagnostics` zawiera wyniki etapów, czasy i ścieżki do logów. Błąd zatrzymuje publikację ZIP-a i rekordu kompilacji. Po pomyślnym teście pole `advanced_rebuild` w `.build.json` zawiera sumę raportu oraz sumę przetestowanego programu.
 
 ## Archiwum kodu źródłowego
 

@@ -293,7 +293,7 @@ Item {
         let pending = false, verified = false
         step(name, null, function () {
             if (verified)
-                return ready(expectedUrl) === !rejectUrl
+                return ready(expectedUrl) === !rejectUrl && (!rejectUrl || ready(rejectUrl))
             if (pending || !active || active.loading)
                 return false
             const view = active, ticket = generation
@@ -305,7 +305,7 @@ Item {
             const callback = function (result) {
                 if (ticket === generation && view === active) {
                     pending = false
-                    verified = result === true && (ready(expectedUrl) === !rejectUrl)
+                    verified = result === true && (ready(expectedUrl) === !rejectUrl) && (!rejectUrl || ready(rejectUrl))
                 }
             }
             if (frame)
@@ -347,8 +347,8 @@ Item {
                     if (kind === "raw" && !limit) {
                         // Same live, positively identified PDF and pixels; vary only the
                         // expected query or fragment independently after restoration.
-                        inspectPdf("restored-reject-other-query", kind, tag, url.replace("?token=" + tag, "?token=other"), true)
-                        inspectPdf("restored-reject-other-fragment", kind, tag, url.replace("#page=1", "#page=2"), true)
+                        inspectPdf("restored-reject-other-query", kind, tag, url.replace("?token=" + tag, "?token=other"), url)
+                        inspectPdf("restored-reject-other-fragment", kind, tag, url.replace("#page=1", "#page=2"), url)
                     }
                     capture("restored-" + tag, url)
                 }
@@ -433,6 +433,16 @@ Item {
             })
             surface("churn").webView.runJavaScript("document.title='background metadata'")
         }, () => surface("churn").tabState.title === "background metadata" && surface("pinned").tabState.pinned)
+        step("local-page-publication", () => {
+            const rootState = app.state, tabs = rootState.tabs, revision = rootState.revision
+            const other = surface("unrelated").tabState
+            const title = "single local publication"
+            app.updatePage({ id: ids.churn, title: title })
+            assertThat(app.state.revision === revision + 1 && tabs.find(t => t.id === ids.churn).title === title
+                       && surface("churn").tabState.title === title, "target publication or revision mismatch")
+            assertThat(app.state === rootState && app.state.tabs === tabs && surface("unrelated").tabState === other,
+                       "local publication replaced unrelated state")
+        })
         step("close-metadata", () => {
             const id = ids.churn
             closeTab("churn")

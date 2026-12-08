@@ -288,6 +288,23 @@ def provenance(binary, app, build_report):
     return build
 
 
+def expected_workload(pdfjs, models, private):
+    required = {"restored-reject-other-query", "restored-reject-other-fragment", "scopes", "local-page-publication", "close-metadata", "accelerated-control-discard", "translation-navigation-cancel",
+                "download-complete-terminal", "download-cancel-terminal", "soak-observe", "natural-result", "cleanup", "quiet-final"}
+    required.update({"translated-dom-1", "translated-dom-2", "original-dom-1", "original-dom-2", "translation-cancel"}
+                    if models else {"translation-inference-skipped"})
+    modes = ["raw", "raw-frame"]
+    if pdfjs:
+        modes += ["viewer", "viewer-frame"]
+    else:
+        required.add("pdfjs-skipped")
+    if private:
+        modes += ["private-" + m for m in modes]
+    expected = {f"{p}-{m}-{i}" for p in ("initial", "restored") for m in modes for i in (0, 1)}
+    expected.update(["initial-control-empty-0", "initial-control-empty-1"])
+    return required, expected
+
+
 def run(args, check_stop):
     binary = (args.binary or args.app / "Contents/MacOS/oriel-browser").resolve(strict=True)
     if not os.access(binary, os.X_OK):
@@ -297,7 +314,9 @@ def run(args, check_stop):
     if any(out.iterdir()):
         raise ValueError("output must be new or empty")
     out.chmod(0o700)
-    run_id = uuid.uuid4().hex
+    run_id = os.environ.get("ORIEL_REBUILD_RUN_ID") or uuid.uuid4().hex
+    if not re.fullmatch(r"[0-9a-f]{32}", run_id):
+        raise ValueError("invalid native run identity")
     fixture = validated_fixtures(args, run_id)
     info = provenance(binary, args.app, args.build_report)
     info.update(run=run_id, requestedSeconds=args.seconds, mode="package" if args.package else "performance")
@@ -425,19 +444,7 @@ def run(args, check_stop):
                 if missing := PACKAGE_MARKERS - markers:
                     raise RuntimeError(f"missing package markers: {sorted(missing)}")
             else:
-                required = {"restored-reject-other-query", "restored-reject-other-fragment", "scopes", "close-metadata", "accelerated-control-discard", "translation-navigation-cancel",
-                            "download-complete-terminal", "download-cancel-terminal", "soak-observe", "natural-result", "cleanup", "quiet-final"}
-                required.update({"translated-dom-1", "translated-dom-2", "original-dom-1", "original-dom-2", "translation-cancel"}
-                                if args.model_fixtures else {"translation-inference-skipped"})
-                modes = ["raw", "raw-frame"]
-                if args.pdfjs_dir:
-                    modes += ["viewer", "viewer-frame"]
-                else:
-                    required.add("pdfjs-skipped")
-                if args.private_pdf:
-                    modes += ["private-" + m for m in modes]
-                expected = {f"{p}-{m}-{i}" for p in ("initial", "restored") for m in modes for i in (0, 1)}
-                expected.update(["initial-control-empty-0", "initial-control-empty-1"])
+                required, expected = expected_workload(args.pdfjs_dir, args.model_fixtures, args.private_pdf)
                 if required - passed or set(captures) != expected or not events or events[-1]["event"] != "done":
                     raise RuntimeError(f"incomplete workload phases {required-passed}, captures {expected-set(captures)}")
                 if not any(r["rendererCount"] and r["qtTabRendererPids"] for r in samples):
@@ -461,12 +468,15 @@ def run(args, check_stop):
                     quiet[name] = {"n": len(values), "min": min(values), "median": statistics.median(values), "max": max(values)}
             rounds = [row["median"] for name, row in quiet.items() if name.startswith("quiet-round-")]
             trend = rounds[-1] - rounds[0] if len(rounds) >= 2 else None
-            write_json(out / "summary.json", {**info, "result": status, "reason": message, "lastPhase": phase,
-                       "exitCode": proc.returncode, "elapsed": round(time.monotonic()-started, 2),
-                       "markers": sorted(markers), "passed": sorted(passed), "captures": captures, "quietTreeRssKiB": quiet,
-                       "matchedQuietMedianChangeKiB": trend, "peakTreeRssKiB": max((r["treeRssKiB"] for r in samples), default=None),
-                       "measurement": "Summed RSS includes shared pages repeatedly. CPU is cumulative for currently live processes."})
-    check_stop()
+    try:
+        check_stop()
+    except RuntimeError as error:
+        status, message = "failed", str(error)
+    write_json(out / "summary.json", {**info, "result": status, "reason": message, "lastPhase": phase,
+               "exitCode": proc.returncode, "elapsed": round(time.monotonic()-started, 2),
+               "markers": sorted(markers), "passed": sorted(passed), "captures": captures, "quietTreeRssKiB": quiet,
+               "matchedQuietMedianChangeKiB": trend, "peakTreeRssKiB": max((r["treeRssKiB"] for r in samples), default=None),
+               "measurement": "Summed RSS includes shared pages repeatedly. CPU is cumulative for currently live processes."})
     if status != "passed":
         raise RuntimeError(message)
     print(f"PASS {out / 'summary.json'}")

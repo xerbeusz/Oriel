@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - name: Install native build and rendering dependencies
         run: |
           sudo apt-get update
@@ -70,36 +73,14 @@ jobs:
             exit 1
           fi
           grep -F ORIEL_NATIVE_PAGE_PUBLICATION_OK_v1 "$RUNNER_TEMP/native-auth/application.log"
-      - name: Fetch isolated synthetic rendering and model fixtures
+      - name: Gate the ordinary build on Core and the native workload
         run: |
-          fixture="$RUNNER_TEMP/pdfjs-fixture"
-          mkdir -p "$fixture"
-          (cd "$fixture" && npm pack pdfjs-dist@5.4.624 --ignore-scripts &&
-            echo '5c387457cd03cc2e7b9c9b1ed642e8148d1ba44c3b8e5b5b771526feb24b61b9  pdfjs-dist-5.4.624.tgz' | sha256sum --check &&
-            tar -xzf pdfjs-dist-5.4.624.tgz)
-          python3 - <<'PY'
-          import hashlib, json, os, urllib.request
-          from pathlib import Path
-          dest = Path(os.environ["RUNNER_TEMP"]) / "enpl"
-          dest.mkdir(mode=0o700)
-          entries = json.loads(Path("assets/translation/translation-models.json").read_text())["enpl"]
-          for role in ("model", "lex", "vocab"):
-              entry = entries[role]
-              sha = entry["expectedSha256Hash"]
-              with urllib.request.urlopen(entry["name"], timeout=90) as response:
-                  data = response.read(entry["size"] + 1)
-              if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != sha:
-                  raise ValueError(f"{role} integrity mismatch")
-              (dest / (sha + ".bin")).write_bytes(data)
-          PY
-      - name: Short native control
-        run: |
-          python3 scripts/performance_smoke.py --binary "$CARGO_TARGET_DIR/release/oriel-browser" --seconds 180 \
-            --pdfjs-dir "$RUNNER_TEMP/pdfjs-fixture/package" --model-fixtures "$RUNNER_TEMP/enpl" --output "$RUNNER_TEMP/native-results/short"
+          python3 scripts/validate_rebuild.py --binary "$CARGO_TARGET_DIR/release/oriel-browser" \
+            --fixture-cache "$RUNNER_TEMP/oriel-fixtures" --output "$RUNNER_TEMP/native-results/rebuild"
       - name: Sustained native observation
         run: |
           python3 scripts/performance_smoke.py --binary "$CARGO_TARGET_DIR/release/oriel-browser" --seconds 900 \
-            --pdfjs-dir "$RUNNER_TEMP/pdfjs-fixture/package" --model-fixtures "$RUNNER_TEMP/enpl" --output "$RUNNER_TEMP/native-results/sustained"
+            --pdfjs-dir "$RUNNER_TEMP/native-results/rebuild/pdfjs" --model-fixtures "$RUNNER_TEMP/oriel-fixtures" --output "$RUNNER_TEMP/native-results/sustained"
       - name: Preserve bounded synthetic diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -112,5 +93,14 @@ jobs:
             ${{ runner.temp }}/native-results/*/samples.jsonl
             ${{ runner.temp }}/native-results/*/events.jsonl
             ${{ runner.temp }}/native-results/*/application.log
+            ${{ runner.temp }}/native-results/rebuild/rebuild.json
+            ${{ runner.temp }}/native-results/rebuild/core.log
+            ${{ runner.temp }}/native-results/rebuild/fixtures.log
+            ${{ runner.temp }}/native-results/rebuild/native.log
+            ${{ runner.temp }}/native-results/rebuild/native/summary.json
+            ${{ runner.temp }}/native-results/rebuild/native/process.json
+            ${{ runner.temp }}/native-results/rebuild/native/samples.jsonl
+            ${{ runner.temp }}/native-results/rebuild/native/events.jsonl
+            ${{ runner.temp }}/native-results/rebuild/native/application.log
           if-no-files-found: warn
           retention-days: 7
