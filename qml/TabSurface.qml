@@ -404,7 +404,8 @@ Rectangle {
                 // No external plugin loader, file:// access, or sandbox override is added.
                 settings.pluginsEnabled: true
                 settings.pdfViewerEnabled: true
-                settings.readingFromCanvasEnabled: !surface.app.limitFingerprint
+                // PDF, font and image renderers use the standard canvas readback API.
+                settings.readingFromCanvasEnabled: true
                 settings.webRTCPublicInterfacesOnly: surface.app.limitFingerprint
                 settings.hyperlinkAuditingEnabled: !surface.app.blockTrackers
                 // Optional site-level policy: keep the normal Chromium default

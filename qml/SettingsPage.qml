@@ -993,12 +993,12 @@ Item {
                         onToggled: page.app.blockTrackers = checked
                     }
                     SettingToggle {
-                        text: qsTranslate("OrielUI", "Ogranicz fingerprinting (Canvas i WebRTC)")
+                        text: qsTranslate("OrielUI", "Ogranicz ujawnianie lokalnych adresów IP przez WebRTC")
                         checked: page.app.limitFingerprint
                         onToggled: page.app.limitFingerprint = checked
                     }
                     SettingHint {
-                        text: qsTranslate("OrielUI", "Blokada domen nie obejmuje wszystkich reklam, w tym reklam wbudowanych w strumień filmu. Ograniczenie Canvas może utrudnić działanie niektórych aplikacji internetowych. Nie zapewnia anonimowości.")
+                        text: qsTranslate("OrielUI", "Nawigacja, pobrania, czcionki i style omijają filtr domen. Odczyt Canvas pozostaje dostępny, aby dokumenty i grafika działały poprawnie. Ta ochrona nie zapewnia anonimowości.")
                     }
                 }
                 SectionCard {
