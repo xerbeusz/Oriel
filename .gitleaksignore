@@ -1,0 +1,4 @@
+# Historical false positive: duplicate TOTP secret parameter in a rejection
+# test. Both values are the first half of the public RFC 6238 test seed.
+# Scope the exception to the exact original commit, rule, file and line.
+014fbdccebdbe4d175db2c1c9371f76dabbfea02:crates/oriel-vault/src/tests.rs:generic-api-key:248

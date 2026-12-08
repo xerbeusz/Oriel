@@ -31,7 +31,7 @@ jobs:
           report="$RUNNER_TEMP/gitleaks-report.json"
           trap 'rm -f "$report"' EXIT
           status=0
-          ./gitleaks git --redact=100 --log-opts=--all --report-format json --report-path "$report" "$GITHUB_WORKSPACE" || status=$?
+          ./gitleaks git --redact=100 --gitleaks-ignore-path "$GITHUB_WORKSPACE/.gitleaksignore" --log-opts=--all --report-format json --report-path "$report" "$GITHUB_WORKSPACE" || status=$?
           if [[ -f "$report" ]]; then
             python3 - "$report" <<'PY'
           import json, sys
