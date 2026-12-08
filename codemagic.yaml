@@ -1,0 +1,36 @@
+workflows:
+  oriel-macos-arm64:
+    name: Oriel Browser - macOS ARM64
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      vars:
+        CARGO_TERM_COLOR: always
+        MACOSX_DEPLOYMENT_TARGET: '14.4'
+        ORIEL_SIGN_IDENTITY: '-'
+    scripts:
+      - name: Install SDK, run tests and build
+        script: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          export RUSTUP_HOME="$(mktemp -d "${TMPDIR:-/tmp}/oriel-rustup.XXXXXX")"
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
+          node --version
+          bash scripts/setup-macos.sh
+          export QMAKE="$(python3 scripts/find-qt-macos.py --project-root "$PWD")"
+          export QT_VERSION_MAJOR=6
+          export PATH="$(dirname "$QMAKE"):$PATH"
+          cargo test --locked -p oriel-core -p oriel-translation -p oriel-desktop
+          cargo test --locked --release -p oriel-vault
+          node --test crates/oriel-translation/tests/engine.test.mjs
+          node --test scripts/test_password_agent.js scripts/test_login_offer.js scripts/test_login_accounts.js scripts/test_manual_fill.js scripts/test_vault_startup.js scripts/test_webauth_dialog.js scripts/test_webauth_capabilities.js
+          bash scripts/build-macos.sh
+    artifacts:
+      - dist/Oriel-Browser-macOS-*.zip
+      - dist/Oriel-Browser-macOS-*.build.json
