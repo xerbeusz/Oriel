@@ -53,14 +53,18 @@ fn parse_request<'a>(bytes: &'a [u8], expected_host: &str) -> Result<Request<'a>
     }
     let mut lines = source[..source.len() - 4].split("\r\n");
     let line = lines.next().ok_or(400_u16)?;
-    let words: Vec<_> = line.split(' ').collect();
-    if words.len() != 3 || !matches!(words[2], "HTTP/1.1" | "HTTP/1.0") {
+    let mut words = line.split(' ');
+    let (Some(method), Some(path), Some(version), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return Err(400);
+    };
+    if !matches!(version, "HTTP/1.1" | "HTTP/1.0") {
         return Err(400);
     }
-    if !matches!(words[0], "GET" | "HEAD") {
+    if !matches!(method, "GET" | "HEAD") {
         return Err(405);
     }
-    let path = words[1];
     if !path.starts_with('/')
         || path.len() > 512
         || path.contains(['%', '\\', '?', '#'])
@@ -113,13 +117,16 @@ fn parse_request<'a>(bytes: &'a [u8], expected_host: &str) -> Result<Request<'a>
     }
     Ok(Request {
         path,
-        head: words[0] == "HEAD",
+        head: method == "HEAD",
     })
 }
 
 fn route(state: &State, token: &str, path: &str) -> Response {
-    let prefix = format!("/{token}/");
-    let Some(relative) = path.strip_prefix(&prefix) else {
+    let Some(relative) = path
+        .strip_prefix('/')
+        .and_then(|path| path.strip_prefix(token))
+        .and_then(|path| path.strip_prefix('/'))
+    else {
         return Response::error(404);
     };
     if relative == "registry.json" {
@@ -308,6 +315,25 @@ mod tests {
     }
 
     #[test]
+    fn request_line_requires_exactly_three_words_and_preserves_head() {
+        let host = "127.0.0.1:43123";
+        let head = b"HEAD /token/ HTTP/1.0\r\nHost: 127.0.0.1:43123\r\n\r\n";
+        let parsed = parse_request(head, host).ok().unwrap();
+        assert!(parsed.head);
+        assert_eq!(parsed.path, "/token/");
+        for line in [
+            "GET /token/",
+            "GET  /token/ HTTP/1.1",
+            "GET /token/ HTTP/1.1 extra",
+            "GET /token/ HTTP/2",
+            "GET /token/ HTTP/1.1 ",
+        ] {
+            let raw = format!("{line}\r\nHost: {host}\r\n\r\n");
+            assert_eq!(parse_request(raw.as_bytes(), host).err(), Some(400));
+        }
+    }
+
+    #[test]
     fn traversal_wrong_token_unknown_assets_and_missing_models_cannot_be_served() {
         let temporary = tempfile::tempdir().unwrap();
         let state = State::new(temporary.path().join("models")).unwrap();
@@ -319,7 +345,9 @@ mod tests {
         ] {
             assert!(parse_request(&request(path, ""), "127.0.0.1:43123").is_err());
         }
-        assert_eq!(route(&state, "token", "/wrong/").status, 404);
+        for path in ["/wrong/", "/token", "/tokenx/", "/tok/"] {
+            assert_eq!(route(&state, "token", path).status, 404);
+        }
         assert_eq!(
             route(&state, "token", "/token/translation-models.json").status,
             404
