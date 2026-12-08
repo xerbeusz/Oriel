@@ -1,0 +1,75 @@
+name: Formatter candidate (read only)
+
+on:
+  push:
+    branches: [ci/format-preview]
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [cpp, python, shell, js]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Install Python formatter
+        if: matrix.kind == 'python'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz -o ruff.tar.gz
+          echo '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3  ruff.tar.gz' | sha256sum -c
+          tar -xzf ruff.tar.gz
+      - name: Install shell formatter
+        if: matrix.kind == 'shell'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64 -o shfmt
+          echo 'f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41  shfmt' | sha256sum -c
+          chmod +x shfmt
+      - name: Install JavaScript formatter
+        if: matrix.kind == 'js'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/format-tools" --ignore-scripts --no-audit --no-fund prettier@3.10.2
+          echo "$RUNNER_TEMP/format-tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Format candidate
+        run: |
+          python3 scripts/format-preview.py "${{ matrix.kind }}"
+          git diff --check
+      - name: Regression tests
+        run: |
+          python3 scripts/check-source.py
+          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+
+  qml:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Install Qt formatter
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qt-format"
+          "$RUNNER_TEMP/qt-format/bin/pip" install 'aqtinstall==3.3.0' 'py7zr==1.1.4'
+          "$RUNNER_TEMP/qt-format/bin/python" -m aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$RUNNER_TEMP/Qt" --archives qtbase qtdeclarative
+          echo "QT_ROOT_DIR=$RUNNER_TEMP/Qt/6.12.1/gcc_64" >> "$GITHUB_ENV"
+      - name: Format candidate
+        run: |
+          python3 scripts/format-preview.py qml "${{ matrix.part }}"
+          git diff --check
+      - name: Regression tests
+        run: |
+          node --test scripts/test_*.js crates/oriel-translation/tests/engine.test.mjs
+          python3 -m unittest discover -s scripts -p 'test_*.py'
