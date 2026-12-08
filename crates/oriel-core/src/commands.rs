@@ -5,8 +5,29 @@ use serde_json::{Map, Value};
 
 impl Core {
     /// Returns the complete new snapshot, including active_id for a newly created tab.
-    /// Successful dispatch changes in-memory state; flush is the durability barrier.
+    /// Successful changes take effect in memory. Flush is the durability barrier.
     pub fn dispatch(&mut self, action: &str, payload: Value) -> Result<Value, String> {
+        self.apply_command(action, payload)?;
+        Ok(self.snapshot())
+    }
+
+    /// For a caller that publishes each change from this Core, starting with
+    /// its initial snapshot. None lets the caller reuse its published snapshot.
+    /// Pass that snapshot's exact notice: the writer can fail between commands.
+    pub fn dispatch_if_changed(
+        &mut self,
+        action: &str,
+        payload: Value,
+        published_notice: &str,
+    ) -> Result<Option<Value>, String> {
+        let changed = self.apply_command(action, payload)?;
+        if !changed && self.effective_notice() == published_notice {
+            return Ok(None);
+        }
+        Ok(Some(self.snapshot()))
+    }
+
+    fn apply_command(&mut self, action: &str, payload: Value) -> Result<bool, String> {
         let args = payload
             .as_object()
             .ok_or("Polecenie wymaga obiektu JSON.")?;
@@ -46,7 +67,7 @@ impl Core {
                 self.notice = format!("Zmiany nie zostały zapisane: {error}");
             }
         }
-        Ok(self.snapshot())
+        Ok(changed)
     }
 
     pub(super) fn set_route(&mut self, args: &Map<String, Value>) -> Result<(bool, bool), String> {

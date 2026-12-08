@@ -72,14 +72,16 @@ impl Core {
         &mut self.data.profiles[index]
     }
 
+    fn effective_notice(&self) -> String {
+        match self.writer.error() {
+            Some(error) => format!("Zapis wstrzymany: {error}"),
+            None => self.notice.clone(),
+        }
+    }
+
     pub fn snapshot(&self) -> Value {
         let profile = self.profile();
-        let error = self.writer.error();
-        let notice = match (self.notice.is_empty(), error) {
-            (_, Some(error)) => format!("Zapis wstrzymany: {error}"),
-            (false, None) => self.notice.clone(),
-            (true, None) => String::new(),
-        };
+        let notice = self.effective_notice();
         let tabs = profile
             .tabs
             .iter()

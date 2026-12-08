@@ -108,6 +108,7 @@ use std::sync::{
 
 pub struct BrowserBackendRust {
     state_json: QString,
+    published_notice: String,
     error_message: QString,
     storage_root: QString,
     ready: bool,
@@ -132,6 +133,7 @@ impl Default for BrowserBackendRust {
             state_json: QString::from(
                 r#"{"revision":0,"tabs":[],"panes":[],"profiles":[],"spaces":[],"bookmarks":[],"history":[],"settings":{},"route":"browser","mode":"single","active_id":"","active_profile":"","active_space":"","notice":""}"#,
             ),
+            published_notice: String::new(),
             error_message: QString::default(),
             storage_root: QString::default(),
             ready: false,
@@ -210,6 +212,8 @@ impl ffi::BrowserBackend {
                             let state = snapshot.to_string();
                             backend.as_mut().rust_mut().active_profile =
                                 snapshot["active_profile"].as_str().unwrap_or("").to_owned();
+                            backend.as_mut().rust_mut().published_notice =
+                                snapshot["notice"].as_str().unwrap_or("").to_owned();
                             backend.as_mut().rust_mut().core = Some(core);
                             backend.as_mut().set_state_json(QString::from(state));
                             backend.as_mut().set_ready(true);
@@ -242,38 +246,52 @@ impl ffi::BrowserBackend {
             Ok(_) => return failure("Polecenie wymaga obiektu danych."),
             Err(_) => return failure("Nieprawidłowe dane polecenia."),
         };
-        let result = match self.as_mut().rust_mut().core.as_mut() {
-            Some(core) => core.dispatch(&action, value),
-            None => return failure("Profil jest niedostępny."),
+        let result = {
+            let backend = self.as_mut().rust_mut().get_mut();
+            let Some(core) = &mut backend.core else {
+                return failure("Profil jest niedostępny.");
+            };
+            core.dispatch_if_changed(&action, value, &backend.published_notice)
         };
-        match result {
-            Ok(state) => {
-                let encoded = state.to_string();
-                let profile = state["active_profile"].as_str().unwrap_or("").to_owned();
-                let profile_changed = profile != self.rust().active_profile;
-                if profile_changed {
-                    self.as_mut().rust_mut().active_profile = profile.clone();
-                    self.as_mut().invalidate_vault(&profile);
-                    self.rust()
-                        .translation_cancel
-                        .store(true, Ordering::Release);
-                }
-                // Qt emits the property signal only when the serialized state
-                // changes. QML reconciles stable IDs instead of rebuilding views.
-                if self.state_json().to_string() != encoded {
-                    self.as_mut().set_state_json(QString::from(&encoded));
-                }
-                if profile_changed && self.rust().vault_worker.is_some() {
-                    self.as_mut()
-                        .vault_command(&QString::from("status"), &QString::from("{}"));
-                }
-                QString::from(encoded)
-            }
+        let state = match result {
+            Ok(Some(state)) => state,
+            Ok(None) => return self.state_json().clone(),
             Err(message) => {
                 self.as_mut().set_error_message(QString::from(&message));
-                failure(&message)
+                return failure(&message);
             }
+        };
+
+        let encoded = QString::from(state.to_string());
+        let profile = state["active_profile"].as_str().unwrap_or("");
+        let profile_changed = profile != self.rust().active_profile;
+        let state_changed = self.state_json() != &encoded;
+        // Vault invalidation can emit a synchronous signal before stateJsonChanged.
+        // Stage both values so a command from either signal sees the published state.
+        self.as_mut().rust_mut().published_notice =
+            state["notice"].as_str().unwrap_or("").to_owned();
+        if state_changed {
+            self.as_mut().rust_mut().state_json = encoded.clone();
         }
+        if profile_changed {
+            self.as_mut().rust_mut().active_profile = profile.to_owned();
+            self.rust()
+                .translation_cancel
+                .store(true, Ordering::Release);
+            self.as_mut().invalidate_vault(profile);
+        }
+        if state_changed && self.state_json() == &encoded {
+            self.as_mut().state_json_changed();
+        }
+        if profile_changed
+            && self.rust().vault_worker.is_some()
+            && self.rust().active_profile == profile
+        {
+            self.as_mut()
+                .vault_command(&QString::from("status"), &QString::from("{}"));
+        }
+        // A reentrant command may have replaced stateJson since this command ran.
+        encoded
     }
 
     pub fn shutdown(mut self: Pin<&mut Self>) -> bool {

@@ -104,6 +104,9 @@ impl Core {
         if profile.tabs.len() + missing > MAX_TABS {
             return Err("Osiągnięto limit kart.".into());
         }
+        if missing == 0 && profile.mode == mode && profile.panes == panes {
+            return Ok((false, false));
+        }
         for _ in 0..missing {
             let tab = Tab::new(
                 &profile.id,
@@ -211,23 +214,31 @@ impl Core {
         &mut self,
         args: &Map<String, Value>,
     ) -> Result<(bool, bool), String> {
-        let id = string(args, "id")?.to_owned();
+        let id = string(args, "id")?;
+        let route_changed = self.route != "browser";
         let profile = self.profile_mut();
         let tab = profile
             .tabs
             .iter()
             .find(|t| t.id == id)
             .ok_or("Nie znaleziono karty w aktywnym profilu.")?;
-        let space = tab.space_id.clone();
+        let selection_changed = profile.active_id != id || profile.active_space != tab.space_id;
         let private = tab.private;
-        if profile.active_space != space {
-            profile.active_space = space;
+        if profile.active_space != tab.space_id {
+            profile.active_space = tab.space_id.clone();
             profile.mode = Mode::Single;
             profile.panes.clear();
         }
-        profile.activate(id);
-        self.route = "browser".into();
-        Ok((true, !private))
+        if selection_changed {
+            profile.activate(id.to_owned());
+        }
+        if route_changed {
+            self.route = "browser".into();
+        }
+        Ok((
+            selection_changed || route_changed,
+            selection_changed && !private,
+        ))
     }
 
     pub(super) fn navigate_tab(
@@ -340,6 +351,13 @@ impl Core {
             return Err(
                 "Kolejność musi zawierać każdą kartę aktywnej przestrzeni dokładnie raz.".into(),
             );
+        }
+        if positions
+            .iter()
+            .zip(&ids)
+            .all(|(&i, &id)| profile.tabs[i].id == id)
+        {
+            return Ok((false, false));
         }
         let reordered = ids
             .iter()

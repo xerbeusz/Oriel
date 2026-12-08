@@ -420,6 +420,11 @@ fn reorder_is_exact_and_does_not_change_other_spaces() {
         .unwrap();
     assert_eq!(core.snapshot()["tabs"][0]["id"], old[1]);
     let before = core.snapshot();
+    assert_eq!(
+        core.dispatch_if_changed("reorder_tabs", json!({"ids":reversed}), "")
+            .unwrap(),
+        None
+    );
     assert!(core
         .dispatch("reorder_tabs", json!({"ids":[old[0],old[0]]}))
         .is_err());
@@ -480,6 +485,33 @@ fn external_file_change_blocks_writes_and_flush_reports_failure() {
 }
 
 #[test]
+fn unchanged_command_publishes_async_writer_notice_once() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    core.flush().unwrap();
+    let published = core.snapshot();
+    fs::write(directory.0.join(storage::STATE_FILE), b"external edit").unwrap();
+    core.writer.save(core.data.persistent()).unwrap();
+    assert!(core.flush().is_err());
+    let route = json!({"route":"browser"});
+    let failed = core
+        .dispatch_if_changed(
+            "route",
+            route.clone(),
+            published["notice"].as_str().unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed["revision"], published["revision"]);
+    let notice = failed["notice"].as_str().unwrap();
+    assert!(notice.contains("Zapis wstrzymany"));
+    assert_eq!(
+        core.dispatch_if_changed("route", route, notice).unwrap(),
+        None
+    );
+}
+
+#[test]
 fn corrupted_state_is_preserved_and_valid_backup_can_recover() {
     let directory = TestDirectory::new();
     let mut core = directory.core();
@@ -488,10 +520,15 @@ fn corrupted_state_is_preserved_and_valid_backup_can_recover() {
     drop(core);
     fs::write(directory.0.join(storage::STATE_FILE), b"damaged main").unwrap();
     let mut restored = directory.core();
-    assert!(restored.snapshot()["notice"]
-        .as_str()
-        .unwrap()
-        .contains("Przywrócono"));
+    let published = restored.snapshot();
+    let notice = published["notice"].as_str().unwrap();
+    assert!(notice.contains("Przywrócono"));
+    assert_eq!(
+        restored
+            .dispatch_if_changed("route", json!({"route":"browser"}), notice)
+            .unwrap(),
+        None
+    );
     assert_eq!(history(&restored)[0]["url"], "https://recovery.example/");
     restored.flush().unwrap();
     drop(restored);
@@ -617,6 +654,112 @@ fn rename_profile_preserves_identity_and_data() {
             .unwrap()["name"],
         "Moja przestrzeń"
     );
+}
+
+#[test]
+fn change_aware_dispatch_skips_repeated_metadata_but_publishes_navigation() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let opened = core
+        .dispatch_if_changed("new_tab", json!({}), "")
+        .unwrap()
+        .unwrap();
+    let id = active(&opened);
+    assert_eq!(opened["tabs"][1]["id"], id);
+    let metadata = json!({"id": id, "title": "Changed title", "loading": false});
+    let updated = core
+        .dispatch_if_changed("page_update", metadata.clone(), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated["tabs"][1]["title"], "Changed title");
+    assert_eq!(
+        core.dispatch_if_changed("page_update", metadata.clone(), "")
+            .unwrap(),
+        None
+    );
+    assert_eq!(core.dispatch("page_update", metadata).unwrap(), updated);
+    assert!(core
+        .dispatch_if_changed("activate", json!({"id":"missing"}), "")
+        .is_err());
+    assert_eq!(core.snapshot(), updated);
+
+    let navigation = json!({"id":id, "input":"https://example.com/"});
+    let first = core
+        .dispatch_if_changed("navigate", navigation.clone(), "")
+        .unwrap()
+        .unwrap();
+    let second = core
+        .dispatch_if_changed("navigate", navigation, "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        second["tabs"][1]["navigation_seq"].as_u64().unwrap(),
+        first["tabs"][1]["navigation_seq"].as_u64().unwrap() + 1
+    );
+}
+
+#[test]
+fn reselecting_current_profile_space_or_tab_publishes_only_a_route_change() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let start = core.snapshot();
+    for (action, field) in [
+        ("profile_select", "active_profile"),
+        ("space_select", "active_space"),
+        ("activate", "active_id"),
+    ] {
+        let routed = core
+            .dispatch_if_changed("route", json!({"route":"history"}), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(routed["route"], "history");
+        let selection = json!({"id":start[field]});
+        let selected = core
+            .dispatch_if_changed(action, selection.clone(), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected["route"], "browser");
+        assert_eq!(
+            selected["revision"].as_u64().unwrap(),
+            routed["revision"].as_u64().unwrap() + 1
+        );
+        assert_eq!(
+            core.dispatch_if_changed(action, selection, "").unwrap(),
+            None
+        );
+        assert_eq!(core.snapshot(), selected);
+    }
+    core.flush().unwrap();
+    drop(core);
+    assert_eq!(directory.core().snapshot(), start);
+}
+
+#[test]
+fn repeated_split_mode_publishes_when_the_active_pane_moves_to_first() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let mode = json!({"mode":"two"});
+    let split = core
+        .dispatch_if_changed("set_mode", mode.clone(), "")
+        .unwrap()
+        .unwrap();
+    let first = &split["panes"][0];
+    let second = &split["panes"][1];
+    let activated = core
+        .dispatch_if_changed("activate", json!({"id":second}), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(activated["panes"], split["panes"]);
+    let reordered = core
+        .dispatch_if_changed("set_mode", mode.clone(), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(reordered["panes"], json!([second, first]));
+    assert_eq!(
+        core.dispatch_if_changed("set_mode", mode, "").unwrap(),
+        None
+    );
+    assert_eq!(core.snapshot(), reordered);
 }
 
 #[test]

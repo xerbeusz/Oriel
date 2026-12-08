@@ -74,3 +74,62 @@ assert.equal(
     true
 );
 console.log('16 snapshot-policy assertions passed');
+
+// Run the production QML handlers with synchronous property notifications and
+// a controllable Qt.callLater queue. Existing surfaces keep the fixture local.
+const main = fs.readFileSync(path.join(__dirname, '../qml/Main.qml'), 'utf8');
+const handlers = main.slice(main.indexOf('    function act('), main.indexOf('    function syncTabList('));
+const deferred = [];
+const start = { ...original, profiles: [], spaces: [], revision: 1 };
+const shell = vm.createContext({
+    state: start,
+    lastApplied: JSON.stringify(start),
+    applying: false,
+    snapshotPending: false,
+    pageFullscreen: false,
+    pipSurface: null,
+    pipPending: false,
+    tabViews: { t: { tabState: tab } },
+    SnapshotPolicy: policy,
+    Qt: { callLater: (run) => deferred.push(run) },
+    browserBackend: { ready: true, stateJson: JSON.stringify(start) },
+    qsTranslate: (_, message) => message,
+    toast: (message) => { throw new Error(message); },
+    layoutPanes() {},
+    syncTabList() {}
+});
+shell.root = shell;
+vm.runInContext(handlers, shell);
+const publish = (next) => {
+    shell.browserBackend.stateJson = JSON.stringify(next);
+    shell.applySnapshot(shell.browserBackend.stateJson);
+    return JSON.stringify(next);
+};
+const outer = { ...start, route: 'history', revision: 2 };
+const inner = { ...start, route: 'settings', revision: 3 };
+shell.browserBackend.dispatch = (action) => {
+    if (action === 'inner')
+        return publish(inner);
+    const reply = publish(outer);
+    assert.equal(shell.act('inner').revision, inner.revision);
+    return reply;
+};
+assert.equal(shell.act('outer').revision, outer.revision);
+assert.equal(shell.state.revision, inner.revision);
+shell.browserBackend.dispatch = () => shell.browserBackend.stateJson;
+assert.equal(shell.act('noop'), shell.state);
+
+// A newer signal can arrive between queuing a nested snapshot and the next Qt turn.
+const middle = { ...start, route: 'history', revision: 4 };
+const pending = { ...start, route: 'downloads', revision: 5 };
+const latest = { ...start, route: 'vault', revision: 6 };
+shell.layoutPanes = () => {
+    shell.layoutPanes = () => {};
+    publish(pending);
+};
+publish(middle);
+assert.equal(deferred.length, 1);
+publish(latest);
+deferred.shift()();
+assert.equal(shell.state.revision, latest.revision);
+console.log('Reentrant command result, displayed state, no-op and deferred snapshot checks passed');
