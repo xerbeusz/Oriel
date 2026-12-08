@@ -44,6 +44,7 @@ impl ffi::BrowserBackend {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("internal-{}", uuid::Uuid::new_v4()));
         if request_id.len() > 128 || !*self.ready() || *self.closing() {
+            erase_secrets(&mut payload);
             return;
         }
         let action = action.to_string();
@@ -51,6 +52,7 @@ impl ffi::BrowserBackend {
         let profile = snapshot["active_profile"].as_str().unwrap_or("").to_owned();
         let denied = |message: &str| json!({"ok":false,"error":message,"profile_id":profile});
         if uuid::Uuid::parse_str(&profile).is_err() {
+            erase_secrets(&mut payload);
             return;
         }
         if payload
@@ -92,6 +94,7 @@ impl ffi::BrowserBackend {
         ]
         .contains(&action.as_str())
         {
+            erase_secrets(&mut payload);
             self.as_mut().vault_result(
                 QString::from(request_id),
                 QString::from(denied("Nieznane polecenie sejfu.").to_string()),
@@ -140,6 +143,7 @@ impl ffi::BrowserBackend {
             ) {
                 Ok(worker) => self.as_mut().rust_mut().vault_worker = Some(worker),
                 Err(error) => {
+                    erase_secrets(&mut payload);
                     self.as_mut().vault_result(
                         QString::from(request_id),
                         QString::from(denied(&error).to_string()),
@@ -214,7 +218,9 @@ impl ffi::BrowserBackend {
         }
         result["profile_id"] = Value::String(profile);
         if !request_id.is_empty() {
-            self.vault_result(QString::from(request_id), QString::from(result.to_string()));
+            let encoded = zeroize::Zeroizing::new(result.to_string());
+            self.vault_result(QString::from(request_id), QString::from(encoded.as_str()));
         }
+        erase_secrets(&mut result);
     }
 }
