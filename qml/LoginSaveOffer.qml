@@ -4,15 +4,22 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtWebEngine
 import QtWebChannel
-import "PasswordAgent.js" as Agent
-import "FathomLoginModel.js" as Fathom
 
 Item {
     id: offer
     required property var app
     required property var pageSurface
     readonly property var view: pageSurface.webView
-    readonly property string agentSource: Agent.source.replace("/* ORIEL_LOGIN_MODEL */", Fathom.source)
+    readonly property string agentSource: {
+        const agent = readScriptSource("PasswordAgent.js")
+        const model = readScriptSource("FathomLoginModel.js")
+        return agent && model ? agent.replace("/* ORIEL_LOGIN_MODEL */", model) : ""
+    }
+    function readScriptSource(fileName) {
+        const script = WebEngine.script()
+        script.sourceUrl = Qt.resolvedUrl(fileName)
+        return script.sourceCode
+    }
     readonly property bool captureEnabled: !!app.offerPasswordsEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
     readonly property bool fillEnabled: !!app.autoFillEnabled && !!pageSurface.tabState && !pageSurface.tabState.private
     readonly property bool pageContextAllowed: !!view && pageSurface.visible && pageSurface.selected && app.state.route === "browser" && app.state.active_id === pageSurface.tabId && app.state.active_profile === pageSurface.tabState.profile_id && app.active && !pageSurface.homeShown && !pageSurface.readerActive && !pageSurface.inPictureInPicture && !app.pageFullscreen && !pageSurface.certificateIssue && !pageSurface.loadError
@@ -140,7 +147,7 @@ Item {
         }
     }
     function configure(target) {
-        if (!target || target !== view || (!captureEnabled && !fillEnabled && !manualFillRequest) || target === configuredView)
+        if (!agentSource || !target || target !== view || (!captureEnabled && !fillEnabled && !manualFillRequest) || target === configuredView)
             return
         // Agent is injected into every document, but only a native frame scan
         // can arm it. A short lease prevents capture on inactive/closed tabs.

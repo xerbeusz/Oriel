@@ -4,7 +4,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtWebEngine
 import "MemoryPolicy.js" as MemoryPolicy
-import "WebAuthCapabilities.js" as WebAuthCapabilities
 
 Rectangle {
     id: surface
@@ -163,7 +162,7 @@ Rectangle {
         // This only adjusts advertisements; credential ceremonies stay native.
         var script = WebEngine.script()
         script.name = "oriel-webauth-capabilities-v1"
-        script.sourceCode = WebAuthCapabilities.source
+        script.sourceUrl = Qt.resolvedUrl("WebAuthCapabilities.js")
         script.worldId = WebEngineScript.MainWorld
         script.injectionPoint = WebEngineScript.DocumentCreation
         script.runsOnSubFrames = true

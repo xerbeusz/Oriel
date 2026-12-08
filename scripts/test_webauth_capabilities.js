@@ -6,11 +6,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
-const source = JSON.parse(
-    readFileSync(path.join(__dirname, '../qml/WebAuthCapabilities.js'), 'utf8').match(
-        /^var source = (.+)$/m
-    )[1]
-);
+const source = readFileSync(path.join(__dirname, '../qml/WebAuthCapabilities.js'), 'utf8');
 
 function fixture(methods = {}) {
     class PublicKeyCredential {}

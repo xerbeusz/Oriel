@@ -8,7 +8,6 @@ Set ORIEL_TEST_CHROMIUM to the Chromium/Chrome executable if necessary.
 
 import json
 import os
-import re
 import shutil
 import unittest
 from pathlib import Path
@@ -21,8 +20,7 @@ PASSWORD = "fixture-only-test-password"
 
 
 def load_source(name):
-    source = (ROOT / "qml" / name).read_text(encoding="utf-8")
-    return json.loads(re.search(r"^var source = (.+)$", source, re.M).group(1))
+    return (ROOT / "qml" / name).read_text(encoding="utf-8")
 
 
 AGENT = load_source("PasswordAgent.js").replace(

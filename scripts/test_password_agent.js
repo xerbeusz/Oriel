@@ -8,8 +8,7 @@ const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const root = path.join(__dirname, '..', 'qml');
-const load = (name) =>
-    JSON.parse(readFileSync(path.join(root, name), 'utf8').match(/^var source = (.+)$/m)[1]);
+const load = (name) => readFileSync(path.join(root, name), 'utf8');
 const source = load('PasswordAgent.js').replace(
     '/* ORIEL_LOGIN_MODEL */',
     load('FathomLoginModel.js')

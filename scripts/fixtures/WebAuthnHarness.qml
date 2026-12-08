@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtWebEngine
 import "../../qml" as Oriel
-import "../../qml/WebAuthCapabilities.js" as WebAuthCapabilities
 
 ApplicationWindow {
     id: harness
@@ -35,7 +34,7 @@ ApplicationWindow {
             script.worldId = WebEngineScript.MainWorld
             script.injectionPoint = WebEngineScript.DocumentCreation
             script.runsOnSubFrames = true
-            script.sourceCode = WebAuthCapabilities.source
+            script.sourceUrl = Qt.resolvedUrl("../../qml/WebAuthCapabilities.js")
             page.userScripts.insert(script)
         }
     }
