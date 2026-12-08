@@ -16,12 +16,18 @@ ApplicationWindow {
     onWebAuthStateChanged: fixtureDriver.event("webauth-state:" + webAuthState)
     function evaluate(expression, world) {
         jsResult = ""
-        page.runJavaScript(expression, world, function(result) {
-            harness.jsResult = JSON.stringify({value: result})
+        page.runJavaScript(expression, world, function (result) {
+            harness.jsResult = JSON.stringify({
+                                                  value: result
+                                              })
         })
     }
-    function navigate(path) { page.url = fixtureOrigin + path }
-    function focusPage() { page.forceActiveFocus() }
+    function navigate(path) {
+        page.url = fixtureOrigin + path
+    }
+    function focusPage() {
+        page.forceActiveFocus()
+    }
     Component.onCompleted: {
         if (fixtureWebAuthGuardEnabled) {
             var script = WebEngine.script()
@@ -34,22 +40,35 @@ ApplicationWindow {
         }
     }
 
-    Oriel.Theme { id: palette; motionEnabled: false }
+    Oriel.Theme {
+        id: palette
+        motionEnabled: false
+    }
     QtObject {
         id: fixtureApp
         property bool active: true
         property bool pageFullscreen: false
         property int width: harness.width
         property var theme: palette
-        property var state: ({route: "browser", active_id: "fixture-tab", active_profile: "fixture-profile"})
-        function originForUrl(url) { return fixtureDriver.originForUrl(String(url)) }
+        property var state: ({
+                                 route: "browser",
+                                 active_id: "fixture-tab",
+                                 active_profile: "fixture-profile"
+                             })
+        function originForUrl(url) {
+            return fixtureDriver.originForUrl(String(url))
+        }
     }
     Item {
         id: surface
         anchors.fill: parent
         property alias webView: page
         property string tabId: "fixture-tab"
-        property var tabState: ({profile_id: "fixture-profile", container_id: "fixture-container", private: false})
+        property var tabState: ({
+                                    profile_id: "fixture-profile",
+                                    container_id: "fixture-container",
+                                    private: false
+                                })
         property bool selected: true
         property bool homeShown: false
         property bool readerActive: false
@@ -60,22 +79,36 @@ ApplicationWindow {
             id: page
             anchors.fill: parent
             focus: true
-            profile: WebEngineProfile { offTheRecord: true }
-            onUrlChanged: webAuth.cancel()
-            onNavigationRequested: function(request) { if (request.isMainFrame) webAuth.cancel() }
-            onLoadingChanged: function(info) {
-                if (info.status === WebEngineView.LoadStartedStatus) webAuth.cancel()
-                else if (info.status === WebEngineView.LoadFailedStatus) fixtureDriver.event("load-failed")
+            profile: WebEngineProfile {
+                offTheRecord: true
             }
-            onWebAuthUxRequested: function(request) {
+            onUrlChanged: webAuth.cancel()
+            onNavigationRequested: function (request) {
+                if (request.isMainFrame)
+                    webAuth.cancel()
+            }
+            onLoadingChanged: function (info) {
+                if (info.status === WebEngineView.LoadStartedStatus)
+                    webAuth.cancel()
+                else if (info.status === WebEngineView.LoadFailedStatus)
+                    fixtureDriver.event("load-failed")
+            }
+            onWebAuthUxRequested: function (request) {
                 fixtureDriver.event("webauth-request")
                 webAuth.begin(request)
             }
-            onCertificateError: function(error) {
-                if (fixtureApp.originForUrl(error.url.toString()) === fixtureOrigin) error.acceptCertificate()
-                else error.rejectCertificate()
+            onCertificateError: function (error) {
+                if (fixtureApp.originForUrl(error.url.toString()) === fixtureOrigin)
+                    error.acceptCertificate()
+                else
+                    error.rejectCertificate()
             }
         }
-        Oriel.WebAuthDialog { id: webAuth; objectName: "webAuthDialog"; app: fixtureApp; pageSurface: surface }
+        Oriel.WebAuthDialog {
+            id: webAuth
+            objectName: "webAuthDialog"
+            app: fixtureApp
+            pageSurface: surface
+        }
     }
 }
