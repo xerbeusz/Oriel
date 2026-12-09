@@ -23,8 +23,8 @@ import zipfile
 
 REPOSITORY = "xerbeusz/Oriel"
 BASE_TREES = (
-    "ed6a344a9e6a85a2709d21534c690a32430958b5",  # Previous failed macOS package build (ab8afbd0).
     "c47c1979294386211c4c8d4b549a20a15b69a7fd",  # Installed inline Studio and UI feedback update (095dcddf).
+    "ed6a344a9e6a85a2709d21534c690a32430958b5",  # Previous failed macOS package build (ab8afbd0).
     "c75773215fac20f90c00c60837e5c16bcacabf87",  # Delivered bounded process sampling update (6798f8b0).
     "b7c3357727a6c61536a1c07c53d14a224f044f06",  # Delivered in-place update command (923c9660).
     "98d20e9b6a1eac93321bcd2012f038cbad3ac3ec",  # Installed notification and settings update.
