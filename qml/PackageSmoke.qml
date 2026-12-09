@@ -389,16 +389,25 @@ Item {
         running: smoke.phase >= 10 && smoke.phase <= 14
         onTriggered: {
             ++smoke.personalizationTicks
+            const page = personalizationProbe.item
             if (smoke.personalizationTicks > 45) {
+                const card = page && page.sectionCards ? page.sectionCards[page.currentSection] : null
+                const diagnostic = JSON.stringify({
+                    phase: smoke.phase,
+                    loader: personalizationProbe.status,
+                    section: page ? page.currentSection : -1,
+                    pageWidth: page ? page.width : 0,
+                    cardWidth: card ? card.width : 0,
+                    cardY: card ? card.y : -1
+                })
                 smoke.app.frameColorPreview = smoke.originalPreview
-                smoke.fail("settings personalization/navigation timeout")
+                smoke.fail("settings personalization/navigation timeout: " + diagnostic)
                 return
             }
             if (personalizationProbe.status === Loader.Error) {
                 smoke.fail("settings page failed to load")
                 return
             }
-            const page = personalizationProbe.item
             if (!page || personalizationProbe.status !== Loader.Ready)
                 return
             if (smoke.phase === 10) {

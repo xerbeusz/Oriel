@@ -126,7 +126,10 @@ ApplicationWindow {
     Loader {
         id: orielPackageSmokeLoader
         active: Qt.application.arguments.indexOf("--oriel-package-smoke-test") >= 0 && browserBackend.ready
-        visible: false
+        // Keep test layouts participating in Qt's polish cycle. An invisible
+        // ancestor defers section geometry after the smoke driver navigates.
+        opacity: 0
+        enabled: false
         property bool selected: false
         function selectDriver() {
             if (!active || selected)
