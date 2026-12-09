@@ -20,6 +20,7 @@
 
 namespace oriel::platform {
 namespace {
+#if ORIEL_EXTENSION_API
 bool validId(const QString &id) {
     if (id.size() != 32)
         return false;
@@ -28,6 +29,7 @@ bool validId(const QString &id) {
             return false;
     return true;
 }
+#endif
 QVariant plain(QVariant value) {
     return value.metaType() == QMetaType::fromType<QJSValue>()
                ? value.value<QJSValue>().toVariant() : value;

@@ -1,10 +1,13 @@
 """QML staging regressions using temporary files; no native Qt runtime is executed."""
 
+import json
 import os
 from pathlib import Path
 import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from macos_bundle import is_macho
 import oriel_runtime_deploy as runtime
@@ -161,6 +164,39 @@ class QmlStagingTests(unittest.TestCase):
         self.assertEqual(second_manifest, first_manifest)
         self.assertEqual(os.readlink(self.resources / relative_plugin), first_link)
         self.assert_plugin(relative_plugin)
+
+
+    def test_scanner_recognizes_native_oriel_extensions_without_sdk_qmldir(self):
+        qml = self.root / "app"
+        qml.mkdir()
+        (qml / "BrowserProfile.qml").write_bytes(
+            (Path(__file__).resolve().parents[1] / "qml/BrowserProfile.qml").read_bytes()
+        )
+        for name in ("QtQuick", "QtWebEngine", "QtQuick.Controls.Basic",
+                     "QtQuick.Controls.Basic.impl"):
+            directory = self.qt_root / "qml" / name.replace(".", "/")
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "qmldir").write_text(f"module {name}\n", encoding="utf-8")
+        scanner = self.qt_root / "libexec/qmlimportscanner"
+        scanner.parent.mkdir(parents=True)
+        scanner.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        scanner.chmod(0o755)
+        log = self.root / "logs"
+        log.mkdir()
+        records = [{"type": "module", "name": name} for name in
+                   ("QtQuick", "QtWebEngine", "QtQuickControls2", "Oriel.Extensions")]
+        response = SimpleNamespace(returncode=0, stdout=json.dumps(records), stderr="")
+        with mock.patch.object(runtime.subprocess, "run", return_value=response):
+            modules = runtime.scanner_modules(self.qt_root, qml, log)
+            self.assertEqual(set(modules.values()), {
+                "QtQuick", "QtWebEngine", "QtQuick.Controls.Basic",
+                "QtQuick.Controls.Basic.impl"
+            })
+            (qml / "Unknown.qml").write_text(
+                "import Oriel.Unknown 1.0\nQtObject {}\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(RuntimeError, "Oriel.Unknown"):
+                runtime.scanner_modules(self.qt_root, qml, log)
 
 
 if __name__ == "__main__":
