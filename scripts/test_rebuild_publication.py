@@ -33,7 +33,7 @@ class PublicationTests(unittest.TestCase):
             shutil.copyfile(SCRIPTS / (name+".py"), scripts / (name+".py"))
         shutil.copyfile(SCRIPTS / "performance_smoke.py", scripts / "native.py")
         shutil.copyfile(SCRIPTS / "rebuild_fixtures.py", scripts / "objects.py")
-        # Keep process supervision, result validation, Core command and verified
+        # Keep process supervision, result validation, Rust tests and verified
         # acquisition real. Only the Mac rendering job uses a synthetic result.
         (scripts / "performance_smoke.py").write_text(
             "from native import *\n"
@@ -49,12 +49,20 @@ class PublicationTests(unittest.TestCase):
             "   passed=sorted(phases),captures=records)\n"
             " write_json(output/'summary.json',summary)\n"
         )
-        # A small local crate and verified tar/model objects keep these filesystem
+        # Small local crates and verified tar/model objects keep these filesystem
         # tests independent of SDKs, network access and a build of the real browser.
-        (src / "Cargo.toml").write_text('[package]\nname="oriel-core"\nversion="0.1.0"\nedition="2021"\n')
-        (src / "Cargo.lock").write_text('version = 3\n[[package]]\nname = "oriel-core"\nversion = "0.1.0"\n')
-        (src / "src").mkdir()
-        (src / "src/lib.rs").write_text("#[test] fn public_fixture() {}\n")
+        (src / "Cargo.toml").write_text(
+            '[workspace]\nmembers=["crates/oriel-core", "crates/oriel-translation"]\nresolver="2"\n')
+        lock = "version = 3\n"
+        for name in ("oriel-core", "oriel-translation"):
+            crate = src / "crates" / name
+            (crate / "src").mkdir(parents=True)
+            (crate / "Cargo.toml").write_text(f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n')
+            body = ('assert_ne!(std::env::var("ORIEL_PUBLICATION_TEST_MODE").as_deref(), Ok("translation"));'
+                    if name == "oriel-translation" else "")
+            (crate / "src/lib.rs").write_text(f"#[test] fn public_fixture() {{ {body} }}\n")
+            lock += f'[[package]]\nname = "{name}"\nversion = "0.1.0"\n'
+        (src / "Cargo.lock").write_text(lock)
         cache = root / "cache"
         cache.mkdir(mode=0o700)
         tar = root / "pdf.tgz"
@@ -122,7 +130,8 @@ class PublicationTests(unittest.TestCase):
             stack.enter_context(patch.object(bundle.runtime, "verify_clean_launch",
                                             side_effect=lambda *args: checks.append("clean launch")))
             stack.enter_context(patch.object(bundle, "run", side_effect=mac_tool))
-            stack.enter_context(patch.dict(os.environ, {"CARGO_TARGET_DIR":str(self.root / "cargo-target")}))
+            stack.enter_context(patch.dict(os.environ, {"CARGO_TARGET_DIR":str(self.root / "cargo-target"),
+                                                       "ORIEL_PUBLICATION_TEST_MODE":mode}))
             stack.enter_context(contextlib.redirect_stdout(stdout))
             stack.enter_context(contextlib.redirect_stderr(stderr))
             if mode != "success":
@@ -147,10 +156,16 @@ class PublicationTests(unittest.TestCase):
             self.assertFalse(archive.with_suffix(".build.json").exists())
             self.assertNotIn("PASS — standalone candidate", stdout.getvalue())
             self.assertIn(str(logs), stderr.getvalue())
-            self.assertEqual(checks, ["clean launch"] if mode == "native" else ["clean launch","codesign"])
-            self.assertEqual(json.loads(report.read_bytes())["result"], "failed" if mode == "native" else "passed")
+            self.assertEqual(checks, ["clean launch"] if mode in ("native", "translation")
+                             else ["clean launch","codesign"])
+            result = json.loads(report.read_bytes())
+            self.assertEqual(result["result"], "failed" if mode in ("native", "translation") else "passed")
+            if mode == "translation":
+                self.assertEqual([phase["status"] for phase in result["phases"]],
+                                 ["passed", "failed", "pending", "pending"])
+                self.assertIn("oriel-translation", (logs / "rebuild/core.log").read_text())
 
     def test_publish_only_after_workload_and_final_verification(self):
-        for mode in ("success","native","codesign","digest"):
+        for mode in ("success","translation","native","codesign","digest"):
             with self.subTest(mode=mode):
                 self.exercise(mode)

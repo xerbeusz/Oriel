@@ -62,7 +62,8 @@ class GateTests(unittest.TestCase):
                         "(p/'summary.json').write_text(sys.argv[2])")
                 return gate.run_child([sys.executable, "-c", code, output, payload], log, 5, check, env, phase)
         elif name == "core":
-            self.assertEqual(command[:5], ["cargo", "test", "--locked", "-p", "oriel-core"])
+            self.assertEqual(command, ["cargo", "test", "--locked", "-p", "oriel-core", "-p", "oriel-translation",
+                                       "--", "--nocapture"])
         gate.run_child([sys.executable, "-c", code], log, 5, check, env, phase)
 
     def validate(self, output):

@@ -102,14 +102,23 @@ symlinks cannot substitute a cached model. No model binaries ship with sources.
 
 ```sh
 cargo test -p oriel-translation
-node --test crates/oriel-translation/tests/engine.test.mjs
+node --test scripts/test_translation_bootstrap.js crates/oriel-translation/tests/engine.test.mjs
 ```
 
 The Node suite skips its real-model test unless `ORIEL_MODEL_FIXTURES` points to a
 directory containing verified `<sha256>.bin` files for the supplied English to
 Polish registry entry. The test fetch adapter only reads local files and rejects
-every network URL. With fixtures, it runs the original WASM worker and checks a
-real translation, whitespace preservation, request bounds and cancellation.
+every network URL. With fixtures, it runs the bundled worker and unchanged WASM
+engine and checks a real translation, whitespace preservation, request bounds
+and cancellation.
+
+Transport regressions force an accepted socket into Darwin's inherited
+nonblocking mode and verify a complete WASM response under backpressure. The
+bootstrap regression requires the glue script to load before requesting WASM,
+so the serial server can stream and compile the module without buffering a
+second full copy. See `assets/translation/ORIEL-NOTICE.md` for the local patch.
+The ordinary build gate runs the Rust transport regressions together with Core
+tests before the native workload; CI also runs the JavaScript bootstrap test.
 
 These tests do not establish macOS WebEngine integration, visual behavior,
 translation quality or a performance benchmark. The original small translation

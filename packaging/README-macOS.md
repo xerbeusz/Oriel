@@ -33,7 +33,7 @@ Rekord zawiera m.in. SHA-256, architekturę, lokalne ścieżki i zakres sprawdze
 
 ## Obowiązkowy test przed zapisaniem ZIP-a
 
-Po przeniesieniu podpisanej aplikacji skrypt uruchamia testy `oriel-core` (zapis, odtworzenie stanu, prywatność i aktualizacje pojedynczej karty) oraz test tej konkretnej aplikacji w tymczasowym profilu. Sprawdza zmianę tytułu karty w tle, usypianie i wybudzanie, pobieranie plików, renderowanie tekstu PDF bezpośrednio i w ramce, również przez PDF.js, oraz dwukrotne tłumaczenie strony EN→PL i przywrócenie oryginału. Obserwacja trwa 180 sekund. Z gotowymi narzędziami i danymi przewidź około pięciu minut na część natywną oraz dodatkowy czas na testy Rust. Dłuższe pomiary na Macu i ocena wizualna pozostają osobnymi próbami.
+Po przeniesieniu podpisanej aplikacji skrypt uruchamia testy `oriel-core` (zapis, odtworzenie stanu, prywatność i aktualizacje pojedynczej karty), `oriel-translation` (modele, anulowanie i pełny transfer WASM przy małym buforze połączenia) oraz test tej konkretnej aplikacji w tymczasowym profilu. Sprawdza zmianę tytułu karty w tle, usypianie i wybudzanie, pobieranie plików, renderowanie tekstu PDF bezpośrednio i w ramce, również przez PDF.js, oraz dwukrotne tłumaczenie strony EN→PL i przywrócenie oryginału. Obserwacja trwa 180 sekund. Z gotowymi narzędziami i danymi przewidź około pięciu minut na część natywną oraz dodatkowy czas na testy Rust. Dłuższe pomiary na Macu i ocena wizualna pozostają osobnymi próbami.
 
 Test alokacji zlicza żądania alokacji i realokacji oraz żądane bajty na wątku Rust wywołującym aktualizację. Wynik każdej operacji znajdziesz w `rebuild/core.log`; zużycie pamięci procesów Qt i Chromium, czas renderowania klatek oraz operacje dyskowe innych wątków wymagają osobnych pomiarów.
 

@@ -373,9 +373,10 @@ Add a standard-library `scripts/validate_rebuild.py` taking mutually exclusive
 verified by its existing clean-launch check. The binary form runs the same gate
 on Linux. Do not add duration/skip/private-document/command overrides to this
 build interface. Use the selected Python interpreter and ordinary Cargo.
-Run `cargo test --locked -p oriel-core` once, then the strict native runner for
+Run `cargo test --locked -p oriel-core -p oriel-translation` once, then the strict native runner for
 180 observation seconds with required verified PDF.js and real enpl fixtures.
 Core tests cover persistence/flush/restart/privacy and structural sharing;
+translation tests cover model/cache boundaries and complete WASM transport under backpressure;
 native tests cover the actual app and its controls. Do not replace either with
 spelling assertions, simulated outcomes, universal timing or memory thresholds.
 
@@ -425,7 +426,7 @@ Share verified acquisition with the Linux workflow; run this gate in place of
 its prior 180-second step, then retain the separate 900-second sustained run.
 Use only public synthetic data in CI and allowlist bounded diagnostics. Update
 the Polish guide with default coverage, roughly five minutes for a warm native
-run plus Core tests, first-use 31,574,527-byte fixture download, offline-cache
+run plus Core/translation tests, first-use 31,574,527-byte fixture download, offline-cache
 instructions and report location. Longer Mac profiling remains a separate run.
 
 Focused tests use real temp files/loopback and small child processes: good/offline

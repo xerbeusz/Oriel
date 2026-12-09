@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate ordinary builds on Core regressions and the signed candidate's native workload."""
+"""Gate ordinary builds on Core/translation regressions and the signed candidate's native workload."""
 import argparse
 import contextlib
 import json
@@ -157,7 +157,8 @@ def validate(args, check, child=run_child):
                 log = output / (name + ".log")
                 phase["log"] = log.name
                 if name == "core":
-                    command = ["cargo", "test", "--locked", "-p", "oriel-core", "--", "--nocapture"]
+                    command = ["cargo", "test", "--locked", "-p", "oriel-core", "-p", "oriel-translation",
+                               "--", "--nocapture"]
                     timeout = 1800
                 elif name == "fixtures":
                     command = [sys.executable, ROOT / "scripts/rebuild_fixtures.py", cache, output / "pdfjs"]
