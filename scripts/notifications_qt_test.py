@@ -77,6 +77,9 @@ ApplicationWindow {
         property var activeSurface: surface
         property var state: ({active_profile: "profile", active_id: "tab", route: "browser"})
         property var activeTab: ({private: false, container_id: "default"})
+        readonly property var notificationScope: ({profile: state.active_profile, tab: state.active_id,
+            container: activeTab.container_id, privateMode: !!activeTab.private})
+        function notificationContext() { return notificationScope }
         property real uiScale: 1
         property real width: harness.width
         property real height: harness.height
@@ -129,6 +132,10 @@ class NotificationTests(unittest.TestCase):
 
     def find(self, name):
         result = self.window.findChild(QObject, name)
+        if result is None:
+            popup = self.window.findChild(QObject, "orielNotificationsPopup")
+            if popup:
+                result = next((item for item in descendants(popup.property("contentItem")) if item.objectName() == name), None)
         self.assertIsNotNone(result, name)
         return result
 
@@ -234,9 +241,13 @@ class NotificationTests(unittest.TestCase):
         content = self.popup.property("contentItem")
         self.assertIsInstance(content, QQuickItem)
         dismissers = [item for item in descendants(content) if item.objectName() == "orielDismissNotification"]
-        self.assertEqual(len(dismissers), 10)
-        dismissers[-1].forceActiveFocus()
-        self.app.processEvents()
+        self.assertGreater(len(dismissers), 0)
+        self.assertLess(len(dismissers), 10)
+        feed.forceActiveFocus()
+        for _ in range(9):
+            QTest.keyClick(self.window, Qt.Key_Down)
+            self.app.processEvents()
+        self.assertEqual(feed.property("currentIndex"), 9)
         self.assertGreater(feed.property("contentY"), 0)
         self.assertEqual(self.warnings, [])
 
@@ -248,21 +259,52 @@ class NotificationTests(unittest.TestCase):
 
     def test_notice_bindings_do_not_replay_old_profile_text(self):
         key = self.store.property("contextKey")
-        self.store.setProperty("noticeEvent", {"text": "Old profile notice", "contextKey": key})
-        self.store.setProperty("errorEvent", {"text": "Old profile error", "contextKey": key})
+        self.store.observeSource("Old profile notice", "info", key)
+        self.store.observeSource("Old profile error", "error", key)
         # Switch before queued source events flush, as with synchronous state
         # publication and a different QML binding evaluation order.
         self.window.switchContext("other-profile", False, "other-tab")
         other_key = self.store.property("contextKey")
         self.app.processEvents()
         self.assertEqual(self.store.property("unreadCount"), 0)
-        self.store.setProperty("noticeEvent", {"text": "Old profile notice", "contextKey": other_key})
-        self.store.setProperty("errorEvent", {"text": "Old profile error", "contextKey": other_key})
+        self.store.observeSource("Old profile notice", "info", other_key)
+        self.store.observeSource("Old profile error", "error", other_key)
         self.app.processEvents()
         self.assertEqual(self.store.property("unreadCount"), 0)
-        self.store.setProperty("noticeEvent", {"text": "New profile notice", "contextKey": other_key})
+        self.store.observeSource("New profile notice", "info", other_key)
         self.app.processEvents()
         self.assertEqual(self.store.property("unreadCount"), 1)
+        self.assertEqual(self.warnings, [])
+
+    def test_closed_panel_releases_rows_and_open_publish_changes_model_once(self):
+        self.owner.setProperty("notificationAvailable", False)
+        changes = []
+        self.store.entriesChanged.connect(lambda: changes.append(1))
+        for index in range(30):
+            self.store.publish("Fixture message " + str(index), "info")
+        self.assertEqual(len(changes), 30)
+        content = self.popup.property("contentItem")
+        rows = lambda: [item for item in descendants(content) if item.objectName() == "orielDismissNotification"]
+        self.app.processEvents()
+        self.assertEqual(rows(), [])
+        self.open()
+        self.assertGreater(len(rows()), 0)
+        self.assertLess(len(rows()), 30)
+        changes.clear()
+        self.store.publish("Arrived while reading", "info")
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(self.store.property("unreadCount"), 0)
+        before = self.store.property("entries")
+        changes.clear()
+        self.store.markAllRead()
+        self.store.dismiss(-1)
+        self.store.publish("Arrived while reading", "info")
+        self.assertEqual(changes, [])
+        self.assertTrue(before.strictlyEquals(self.store.property("entries")))
+        self.popup.close()
+        QTest.qWait(20)
+        self.assertEqual(rows(), [])
+        self.assertFalse(self.store.property("reading"))
         self.assertEqual(self.warnings, [])
 
 

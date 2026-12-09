@@ -115,7 +115,7 @@ Rectangle {
             orielHoverBase: toolbar.app.theme.orielToolbarColor
             glyph: "sidebar"
             label: qsTranslate("OrielUI", "Pokaż / ukryj pasek boczny")
-            onClicked: toolbar.app.act("settings", {
+            onClicked: toolbar.app.actWithSound("settings", {
                 patch: {
                     sidebar_collapsed: !toolbar.app.sidebarCollapsedByChoice
                 }
@@ -313,7 +313,7 @@ Rectangle {
                 enabled: /^https?:\/\//i.test(toolbar.app.activeTab.url || "")
                 implicitWidth: 30
                 implicitHeight: 32
-                onClicked: toolbar.app.act("bookmark", {})
+                onClicked: toolbar.app.actWithSound("bookmark", {})
             }
             Popup {
                 id: suggestionPopup
@@ -323,6 +323,7 @@ Rectangle {
                 height: Math.min(310, suggestionList.contentHeight + 12)
                 padding: 6
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                onAboutToShow: extensionsMenu.close()
                 enter: PopupFade {
                     motionTheme: toolbar.app.theme
                 }
@@ -432,6 +433,7 @@ Rectangle {
             OrielMenu {
                 id: paneMenu
                 app: toolbar.app
+                onAboutToShow: extensionsMenu.close()
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Jedna strona")
                     checkable: true
@@ -537,13 +539,63 @@ Rectangle {
                 id: downloadsPopup
                 app: toolbar.app
                 parent: downloadsButton
+                onAboutToShow: extensionsMenu.close()
+            }
+        }
+        IconButton {
+            id: extensionsButton
+            objectName: "orielExtensionsButton"
+            motionTheme: toolbar.app.theme
+            orielUseChromeColors: true
+            orielIdleTint: toolbar.app.theme.orielToolbarInk
+            orielHoverBase: toolbar.app.theme.orielToolbarColor
+            glyph: "puzzle"
+            label: qsTranslate("OrielUI", "Rozszerzenia")
+            selected: extensionsMenu.visible
+            onVisibleChanged: if (!visible)
+                extensionsMenu.close()
+            onClicked: extensionsMenu.visible ? extensionsMenu.close() : extensionsMenu.popup(extensionsButton, extensionsButton.width - extensionsMenu.width / toolbar.app.uiScale, extensionsButton.height + 5)
+            Keys.onDownPressed: extensionsMenu.popup(extensionsButton, extensionsButton.width - extensionsMenu.width / toolbar.app.uiScale, extensionsButton.height + 5)
+            OrielMenu {
+                id: extensionsMenu
+                objectName: "orielExtensionsMenu"
+                app: toolbar.app
+                parent: extensionsButton
+                onAboutToShow: {
+                    downloadsPopup.close()
+                    browserMenu.close()
+                    paneMenu.close()
+                    suggestionPopup.close()
+                    notificationButton.closeNotifications()
+                }
+                Text {
+                    width: extensionsMenu.availableWidth
+                    topPadding: 8 * extensionsMenu.uiScale
+                    bottomPadding: 8 * extensionsMenu.uiScale
+                    leftPadding: 13 * extensionsMenu.uiScale
+                    text: qsTranslate("OrielUI", "Rozszerzenia")
+                    color: toolbar.app.theme.ink
+                    font.pixelSize: 14 * extensionsMenu.uiScale
+                    font.weight: Font.DemiBold
+                }
+                OrielMenuItem {
+                    objectName: "orielMindcapStoreLink"
+                    glyph: "globe"
+                    text: qsTranslate("OrielUI", "MindCap w Chrome Web Store")
+                    onTriggered: toolbar.app.act("new_tab", {
+                        url: "https://chromewebstore.google.com/detail/mindcap-ai-focus-site-blo/ifgkmglgfhghfahmcdnjfoocemjibkjg",
+                        source_id: toolbar.app.state.active_id
+                    })
+                }
             }
         }
         NotificationButton {
+            id: notificationButton
             app: toolbar.app
             onAboutToOpen: {
                 downloadsPopup.close()
                 browserMenu.close()
+                extensionsMenu.close()
             }
         }
         IconButton {
@@ -560,13 +612,16 @@ Rectangle {
             id: browserMenu
             app: toolbar.app
             parent: menuButton
-            onAboutToShow: pageZoomRow.syncEntry()
+            onAboutToShow: {
+                extensionsMenu.close()
+                pageZoomRow.syncEntry()
+            }
             onAboutToHide: pageZoomRow.syncEntry()
             OrielMenuItem {
                 glyph: "tabAdd"
                 text: qsTranslate("OrielUI", "Nowa karta")
                 onTriggered: {
-                    toolbar.app.act("new_tab", {})
+                    toolbar.app.actWithSound("new_tab", {})
                     toolbar.app.focusAddress()
                 }
             }
@@ -574,7 +629,7 @@ Rectangle {
                 glyph: "shield"
                 text: qsTranslate("OrielUI", "Nowa karta prywatna")
                 onTriggered: {
-                    toolbar.app.act("new_tab", {
+                    toolbar.app.actWithSound("new_tab", {
                         private: true
                     })
                     toolbar.app.focusAddress()
@@ -583,7 +638,7 @@ Rectangle {
             OrielMenuItem {
                 glyph: "reopen"
                 text: qsTranslate("OrielUI", "Otwórz ponownie zamkniętą kartę")
-                onTriggered: toolbar.app.act("reopen", {})
+                onTriggered: toolbar.app.actWithSound("reopen", {})
             }
             OrielMenuSeparator {
                 motionTheme: toolbar.app.theme

@@ -316,7 +316,7 @@ ApplicationWindow {
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Nowa karta prywatna")
                     onTriggered: {
-                        root.act("new_tab", {
+                        root.actWithSound("new_tab", {
                             private: true
                         })
                         root.focusAddress()
@@ -363,6 +363,7 @@ ApplicationWindow {
     readonly property real uiScale: Math.max(0.8, Math.min(1.5, preferences.interfaceScale))
     property alias autoFillEnabled: preferences.autoFillEnabled
     property alias offerPasswordsEnabled: preferences.offerPasswordsEnabled
+    property alias uiSoundsEnabled: preferences.uiSoundsEnabled
     property alias immersiveWebFullscreen: preferences.immersiveWebFullscreen
     property alias colorTheme: preferences.colorTheme
     property alias homeWallpaper: preferences.homeWallpaper
@@ -560,8 +561,11 @@ ApplicationWindow {
             focusPage()
         }
     }
-    onStateChanged: if (state.route !== "browser")
-        focusMode = false
+    onStateChanged: {
+        if (state.route !== "browser")
+            focusMode = false
+        syncNotificationContext()
+    }
     property bool startupKeychainAttempted: false
     function setUiScale(value) {
         preferences.interfaceScale = Math.max(0.8, Math.min(1.5, value))
@@ -662,7 +666,16 @@ ApplicationWindow {
     property bool findVisible: false
     property real dragRatio: -1
     property string toastText: ""
-    readonly property string notificationHistoryKey: NotificationPolicy.historyContext(notificationContext())
+    property var notificationScope: ({
+            profile: "",
+            tab: "",
+            container: "",
+            privateMode: false
+        })
+    property string notificationHistoryKey: ""
+    readonly property string notificationErrorText: UiText.error(browserBackend.errorMessage || "")
+    onNotificationErrorTextChanged: if (notificationStore)
+        notificationStore.observeSource(notificationErrorText, "error", notificationHistoryKey)
     onNotificationHistoryKeyChanged: {
         toastText = ""
         if (toastTimer)
@@ -725,6 +738,8 @@ ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        syncNotificationContext()
+        notificationStore.observeSource(notificationErrorText, "error", notificationHistoryKey)
         root.orielMigrateIndependentColors()
         root.updateShield()
         browserBackend.initialize()
@@ -749,6 +764,17 @@ ApplicationWindow {
         }
     }
 
+    function playUiSound() {
+        if (uiSoundsEnabled && !orielPackageSmokeLoader.active)
+            browserBackend.playUiSound()
+    }
+    function actWithSound(action, payload) {
+        const revision = state.revision
+        const result = act(action, payload)
+        if (result && state.revision !== revision)
+            playUiSound()
+        return result
+    }
     function act(action, payload) {
         if (!browserBackend.ready)
             return null
@@ -1413,7 +1439,19 @@ ApplicationWindow {
             activeWebView.findText(findField.text, backward ? WebEngineView.FindBackward : 0)
     }
     function notificationContext() {
-        return NotificationPolicy.contextForState(state)
+        return notificationScope
+    }
+    function syncNotificationContext() {
+        if (!notificationStore)
+            return
+        const previous = notificationScope
+        const next = NotificationPolicy.contextForState(state, previous)
+        if (next !== previous) {
+            notificationScope = next
+            if (next.profile !== previous.profile || next.privateMode !== previous.privateMode || (next.privateMode && next.tab !== previous.tab))
+                notificationHistoryKey = NotificationPolicy.historyContext(next)
+        }
+        notificationStore.observeSource(UiText.error(state.notice || ""), "info", notificationHistoryKey)
     }
     function notificationContextForView(view) {
         if (!view)
@@ -1650,14 +1688,6 @@ ApplicationWindow {
     NotificationStore {
         id: notificationStore
         contextKey: root.notificationHistoryKey
-        noticeEvent: ({
-                text: UiText.error(root.state.notice || ""),
-                contextKey: NotificationPolicy.historyContext(root.notificationContext())
-            })
-        errorEvent: ({
-                text: UiText.error(browserBackend.errorMessage || ""),
-                contextKey: NotificationPolicy.historyContext(root.notificationContext())
-            })
     }
     TranslationController {
         id: translator
@@ -1786,6 +1816,84 @@ ApplicationWindow {
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
                 rotation: 270
+            }
+            // A short inner fade separates chrome from content without a layer or blur.
+            Item {
+                id: innerFrameVignette
+                objectName: "orielInnerFrameVignette"
+                anchors.fill: parent
+                visible: !root.immersiveFullscreenActive
+                enabled: false
+                z: 105
+                readonly property real depth: 5 * root.uiScale
+                readonly property color shade: Qt.rgba(0, 0, 0, themeTokens.darkMode ? 0.18 : 0.10)
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: innerFrameVignette.depth
+                    visible: sidebarHost.visible
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop {
+                            position: 0
+                            color: innerFrameVignette.shade
+                        }
+                        GradientStop {
+                            position: 1
+                            color: "transparent"
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: innerFrameVignette.depth
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop {
+                            position: 0
+                            color: "transparent"
+                        }
+                        GradientStop {
+                            position: 1
+                            color: innerFrameVignette.shade
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: innerFrameVignette.depth
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: innerFrameVignette.shade
+                        }
+                        GradientStop {
+                            position: 1
+                            color: "transparent"
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: innerFrameVignette.depth
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: "transparent"
+                        }
+                        GradientStop {
+                            position: 1
+                            color: innerFrameVignette.shade
+                        }
+                    }
+                }
             }
             ColumnLayout {
                 anchors.fill: parent
@@ -2184,7 +2292,7 @@ ApplicationWindow {
         sequence: "Ctrl+T"
         enabled: browserBackend.ready
         onActivated: {
-            root.act("new_tab", {})
+            root.actWithSound("new_tab", {})
             root.focusAddress()
         }
     }
@@ -2192,7 +2300,7 @@ ApplicationWindow {
         sequence: "Ctrl+Shift+N"
         enabled: browserBackend.ready
         onActivated: {
-            root.act("new_tab", {
+            root.actWithSound("new_tab", {
                 private: true
             })
             root.focusAddress()
@@ -2201,14 +2309,14 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+W"
         enabled: browserBackend.ready
-        onActivated: root.act("close", {
+        onActivated: root.actWithSound("close", {
             id: root.state.active_id
         })
     }
     Shortcut {
         sequence: "Ctrl+Shift+T"
         enabled: browserBackend.ready
-        onActivated: root.act("reopen", {})
+        onActivated: root.actWithSound("reopen", {})
     }
     Shortcut {
         sequence: "Ctrl+R"
@@ -2228,7 +2336,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+D"
         enabled: /^https?:\/\//i.test(root.activeTab.url || "")
-        onActivated: root.act("bookmark", {})
+        onActivated: root.actWithSound("bookmark", {})
     }
     Shortcut {
         sequence: "Ctrl+Tab"

@@ -451,7 +451,14 @@ Item {
                 page.jumpTo(7)
                 smoke.phase = 14
             } else if (smoke.phase === 14) {
-                if (page.currentSection !== 7 || page.sectionCards[7].y !== 0 || page.sectionCards[7].width < page.width - 30)
+                if (page.currentSection === 7) {
+                    if (page.sectionCards[7].y !== 0 || page.sectionCards[7].width < page.width - 30)
+                        return
+                    page.jumpTo(1)
+                    return
+                }
+                // The inline editor is created only for Personalization.
+                if (page.currentSection !== 1 || !page.framePalette)
                     return
                 const oldOverride = smoke.app.frameColorOverride
                 const oldPreset = smoke.app.orielColorPreset

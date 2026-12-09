@@ -18,7 +18,8 @@ Popup {
     readonly property bool canSave: hasOffer && (offerKind === "new" || offerKind === "update")
     readonly property var messages: app.notifications.entries
     readonly property int badgeCount: app.notifications.unreadCount + (hasOffer ? 1 : 0)
-    readonly property string contextKey: JSON.stringify([app.notifications.contextKey, app.state.active_id || "", app.activeTab.container_id || "", app.state.route || ""])
+    readonly property var contextOwner: app.notificationContext()
+    readonly property string contextRoute: app.state.route || ""
     property bool restoreFocus: false
 
     onHasOfferChanged: if (visible && !hasOffer)
@@ -33,15 +34,21 @@ Popup {
     focus: true
     popupType: Popup.Item
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    onContextKeyChanged: {
+    onContextOwnerChanged: closeForContext()
+    onContextRouteChanged: closeForContext()
+    function closeForContext() {
         restoreFocus = false
         if (visible)
             close()
     }
-    onOpened: {
+    onAboutToShow: {
+        app.notifications.reading = true
         app.notifications.markAllRead()
-        closeButton.forceActiveFocus(Qt.PopupFocusReason)
     }
+    onAboutToHide: app.notifications.reading = false
+    onOpened: closeButton.forceActiveFocus(Qt.PopupFocusReason)
+    Component.onDestruction: if (app && app.notifications)
+        app.notifications.reading = false
     onClosed: {
         if (restoreFocus && returnFocusItem && returnFocusItem.visible)
             returnFocusItem.forceActiveFocus(Qt.PopupFocusReason)
@@ -75,13 +82,6 @@ Popup {
     function closeAndRestoreFocus() {
         restoreFocus = true
         close()
-    }
-    Connections {
-        target: panel.app.notifications
-        function onEntriesChanged() {
-            if (panel.visible && panel.app.notifications.unreadCount)
-                panel.app.notifications.markAllRead()
-        }
     }
     enter: PopupFade {
         motionTheme: panel.app.theme
@@ -140,30 +140,34 @@ Popup {
                     Layout.preferredHeight: 1
                     color: panel.app.theme.divider
                 }
-                Flickable {
+                ListView {
                     id: feed
                     objectName: "orielNotificationFeed"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: feedBody.implicitHeight
-                    contentWidth: width
-                    contentHeight: feedBody.implicitHeight
+                    Layout.preferredHeight: Math.min(contentHeight, (headerItem ? headerItem.implicitHeight : 0) + Math.min(panel.messages.length, 4) * 76)
+                    model: panel.visible ? panel.messages : []
+                    cacheBuffer: 0
+                    keyNavigationEnabled: true
+                    onCurrentIndexChanged: if (panel.visible && currentIndex >= 0)
+                        positionViewAtIndex(currentIndex, ListView.Contain)
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     function showFocused(item) {
                         if (!item.activeFocus)
                             return
                         const position = item.mapToItem(contentItem, 0, 0)
+                        const start = headerItem ? Math.min(originY, headerItem.y) : originY
                         if (position.y < contentY)
-                            contentY = Math.max(0, position.y - 6)
+                            contentY = Math.max(start, position.y - 6)
                         else if (position.y + item.height > contentY + height)
-                            contentY = Math.min(Math.max(0, contentHeight - height), position.y + item.height - height + 6)
+                            contentY = Math.min(Math.max(start, start + contentHeight - height), position.y + item.height - height + 6)
                     }
                     ScrollBar.vertical: ScrollBar {
                         policy: ScrollBar.AsNeeded
                     }
-                    ColumnLayout {
-                        id: feedBody
+                    header: ColumnLayout {
+                        id: feedHeader
                         width: feed.width - (feed.contentHeight > feed.height ? 10 : 0)
                         spacing: 12
                         Rectangle {
@@ -171,6 +175,7 @@ Popup {
                             objectName: "orielPasswordNotification"
                             visible: panel.hasOffer
                             Layout.fillWidth: true
+                            Layout.bottomMargin: panel.messages.length ? 12 : 0
                             implicitHeight: offerBody.implicitHeight + 24
                             radius: 9
                             color: panel.app.theme.card
@@ -322,66 +327,70 @@ Popup {
                                 wrapMode: Text.WordWrap
                             }
                         }
-                        Repeater {
-                            model: panel.messages
-                            delegate: Item {
-                                id: messageRow
-                                required property var modelData
+                    }
+                    delegate: FocusScope {
+                        id: messageRow
+                        required property var modelData
+                        required property int index
+                        width: feed.width - (feed.contentHeight > feed.height ? 10 : 0)
+                        height: implicitHeight
+                        focus: ListView.isCurrentItem
+                        implicitHeight: messageLayout.implicitHeight + 12
+                        RowLayout {
+                            id: messageLayout
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.topMargin: 4
+                            spacing: 9
+                            Icon {
+                                name: "info"
+                                tint: messageRow.modelData.kind === "error" ? panel.app.theme.danger : panel.app.theme.muted
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 3
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                            }
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                implicitHeight: messageLayout.implicitHeight + 12
-                                RowLayout {
-                                    id: messageLayout
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.topMargin: 4
-                                    spacing: 9
-                                    Icon {
-                                        name: "info"
-                                        tint: messageRow.modelData.kind === "error" ? panel.app.theme.danger : panel.app.theme.muted
-                                        Layout.alignment: Qt.AlignTop
-                                        Layout.topMargin: 3
-                                        Layout.preferredWidth: 16
-                                        Layout.preferredHeight: 16
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 5
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: messageRow.modelData.text
-                                            textFormat: Text.PlainText
-                                            color: panel.app.theme.ink
-                                            font.pixelSize: 12
-                                            wrapMode: Text.WrapAnywhere
-                                        }
-                                        Text {
-                                            text: Qt.formatTime(new Date(messageRow.modelData.created), Qt.DefaultLocaleShortDate)
-                                            color: panel.app.theme.muted
-                                            font.pixelSize: 11
-                                        }
-                                    }
-                                    IconButton {
-                                        objectName: "orielDismissNotification"
-                                        motionTheme: panel.app.theme
-                                        Layout.alignment: Qt.AlignTop
-                                        glyph: "close"
-                                        label: qsTranslate("OrielUI", "Usuń powiadomienie")
-                                        implicitWidth: 26
-                                        implicitHeight: 26
-                                        padding: 6
-                                        onActiveFocusChanged: feed.showFocused(this)
-                                        onClicked: panel.app.notifications.dismiss(messageRow.modelData.id)
-                                    }
+                                spacing: 5
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: messageRow.modelData.text
+                                    textFormat: Text.PlainText
+                                    color: panel.app.theme.ink
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WrapAnywhere
                                 }
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    height: 1
-                                    color: panel.app.theme.divider
+                                Text {
+                                    text: Qt.formatTime(new Date(messageRow.modelData.created), Qt.DefaultLocaleShortDate)
+                                    color: panel.app.theme.muted
+                                    font.pixelSize: 11
                                 }
                             }
+                            IconButton {
+                                objectName: "orielDismissNotification"
+                                motionTheme: panel.app.theme
+                                Layout.alignment: Qt.AlignTop
+                                glyph: "close"
+                                label: qsTranslate("OrielUI", "Usuń powiadomienie")
+                                implicitWidth: 26
+                                implicitHeight: 26
+                                padding: 6
+                                focus: true
+                                onActiveFocusChanged: if (activeFocus)
+                                    feed.currentIndex = messageRow.index
+                                Keys.onDownPressed: feed.incrementCurrentIndex()
+                                Keys.onUpPressed: feed.decrementCurrentIndex()
+                                onClicked: panel.app.notifications.dismiss(messageRow.modelData.id)
+                            }
+                        }
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: panel.app.theme.divider
                         }
                     }
                 }

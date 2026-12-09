@@ -576,7 +576,7 @@ Rectangle {
                                     padding: 6
                                     topPadding: 7
                                     bottomPadding: 7
-                                    onClicked: app.act("close", {
+                                    onClicked: app.actWithSound("close", {
                                         id: tabButton.tabId
                                     })
                                 }
@@ -633,7 +633,7 @@ Rectangle {
                             }
                             TapHandler {
                                 acceptedButtons: Qt.MiddleButton
-                                onTapped: app.act("close", {
+                                onTapped: app.actWithSound("close", {
                                     id: tabButton.tabId
                                 })
                             }
@@ -674,7 +674,7 @@ Rectangle {
                                 }
                                 OrielMenuItem {
                                     text: qsTranslate("OrielUI", "Zamknij kartę")
-                                    onTriggered: app.act("close", {
+                                    onTriggered: app.actWithSound("close", {
                                         id: tabButton.tabId
                                     })
                                 }
@@ -699,7 +699,7 @@ Rectangle {
                 glyph: "plus"
                 label: qsTranslate("OrielUI", "Nowa karta (⌘T)")
                 onClicked: {
-                    if (strip.app.act("new_tab", {})) {
+                    if (strip.app.actWithSound("new_tab", {})) {
                         strip.app.focusAddress()
                         if (strip.app.theme.motionEnabled)
                             plusSpin.restart()

@@ -513,17 +513,23 @@
             return false;
         }
     }
-    function cancelForNavigation(event) {
-        if (!active() || !capture || !event.isTrusted || window.top !== window) return false;
-        const control = (event.composedPath?.() || [event.target])
-            .filter((element) => element instanceof Element)
-            .map((element) => element.closest(
+    function eventControl(event) {
+        for (const element of event.composedPath?.() || [event.target]) {
+            if (!(element instanceof Element)) continue;
+            const control = element.closest(
                 'a[href],area[href],[role=link],button,[role=button],' +
                 'input[type=button],input[type=submit],input[type=reset],input[type=image]'
-            ))
-            .find(Boolean);
+            );
+            if (control) return control;
+        }
+        return null;
+    }
+    function cancelForNavigation(event, control, loginTarget) {
+        if (!active() || !capture || !event.isTrusted || window.top !== window) return false;
+        if (control === undefined) control = eventControl(event);
         if (!control) return false;
         const link = control.matches('a[href],area[href],[role=link]');
+        if (!link && !lastSubmission) return false;
         let navigatingLink = link;
         if (control.matches('a[href],area[href]')) {
             try {
@@ -541,15 +547,17 @@
         // A real cancel/back button can perform location.assign() just like
         // an async login. Preserve recognized Next/Sign in/Verify controls,
         // including semantic buttons implemented as same-document anchors.
-        const loginTarget = target(null, control.form || null, control, true);
-        const challengeScope = control.form || control.closest('form,[role=form]');
-        const challengeControl = lastSubmission && challengeScope &&
-            (safeForm(challengeScope, control) || implicitJsForm(challengeScope, control)) &&
-            inputs(challengeScope).some((field) => rendered(field) && isOtpMetadata(field));
-        const loginControl = loginButton(control) && (loginTarget || challengeControl) &&
-            buttonIntent(control, loginTarget);
-        if (loginControl && !navigatingLink) return false;
-        if (!link && !lastSubmission) return false;
+        if (!navigatingLink && loginButton(control)) {
+            // Click passes the recognition it already needs for capture.
+            // Pointer/Enter recognition never survives into another event.
+            if (loginTarget === undefined)
+                loginTarget = target(null, control.form || null, control, true);
+            const challengeScope = !loginTarget && (control.form || control.closest('form,[role=form]'));
+            const challengeControl = lastSubmission && challengeScope &&
+                (safeForm(challengeScope, control) || implicitJsForm(challengeScope, control)) &&
+                inputs(challengeScope).some((field) => rendered(field) && isOtpMetadata(field));
+            if ((loginTarget || challengeControl) && buttonIntent(control, loginTarget)) return false;
+        }
         clearPending();
         clearDeferred();
         clearPendingUsername();
@@ -871,10 +879,11 @@
         'click',
         (e) => {
             if (!active() || !e.isTrusted) return;
-            if (cancelForNavigation(e)) return;
-            const button = (e.composedPath?.() || [e.target]).find(loginButton);
+            const control = eventControl(e);
+            const button = loginButton(control) ? control : null;
+            const t = button ? target(null, button.form || null, button, true) : null;
+            if (cancelForNavigation(e, control, t)) return;
             if (!button) return;
-            const t = target(null, button.form || null, button, true);
             if (t && buttonIntent(button, t)) {
                 intent = { form: t.form, at: Date.now() };
                 submit(t, 'click', button, e);
@@ -981,7 +990,8 @@
         autoAllowed,
         monitor,
         usernameHint,
-        explicitFill
+        explicitFill,
+        transportOnly
     ) {
         if (
             location.origin !== expectedOrigin ||
@@ -1032,6 +1042,7 @@
         clearPendingUsername();
         let login = null;
         if (
+            !transportOnly &&
             fillEnabled &&
             document.hasFocus() &&
             !document.activeElement?.matches('iframe,frame')
@@ -1052,7 +1063,7 @@
                     focused: !!f && (f === t.u || f === t.p)
                 };
             } else lastTarget = null;
-        } else if (!fillEnabled) lastTarget = null;
+        } else if (transportOnly || !fillEnabled) lastTarget = null;
         return {
             documentId,
             origin: location.origin,
@@ -1061,7 +1072,7 @@
             navigationIntent: navigation,
             login,
             trace,
-            state: monitor || candidate || lastSubmission ? status() : 'unknown'
+            state: !transportOnly && (monitor || candidate || lastSubmission) ? status() : 'unknown'
         };
     }
     function fill(data) {

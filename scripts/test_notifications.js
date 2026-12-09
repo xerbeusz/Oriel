@@ -45,6 +45,20 @@ test('reading and dismissing leave unrelated messages intact', () => {
     const dismissed = policy.dismiss(read, 1);
     assert.deepEqual(plain(dismissed.map(entry => entry.id)), [2]);
     assert.equal(read.length, 2);
+    assert.equal(policy.dismiss(read, -1), read);
+});
+
+test('reading a new arrival reuses every already-read record', () => {
+    const read = policy.readAll(policy.append([], 'Read', 'info', 1, 1000));
+    const mixed = policy.append(read, 'Unread', 'info', 2, 2000);
+    const updated = policy.readAll(mixed);
+    assert.equal(updated[1], read[0]);
+    assert.notEqual(updated[0], mixed[0]);
+    assert.equal(policy.readAll(updated), updated);
+    const whileOpen = policy.append(updated, 'Already visible', 'info', 3, 3000, true);
+    assert.equal(policy.unread(whileOpen), 0);
+    assert.equal(whileOpen[1], updated[0]);
+    assert.equal(whileOpen[2], updated[1]);
 });
 
 // Invoke the production action dispatcher with a fake controller. Capturing a
@@ -140,6 +154,48 @@ test('state context uses the atomic active tab snapshot and rejects a different-
     assert.notEqual(policy.historyContext(context), policy.historyContext({ ...context, privateMode: true }));
     assert.notEqual(policy.historyContext({ ...context, privateMode: true }),
         policy.historyContext({ ...context, privateMode: true, tab: 'other' }));
+    const first = policy.contextForState(state);
+    assert.equal(policy.contextForState({ ...state, notice: 'New notice', tabs: state.tabs.map(tab => ({ ...tab, title: 'Updated' })) }, first), first);
+    assert.notEqual(policy.contextForState({ ...state, tabs: state.tabs.map(tab => ({ ...tab, container_id: 'changed' })) }, first), first);
+});
+
+test('Main owns a stable scope and only serializes actual history-boundary changes', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../qml/Main.qml'), 'utf8');
+    const notices = [];
+    let lookups = 0, historyKeys = 0;
+    const env = {
+        NotificationPolicy: {
+            contextForState(state, previous) { lookups++; return policy.contextForState(state, previous); },
+            historyContext(scope) { historyKeys++; return policy.historyContext(scope); }
+        },
+        UiText: { error: text => text },
+        notificationScope: { profile: '', tab: '', container: '', privateMode: false },
+        notificationHistoryKey: '',
+        notificationStore: { observeSource: (...args) => notices.push(args) },
+        state: { active_profile: 'profile', active_id: 'tab', tabs: [
+            { id: 'tab', profile_id: 'profile', container_id: 'default', private: false },
+            { id: 'other', profile_id: 'profile', container_id: 'default', private: false }
+        ] }
+    };
+    const sync = () => productionFrom(source, 'syncNotificationContext')(env, []);
+    sync();
+    const first = env.notificationScope, firstKey = env.notificationHistoryKey;
+    env.state = { ...env.state, notice: 'Async notice', tabs: env.state.tabs.map(tab => ({ ...tab, title: 'New title' })) };
+    sync();
+    assert.equal(env.notificationScope, first);
+    assert.equal(historyKeys, 1);
+    assert.deepEqual(notices.at(-1), ['Async notice', 'info', firstKey]);
+    assert.equal(productionFrom(source, 'notificationContext')(env, []), first);
+    assert.equal(lookups, 2, 'reading the current context does not scan tabs again');
+    env.state = { ...env.state, active_id: 'other' };
+    sync();
+    assert.notEqual(env.notificationScope, first);
+    assert.equal(historyKeys, 1, 'a normal tab change does not recreate the history key');
+    env.state = { ...env.state, tabs: env.state.tabs.map(tab => ({ ...tab, private: true })) };
+    sync();
+    assert.equal(historyKeys, 2);
+    assert.notEqual(env.notificationHistoryKey, firstKey);
+    assert.equal(notices.at(-1)[2], env.notificationHistoryKey);
 });
 
 test('production toast keeps normal background status transient and suppresses private/profile mismatch', () => {

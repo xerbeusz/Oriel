@@ -538,6 +538,56 @@ class NativeOfferTests(unittest.TestCase):
         self.assertEqual(record["password"], PASSWORD)
         self.assertEqual(self.save_offer()["record"], record)
 
+    def test_ready_notification_keeps_capture_without_repeated_dom_scans(self):
+        self.window.setProperty("notificationHost", True)
+        self.login()
+        self.wait(lambda: self.offer.property("notificationAvailable"), "Hosted offer is ready")
+        self.assertFalse(self.popup_visible())
+        original_token = self.offer.property("notificationToken")
+        self.evaluate("""(() => {
+            globalThis.__orielFixtureDomQueries = 0;
+            const query = Document.prototype.querySelectorAll;
+            Document.prototype.querySelectorAll = function(selector) {
+                ++globalThis.__orielFixtureDomQueries;
+                return query.call(this, selector);
+            };
+            return true;
+        })()""", 2)
+        # Longer than the renderer's 3.5-second lease: the ready card must not
+        # cause full scans, while the existing timer must still renew capture.
+        QTest.qWait(4000)
+        self.assertEqual(self.evaluate("globalThis.__orielFixtureDomQueries", 2), 0)
+        self.assertEqual(self.offer.property("notificationToken"), original_token)
+        self.assertTrue(self.offer.property("notificationAvailable"))
+        self.evaluate("""(() => {
+            const form = document.createElement('form');
+            form.method = 'post'; form.action = '/async-session';
+            form.innerHTML = '<input id=u name=username autocomplete=username>' +
+                '<input id=p name=password type=password autocomplete=current-password>' +
+                '<button id=go>Sign in</button>';
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                await fetch('/async-session?stay=1', {
+                    method: 'POST', body: new URLSearchParams(new FormData(form))
+                });
+                form.remove();
+            });
+            document.body.append(form);
+            return true;
+        })()""")
+        self.type("#u", USER + "next")
+        self.type("#p", NEW_PASSWORD)
+        previous = len(self.server.submissions)
+        self.click("#go")
+        self.wait(lambda: len(self.server.submissions) > previous, "New real password POST")
+        self.wait(lambda: self.offer.property("notificationAvailable")
+                  and self.offer.property("notificationToken") != original_token,
+                  "A new trusted login replaces the outstanding offer")
+        record = self.driver.calls[-1][1]["record"]
+        self.assertEqual(record["username"], USER + "next")
+        self.assertEqual(record["password"], NEW_PASSWORD)
+        self.assertEqual(record["origin"], self.origin)
+
     def test_auxiliary_frame_limit_does_not_hide_main_offer(self):
         self.login("frames=30")
         self.expect_offer()

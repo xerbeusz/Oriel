@@ -55,6 +55,11 @@ bool has_root_objects(const QQmlApplicationEngine &engine) {
     return !engine.rootObjects().isEmpty();
 }
 
+#if !defined(Q_OS_MACOS)
+// The current delivered application uses AppKit for interface audio.
+void play_ui_sound() {}
+#endif
+
 void install_lifecycle_hooks(const QQmlApplicationEngine &engine) {
 #if defined(Q_OS_MACOS)
     if (engine.rootObjects().isEmpty()) {

@@ -48,6 +48,7 @@ fn main() {
     println!("cargo:rerun-if-changed=include/privacy_rules.h");
     println!("cargo:rerun-if-changed=include/macos_lifecycle.h");
     println!("cargo:rerun-if-changed=cpp/macos_lifecycle.mm");
+    println!("cargo:rerun-if-changed=cpp/ui_sound.mm");
 
     // Explicit aliases keep resources independent of the checkout and build paths.
     // QML remains part of the same static Oriel.Browser module as the Rust QObject.
@@ -107,7 +108,9 @@ fn main() {
                 .resource(casement_style),
         );
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        builder = builder.cpp_file("cpp/macos_lifecycle.mm");
+        builder = builder
+            .cpp_file("cpp/macos_lifecycle.mm")
+            .cpp_file("cpp/ui_sound.mm");
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=Foundation");
         println!("cargo:rustc-link-lib=framework=Security");

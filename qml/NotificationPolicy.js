@@ -2,7 +2,7 @@
 
 // Session-only browser messages. Credential offers are deliberately not part
 // of this model: the popup reads them from their live, validating controller.
-function append(entries, text, kind, id, now) {
+function append(entries, text, kind, id, now, read) {
     if (typeof text !== "string")
         return entries
     const message = text.trim().slice(0, 1200)
@@ -12,13 +12,15 @@ function append(entries, text, kind, id, now) {
     const first = entries.length ? entries[0] : null
     if (first && first.text === message && first.kind === severity && now - first.created < 3000)
         return entries
-    return [{
+    const next = entries.slice(0, 29)
+    next.unshift({
         id: id,
         text: message,
         kind: severity,
         created: now,
-        read: false
-    }].concat(entries).slice(0, 30)
+        read: read === true
+    })
+    return next
 }
 
 function unread(entries) {
@@ -31,6 +33,8 @@ function readAll(entries) {
     if (!unread(entries))
         return entries
     return entries.map(function (entry) {
+        if (entry.read)
+            return entry
         return {
             id: entry.id,
             text: entry.text,
@@ -42,21 +46,25 @@ function readAll(entries) {
 }
 
 function dismiss(entries, id) {
-    return entries.filter(function (entry) {
-        return entry.id !== id
+    const index = entries.findIndex(function (entry) {
+        return entry.id === id
     })
+    if (index < 0)
+        return entries
+    const next = entries.slice()
+    next.splice(index, 1)
+    return next
 }
 
-function contextForState(state) {
+function contextForState(state, previous) {
     const tab = (state.tabs || []).find(function (entry) {
         return entry.id === state.active_id && entry.profile_id === state.active_profile
     })
-    return {
-        profile: state.active_profile || "",
-        tab: tab ? tab.id : "",
-        container: tab ? tab.container_id || "" : "",
-        privateMode: tab ? !!tab.private : false
-    }
+    const profile = state.active_profile || "", id = tab ? tab.id : ""
+    const container = tab ? tab.container_id || "" : "", privateMode = tab ? !!tab.private : false
+    if (previous && previous.profile === profile && previous.tab === id && previous.container === container && previous.privateMode === privateMode)
+        return previous
+    return { profile: profile, tab: id, container: container, privateMode: privateMode }
 }
 
 function historyContext(context) {

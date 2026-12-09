@@ -21,6 +21,9 @@ IconButton {
         aboutToOpen()
         notificationsPopup.open()
     }
+    function closeNotifications() {
+        notificationsPopup.close()
+    }
     onClicked: notificationsPopup.visible ? notificationsPopup.closeAndRestoreFocus() : openNotifications()
     Keys.onDownPressed: openNotifications()
     Rectangle {

@@ -23,6 +23,7 @@ import zipfile
 
 REPOSITORY = "xerbeusz/Oriel"
 BASE_TREES = (
+    "98d20e9b6a1eac93321bcd2012f038cbad3ac3ec",  # Installed notification and settings update.
     "cb3e0503f263dc202d4868b16e50c40e78af019a",  # Installed authentication and performance update.
     "9180f2091f6d5eaec5713893ea41fbec47ed9304",  # Delivered authentication update.
     "6ea31ed3c916d9f2f6549e51e629c0fc1c5e73fb",  # Previous WASM repair.

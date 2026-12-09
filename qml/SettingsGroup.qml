@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-Rectangle {
+Item {
     id: group
     objectName: "orielSettingsGroup"
     required property var theme
@@ -11,17 +11,12 @@ Rectangle {
     Layout.fillWidth: true
     Layout.preferredWidth: 1
     Layout.alignment: Qt.AlignTop
-    implicitHeight: content.implicitHeight + 32
-    radius: 12
-    color: theme.card
-    border.color: theme.border
-    border.width: 1
+    implicitHeight: content.implicitHeight
     ColumnLayout {
         id: content
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 16
         spacing: 12
         Text {
             Layout.fillWidth: true
@@ -31,6 +26,11 @@ Rectangle {
             font.weight: Font.DemiBold
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.Heading
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: group.theme.divider
         }
         ColumnLayout {
             id: body

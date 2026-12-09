@@ -7,11 +7,9 @@ QtObject {
     // History stays in memory and is discarded on profile/private-context
     // changes. Neither a credential nor its metadata is accepted here.
     property string contextKey: ""
-    property var noticeEvent: null
-    property var errorEvent: null
     property var entries: []
     property int sequence: 0
-    property bool initialized: false
+    property bool reading: false
     property string observedNotice: ""
     property string observedError: ""
     property var pendingNotice: null
@@ -19,29 +17,19 @@ QtObject {
     property bool captureQueued: false
     readonly property int unreadCount: NotificationPolicy.unread(entries)
 
-    onContextKeyChanged: entries = []
-    onNoticeEventChanged: if (initialized)
-        observeSource(noticeEvent, "info")
-    onErrorEventChanged: if (initialized)
-        observeSource(errorEvent, "error")
-    Component.onCompleted: {
-        initialized = true
-        observeSource(noticeEvent, "info")
-        observeSource(errorEvent, "error")
-    }
+    onContextKeyChanged: clearMessages()
 
-    // A source snapshot carries its own scope, captured in the same binding as
-    // its text. Defer publication until profile/tab bindings have settled, then
-    // reject a previous scope. An unchanged banner is never replayed merely
-    // because the profile changed.
-    function observeSource(event, kind) {
-        const text = event && typeof event.text === "string" ? event.text : ""
+    // The caller captures text and scope together. A delayed source cannot
+    // cross scopes, and an unchanged banner is not replayed after switching.
+    function observeSource(text, kind, capturedKey) {
+        if (typeof text !== "string")
+            return
         const isError = kind === "error"
         if (text === (isError ? observedError : observedNotice))
             return
         const pending = text ? {
             text: text,
-            contextKey: event.contextKey
+            contextKey: capturedKey
         } : null
         if (isError) {
             observedError = text
@@ -69,15 +57,23 @@ QtObject {
     }
 
     function publish(text, kind) {
-        entries = NotificationPolicy.append(entries, text, kind, ++sequence, Date.now())
+        const next = NotificationPolicy.append(entries, text, kind, sequence + 1, Date.now(), reading)
+        if (next === entries)
+            return
+        ++sequence
+        entries = next
     }
     function markAllRead() {
-        entries = NotificationPolicy.readAll(entries)
+        if (unreadCount)
+            entries = NotificationPolicy.readAll(entries)
     }
     function dismiss(id) {
-        entries = NotificationPolicy.dismiss(entries, id)
+        const next = NotificationPolicy.dismiss(entries, id)
+        if (next !== entries)
+            entries = next
     }
     function clearMessages() {
-        entries = []
+        if (entries.length)
+            entries = []
     }
 }

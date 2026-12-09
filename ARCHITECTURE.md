@@ -21,6 +21,7 @@ schema, native bridge signatures, and resource URLs are unchanged by this split.
 | `crates/oriel-desktop/src/services/` | Vault operations and isolated-world credential scripts. |
 | `crates/oriel-desktop/cpp/platform.cpp` | Qt application setup and native lifecycle dispatch. |
 | `crates/oriel-desktop/cpp/platform_keychain.cpp` | Existing macOS Keychain implementation and unsupported-platform fallback. |
+| `crates/oriel-desktop/cpp/ui_sound.mm` | One lazily loaded AppKit sound, reused for explicit interface feedback. |
 | `qml/Main.qml` | Application window and live surface coordination. |
 | `qml/BrowserPreferences.qml` | Existing persistent appearance/preferences schema. |
 | `qml/SnapshotPolicy.js` | Pure comparisons that decide whether the tab strip or pane layout needs updating. |
@@ -39,6 +40,22 @@ schema, native bridge signatures, and resource URLs are unchanged by this split.
   the same names/defaults. UI translations remain data, not code.
 - Windows still needs a native build, packaging and platform credential backend.
   The existing non-macOS credential fallback remains disabled, not a substitute.
+
+## Interface feedback and settings
+
+`SettingsPage.qml` owns section selection. Its Personalization loader creates
+one inline Studio only while that section is active; leaving it cancels preview
+edits. Section links reuse `NavItem`, and groups are flat headings and rows.
+`Main.qml` owns the current notification scope. `NotificationStore.qml` retains
+at most 30 in-memory messages; the popup creates list delegates only while open.
+Password offers stay in their validating controller, outside message history.
+
+`BrowserPreferences.qml` persists `uiSoundsEnabled`. The single QML playback
+entry returns before native audio when disabled. User action handlers opt in;
+website actions and ordinary state updates do not play feedback. Gradient drags
+commit once on release. macOS reuses one original 240 ms PCM sample through
+AppKit, without a new dependency or playback queue. Other platforms remain
+silent. See `assets/ui-feedback.md` and `docs/interface-refinement.md`.
 
 ## Authentication
 

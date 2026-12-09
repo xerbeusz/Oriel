@@ -519,7 +519,11 @@ Item {
         var hintSent = false
         function expressionFor(hint) {
             var manual = offer.manualFillMatches() && item.origin === offer.manualFillRequest.origin && item.autoAllowed
-            return "JSON.stringify(globalThis.__orielPasswordAgent ? globalThis.__orielPasswordAgent.scan(" + JSON.stringify(token) + "," + JSON.stringify(item.origin) + "," + JSON.stringify(offer.captureEnabled) + "," + JSON.stringify((offer.fillEnabled || manual) && offer.vaultUnlocked && !offer.view.loading) + "," + JSON.stringify(!!offer.candidate) + "," + JSON.stringify(hint) + "," + JSON.stringify(!!manual) + ") : null)"
+            // A ready card needs a live capture lease and pending deliveries,
+            // not another form/status walk. A new accepted capture clears the
+            // classification, so the existing timer resumes full scans.
+            var transportOnly = !manual && offer.app.passwordNotificationsEnabled === true && offer.notificationAvailable
+            return "JSON.stringify(globalThis.__orielPasswordAgent ? globalThis.__orielPasswordAgent.scan(" + JSON.stringify(token) + "," + JSON.stringify(item.origin) + "," + JSON.stringify(offer.captureEnabled) + "," + JSON.stringify((offer.fillEnabled || manual) && offer.vaultUnlocked && !offer.view.loading) + "," + JSON.stringify(!!offer.candidate) + "," + JSON.stringify(hint) + "," + JSON.stringify(!!manual) + "," + JSON.stringify(!!transportOnly) + ") : null)"
         }
         var expression = expressionFor(null)
         // Normal polling sends a short call, not the entire script. Lazy
