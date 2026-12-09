@@ -1,0 +1,22 @@
+name: Extension engine (stopped)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/extension-engine]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-engine
+  cancel-in-progress: true
+
+jobs:
+  stopped:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 1
+    steps:
+      - name: Record cancellation
+        run: echo "Custom engine work was stopped at the project owner's request. Updates use prebuilt Qt WebEngine."

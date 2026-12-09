@@ -38,13 +38,15 @@ From the root of the checkout or extracted source archive:
 bash scripts/setup-macos.sh --build
 ```
 
-Once the Qt SDK is installed, you can build again with:
+For subsequent builds, run:
 
 ```sh
 bash scripts/build-macos.sh
 ```
 
-The setup script uses Qt 6.12.1 and Qt WebEngine 6.140.0, or a compatible installed SDK. The build prints the path to the verified local app and writes its ZIP and build record to `dist/`. It doesn't replace an installed copy of Oriel.
+The setup script uses prebuilt Qt 6.12.1 and Qt WebEngine 6.140.0, or a compatible installed SDK. It compiles the Oriel application without rebuilding Chromium. The custom extension-engine experiment has been stopped; Chrome Web Store extensions are not available in this update.
+
+The build prints the path to the verified local app and writes its ZIP and build record to `dist/`. It doesn't replace an installed copy of Oriel.
 
 See the [Polish macOS build guide](packaging/README-macOS.md) for the full instructions.
 

@@ -26,10 +26,12 @@ function fixture(
     const listeners = new Map(),
         timers = new Map();
     let now = Date.now(),
-        timerId = 0;
+        timerId = 0,
+        domQueries = 0;
     let connectBridge = null;
     const bridgeCalls = [],
-        usernameBridgeCalls = [];
+        usernameBridgeCalls = [],
+        navigationBridgeCalls = [];
     let document;
     class Element {
         constructor(tag, attrs = {}, parent = null) {
@@ -95,6 +97,7 @@ function fixture(
             return false;
         }
         querySelectorAll(selector) {
+            ++domQueries;
             const out = [];
             const walk = (e) => {
                 for (const child of e.children)
@@ -227,6 +230,7 @@ function fixture(
                         objects: {
                             orielLoginCandidate: {
                                 submitFrameCandidate: (...args) => bridgeCalls.push(args),
+                                cancelFrameCandidate: (...args) => navigationBridgeCalls.push(args),
                                 submitFrameUsername: (...args) => usernameBridgeCalls.push(args)
                             }
                         }
@@ -244,8 +248,9 @@ function fixture(
         expectedOrigin = origin,
         token = 'test-token',
         usernameHint = null,
-        manual = false
-    ) => plain(agent.scan(token, expectedOrigin, capture, fill, monitor, usernameHint, manual));
+        manual = false,
+        transportOnly = false
+    ) => plain(agent.scan(token, expectedOrigin, capture, fill, monitor, usernameHint, manual, transportOnly));
     const emit = (type, target, opts = {}) => {
         const event = {
             target,
@@ -313,6 +318,8 @@ function fixture(
         advance,
         bridgeCalls,
         usernameBridgeCalls,
+        navigationBridgeCalls,
+        domQueries: () => domQueries,
         location: world.location,
         connectBridge: () => connectBridge?.(),
         now: () => now
@@ -1473,6 +1480,207 @@ test('hidden password or OTP does not block a completed document', () => {
     f.p.attributes['aria-hidden'] = 'true';
     f.others[0].attributes.hidden = '';
     assert.equal(f.scan(true, true, true).state, 'gone');
+});
+test('trusted link pointer, click and Enter cancel a pending login using metadata only', () => {
+    for (const [event, options] of [['pointerdown', {}], ['click', {}], ['keydown', { key: 'Enter' }]]) {
+        const f = fixture({ method: 'post' }, undefined, [], true);
+        const initial = f.scan();
+        f.connectBridge();
+        f.enter();
+        f.emit('click', f.button);
+        assert.equal(f.bridgeCalls.length, 1);
+        const link = new f.Element('a', { href: 'https://leave.fixture.test/' }, f.body);
+        const child = new f.Element('span', {}, link);
+        f.emit(event, child, options);
+        assert.deepEqual(f.navigationBridgeCalls, [[
+            'test-token', initial.documentId, origin, f.now()
+        ]]);
+        const result = f.scan();
+        assert.equal(result.candidate, null);
+        assert.equal(result.usernameStep, null);
+        assert.deepEqual(result.navigationIntent, {
+            documentId: initial.documentId, origin, submitted: f.now()
+        });
+        const metadata = JSON.stringify(f.navigationBridgeCalls);
+        assert.ok(!metadata.includes(username) && !metadata.includes(password));
+    }
+});
+test('ordinary pointer gestures before submission do not enumerate form fields', () => {
+    const f = fixture();
+    f.scan();
+    f.enter();
+    const control = new f.Element('button', { type: 'button' }, f.body);
+    control.textContent = 'Show options';
+    const before = f.domQueries();
+    f.emit('pointerdown', control);
+    assert.equal(f.domQueries() - before, 0);
+});
+test('a trusted login click recognizes its form once within that event', () => {
+    const f = fixture();
+    f.scan();
+    f.enter();
+    let enumerations = 0;
+    const elements = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f.form), 'elements').get;
+    Object.defineProperty(f.form, 'elements', { get() {
+        ++enumerations;
+        return elements.call(this);
+    } });
+    f.emit('click', f.button);
+    assert.equal(enumerations, 2, 'One recognition validates the scope and password owner');
+    assertCandidate(f.scan());
+});
+test('transport-only polling renews the existing capture lease without DOM queries', () => {
+    const f = fixture();
+    const first = f.scan();
+    f.enter();
+    for (let tick = 0; tick < 6; ++tick) {
+        f.advance(800);
+        const before = f.domQueries();
+        const result = f.scan(true, true, true, origin, 'test-token', null, false, true);
+        assert.equal(result.documentId, first.documentId);
+        assert.equal(result.login, null);
+        assert.equal(f.domQueries() - before, 0);
+        assert.equal(result.state, 'unknown');
+    }
+    f.emit('click', f.button);
+    assertCandidate(f.scan(true, true, true, origin, 'test-token', null, false, true));
+    assert.equal(f.scan(true, true, true, origin, 'test-token', null, false, true).candidate, null);
+    f.form.remove();
+    assert.equal(f.scan(true, false, true).state, 'gone', 'Full completion evidence resumes when requested');
+});
+test('transport-only polling preserves bridge capture and trusted cancellation without granting stale fill', () => {
+    const f = fixture({ method: 'post' }, undefined, [], true);
+    const fillTarget = f.scan();
+    f.connectBridge();
+    f.scan(true, true, true, origin, 'test-token', null, false, true);
+    assert.equal(f.fill(fillTarget).ok, false, 'A previous fill target is retired while the offer waits');
+    f.enter();
+    f.emit('click', f.button);
+    assert.equal(f.bridgeCalls.length, 1);
+    assertCandidate(f.scan(true, true, true, origin, 'test-token', null, false, true));
+    const link = new f.Element('a', { href: 'https://leave.fixture.test/' }, f.body);
+    const before = f.domQueries();
+    f.emit('pointerdown', link);
+    assert.equal(f.domQueries() - before, 0, 'An explicit outgoing link needs no form recognition');
+    assert.equal(f.navigationBridgeCalls.length, 1);
+    assert.ok(f.scan(true, true, true, origin, 'test-token', null, false, true).navigationIntent);
+});
+test('transport-only requests cannot renew hidden or wrong-origin capture', () => {
+    for (const hidden of [false, true]) {
+        const f = fixture();
+        f.scan();
+        f.enter();
+        if (hidden) f.document.visibilityState = 'hidden';
+        const result = f.scan(true, true, true, hidden ? origin : 'https://other.test', 'test-token', null, false, true);
+        assert.equal(result, null);
+        f.advance(4000);
+        f.emit('click', f.button);
+        f.document.visibilityState = 'visible';
+        assert.equal(f.scan(true, true, true, origin, 'test-token', null, false, true).candidate, null);
+    }
+});
+test('synthetic links, inactive scopes and a different frame cannot cancel a login through native IPC', () => {
+    for (const mode of ['untrusted', 'other-key', 'composing', 'repeated', 'inactive', 'child', 'capture-disabled']) {
+        const f = fixture({ method: 'post' }, undefined, [], true);
+        f.scan();
+        f.connectBridge();
+        f.enter();
+        f.emit('click', f.button);
+        const link = new f.Element('a', { href: 'https://leave.fixture.test/' }, f.body);
+        if (mode === 'inactive') f.agent.disarm();
+        if (mode === 'child') f.window.top = {};
+        if (mode === 'capture-disabled') f.scan(false);
+        const options = { key: mode === 'other-key' ? 'Escape' : 'Enter' };
+        if (mode === 'untrusted') options.isTrusted = false;
+        if (mode === 'composing') options.isComposing = true;
+        if (mode === 'repeated') options.repeat = true;
+        f.emit('keydown', link, options);
+        assert.deepEqual(f.navigationBridgeCalls, [], mode);
+    }
+});
+test('a later trusted Cancel button or semantic link revokes the submitted attempt', () => {
+    for (const [tag, attrs] of [['button', { type: 'button' }], ['span', { role: 'link' }], ['span', { role: 'button' }]]) {
+        const f = fixture({ method: 'post' }, undefined, [], true);
+        f.scan();
+        f.connectBridge();
+        f.enter();
+        f.emit('click', f.button);
+        const control = new f.Element(tag, attrs, f.body);
+        control.textContent = 'Cancel';
+        f.emit('pointerdown', control);
+        assert.equal(f.navigationBridgeCalls.length, 1);
+        assert.equal(f.scan().candidate, null);
+    }
+});
+test('semantic Next buttons and same-document anchor buttons remain valid trusted login actions', () => {
+    for (const [tag, attrs] of [['button', { type: 'button' }], ['a', { role: 'button', href: '#' }]]) {
+        const f = fixture({ method: 'post' }, undefined, [], true);
+        f.scan();
+        f.connectBridge();
+        f.enter();
+        const control = new f.Element(tag, attrs, f.form);
+        control.textContent = 'Next';
+        f.emit('pointerdown', control);
+        f.emit('click', control);
+        assert.deepEqual(f.navigationBridgeCalls, []);
+        assertCandidate(f.scan());
+        f.advance(600);
+        f.emit('click', control);
+        assert.deepEqual(f.navigationBridgeCalls, [], 'Retrying a real login does not cancel it');
+        assertCandidate(f.scan());
+    }
+});
+test('Continue as guest cannot masquerade as login continuation inside or outside the form', () => {
+    for (const inside of [true, false]) {
+        const f = fixture({ method: 'post' }, undefined, [], true);
+        f.scan();
+        f.connectBridge();
+        f.enter();
+        f.emit('click', f.button);
+        const control = new f.Element('button', { type: 'button' }, inside ? f.form : f.body);
+        control.textContent = 'Continue as guest';
+        f.emit('click', control);
+        assert.equal(f.navigationBridgeCalls.length, 1);
+        assert.equal(f.scan().candidate, null);
+    }
+});
+test('a scoped OTP Next button preserves the prior password without capturing the code', () => {
+    const f = fixture({ method: 'post' }, undefined, [{ autocomplete: 'one-time-code', hidden: '' }], true);
+    f.scan();
+    f.connectBridge();
+    f.enter();
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
+    f.u.remove();
+    f.p.remove();
+    delete f.others[0].attributes.hidden;
+    f.type(f.others[0], '123456');
+    f.button.textContent = 'Next';
+    f.emit('click', f.button);
+    assert.deepEqual(f.navigationBridgeCalls, []);
+    assert.equal(f.bridgeCalls.length, 1, 'The code never becomes another password');
+    const result = f.scan(true, true, true);
+    assert.equal(result.candidate, null);
+    assert.equal(result.state, 'login', 'The challenge still blocks save eligibility');
+});
+test('late channel initialization sends the cancellation rather than an abandoned candidate', () => {
+    const f = fixture({ method: 'post' }, undefined, [], true);
+    const initial = f.scan();
+    f.enter();
+    f.emit('click', f.button);
+    const link = new f.Element('a', { href: 'https://leave.fixture.test/' }, f.body);
+    f.emit('click', link);
+    f.connectBridge();
+    assert.deepEqual(f.bridgeCalls, []);
+    assert.deepEqual(f.navigationBridgeCalls, [[
+        'test-token', initial.documentId, origin, f.now()
+    ]]);
+    f.advance(1);
+    f.enter();
+    f.emit('click', f.button);
+    const result = f.scan();
+    assertCandidate(result);
+    assert.equal(result.navigationIntent, null, 'A later trusted login starts a new submission');
 });
 test('late WebChannel initialization delivers an already submitted candidate with original timestamp', () => {
     const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [], true);

@@ -19,7 +19,7 @@ from pathlib import Path
 
 SMOKE_ARG = "--oriel-package-smoke-test"
 SMOKE_MARKER = "ORIEL_PACKAGE_SMOKE_WEBENGINE_OK_v1"
-STATIC_MODULES = {"Oriel.Browser", "Oriel.Privacy", "Oriel.Appearance"}
+STATIC_MODULES = {"Oriel.Browser", "Oriel.Privacy", "Oriel.Appearance", "Oriel.Extensions"}
 SYSTEM_PREFIXES = ("/System/Library/", "/usr/lib/")
 
 

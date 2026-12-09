@@ -3,6 +3,7 @@ import QtQuick
 import "UiText.js" as UiText
 import "SnapshotPolicy.js" as SnapshotPolicy
 import "MemoryPolicy.js" as MemoryPolicy
+import "NotificationPolicy.js" as NotificationPolicy
 import Oriel.Appearance 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -18,9 +19,13 @@ ApplicationWindow {
     // The compact profile picker lives in the right-hand header, away from
     // the native macOS traffic lights. The content keeps automatic padding.
     flags: Qt.platform.os === "osx" ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint) : Qt.Window
+    // AppKit enables this only after installing the real background material.
+    property bool nativeFrameGlassAvailable: false
+    readonly property bool frameGlassActive: nativeFrameGlassAvailable && !immersiveFullscreenActive && visibility !== Window.FullScreen
     background: Rectangle {
         id: frameCanvas
         objectName: "orielFrameCanvas"
+        opacity: root.frameGlassActive ? 0.68 : 1
         color: themeTokens.shell
         gradient: themeTokens.orielGradientVisible("frame") ? orielWindowGradient : null
         Gradient {
@@ -125,14 +130,19 @@ ApplicationWindow {
     Loader {
         id: orielPackageSmokeLoader
         active: Qt.application.arguments.indexOf("--oriel-package-smoke-test") >= 0 && browserBackend.ready
-        visible: false
+        // Keep test layouts participating in Qt's polish cycle. An invisible
+        // ancestor defers section geometry after the smoke driver navigates.
+        opacity: 0
+        enabled: false
         property bool selected: false
         function selectDriver() {
             if (!active || selected)
                 return
             selected = true
             const performance = Qt.application.arguments.indexOf("--oriel-performance-check") >= 0
-            setSource(Qt.resolvedUrl(performance ? "PerformanceSmoke.qml" : "PackageSmoke.qml"), {app: root})
+            setSource(Qt.resolvedUrl(performance ? "PerformanceSmoke.qml" : "PackageSmoke.qml"), {
+                app: root
+            })
         }
         onActiveChanged: selectDriver()
         Component.onCompleted: selectDriver()
@@ -310,7 +320,7 @@ ApplicationWindow {
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Nowa karta prywatna")
                     onTriggered: {
-                        root.act("new_tab", {
+                        root.actWithSound("new_tab", {
                             private: true
                         })
                         root.focusAddress()
@@ -324,7 +334,7 @@ ApplicationWindow {
     height: 798
     minimumWidth: 760
     minimumHeight: 540
-    color: themeTokens.shell
+    color: frameGlassActive ? "transparent" : themeTokens.shell
     title: activeTab.title && !isHome(activeTab.url) ? UiText.tabTitle(activeTab) + " — Oriel Browser" : "Oriel Browser"
     font.pixelSize: 13
     palette.window: themeTokens.card
@@ -357,6 +367,7 @@ ApplicationWindow {
     readonly property real uiScale: Math.max(0.8, Math.min(1.5, preferences.interfaceScale))
     property alias autoFillEnabled: preferences.autoFillEnabled
     property alias offerPasswordsEnabled: preferences.offerPasswordsEnabled
+    property alias uiSoundsEnabled: preferences.uiSoundsEnabled
     property alias immersiveWebFullscreen: preferences.immersiveWebFullscreen
     property alias colorTheme: preferences.colorTheme
     property alias homeWallpaper: preferences.homeWallpaper
@@ -554,8 +565,11 @@ ApplicationWindow {
             focusPage()
         }
     }
-    onStateChanged: if (state.route !== "browser")
-        focusMode = false
+    onStateChanged: {
+        if (state.route !== "browser")
+            focusMode = false
+        syncNotificationContext()
+    }
     property bool startupKeychainAttempted: false
     function setUiScale(value) {
         preferences.interfaceScale = Math.max(0.8, Math.min(1.5, value))
@@ -609,6 +623,8 @@ ApplicationWindow {
     property alias tabModel: tabList
     property alias dialogs: browserDialogs
     property alias downloads: downloadManager
+    property alias notifications: notificationStore
+    readonly property bool passwordNotificationsEnabled: true
     property alias translation: translator
     property var state: ({
             tabs: [],
@@ -623,6 +639,8 @@ ApplicationWindow {
             split_ratio: 0.5
         })
     property var tabViews: ({})
+    property int extensionTabSequence: 0
+    property var extensionProfile: null
     // Browser-owned opener bindings. Restored or ordinary tabs never inherit
     // script-close authority, even when Chromium permits window.close().
     property var scriptWindows: ({})
@@ -654,6 +672,21 @@ ApplicationWindow {
     property bool findVisible: false
     property real dragRatio: -1
     property string toastText: ""
+    property var notificationScope: ({
+            profile: "",
+            tab: "",
+            container: "",
+            privateMode: false
+        })
+    property string notificationHistoryKey: ""
+    readonly property string notificationErrorText: UiText.error(browserBackend.errorMessage || "")
+    onNotificationErrorTextChanged: if (notificationStore)
+        notificationStore.observeSource(notificationErrorText, "error", notificationHistoryKey)
+    onNotificationHistoryKeyChanged: {
+        toastText = ""
+        if (toastTimer)
+            toastTimer.stop()
+    }
     property int vaultSequence: 0
     property var vaultRequests: ({})
     readonly property var vaultStatus: {
@@ -711,6 +744,8 @@ ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        syncNotificationContext()
+        notificationStore.observeSource(notificationErrorText, "error", notificationHistoryKey)
         root.orielMigrateIndependentColors()
         root.updateShield()
         browserBackend.initialize()
@@ -735,6 +770,17 @@ ApplicationWindow {
         }
     }
 
+    function playUiSound() {
+        if (uiSoundsEnabled && !orielPackageSmokeLoader.active)
+            browserBackend.playUiSound()
+    }
+    function actWithSound(action, payload) {
+        const revision = state.revision
+        const result = act(action, payload)
+        if (result && state.revision !== revision)
+            playUiSound()
+        return result
+    }
     function act(action, payload) {
         if (!browserBackend.ready)
             return null
@@ -805,10 +851,7 @@ ApplicationWindow {
         applying = true
         try {
             var patch = JSON.parse(raw)
-            if (!patch || !Number.isSafeInteger(patch.baseRevision) || patch.baseRevision < 0
-                    || !Number.isSafeInteger(patch.revision) || patch.baseRevision !== state.revision
-                    || patch.revision !== patch.baseRevision + 1 || !patch.activeProfile
-                    || patch.activeProfile !== state.active_profile) {
+            if (!patch || !Number.isSafeInteger(patch.baseRevision) || patch.baseRevision < 0 || !Number.isSafeInteger(patch.revision) || patch.baseRevision !== state.revision || patch.revision !== patch.baseRevision + 1 || !patch.activeProfile || patch.activeProfile !== state.active_profile) {
                 requestSnapshot()
                 return
             }
@@ -825,10 +868,11 @@ ApplicationWindow {
         }
     }
     function applyTabMetadata(update) {
-        if (!update || typeof update.id !== "string" || !update.id || typeof update.title !== "string"
-                || typeof update.url !== "string" || typeof update.loading !== "boolean")
+        if (!update || typeof update.id !== "string" || !update.id || typeof update.title !== "string" || typeof update.url !== "string" || typeof update.loading !== "boolean")
             return false
-        var record = state.tabs.find(function (tab) { return tab.id === update.id })
+        var record = state.tabs.find(function (tab) {
+            return tab.id === update.id
+        })
         var surface = tabViews[update.id]
         if (!record || record.profile_id !== state.active_profile || !surface)
             return false
@@ -844,10 +888,14 @@ ApplicationWindow {
             if (rowIndex < 0)
                 return false
         }
+        const extensionHost = profiles[surface.profileScope]
+        const extensionChanges = extensionHost && extensionHost.extensionEvents ? extensionHost.changedFields(record, update) : null
         record.title = update.title
         record.url = update.url
         record.loading = update.loading
         surface.tabState = Object.assign({}, record)
+        if (extensionChanges)
+            extensionHost.extensions.tabUpdated(surface.extensionTabId, extensionChanges)
         if (rowIndex >= 0) {
             var current = tabList.get(rowIndex)
             var title = UiText.tabTitle(record)
@@ -893,6 +941,9 @@ ApplicationWindow {
             Object.keys(registry).forEach(function (id) {
                 var surface = registry[id]
                 if (surface.tabState.profile_id === next.active_profile && !ids[id]) {
+                    const host = profiles[surface.profileScope]
+                    if (host && host.extensionEvents)
+                        host.extensions.tabRemoved(surface.extensionTabId)
                     delete scriptWindows[id]
                     surface.destroy()
                     delete registry[id]
@@ -910,15 +961,25 @@ ApplicationWindow {
                     delete scriptWindows[tab.id]
                 var surface = registry[tab.id]
                 if (surface) {
-                    if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab))
+                    if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab)) {
+                        const host = profiles[surface.profileScope]
+                        const changes = host && host.extensionEvents ? host.changedFields(surface.tabState, tab) : null
                         surface.tabState = tab
+                        if (changes)
+                            host.extensions.tabUpdated(surface.extensionTabId, changes)
+                    }
                 } else {
                     registry[tab.id] = surfaceComponent.createObject(paneHost, {
                         app: root,
                         tabId: tab.id,
-                        tabState: tab
+                        tabState: tab,
+                        extensionTabId: ++extensionTabSequence,
+                        profileScope: profileKey(tab)
                     })
                     registryChanged = true
+                    const host = profiles[registry[tab.id].profileScope]
+                    if (host && host.extensionEvents)
+                        host.extensions.tabCreated(registry[tab.id].extensionTabId)
                 }
             })
             if (registryChanged)
@@ -934,6 +995,13 @@ ApplicationWindow {
             }
             if (registryChanged || SnapshotPolicy.paneLayoutChanged(previous, next))
                 layoutPanes()
+            if (activeTab.id && (previous.active_id !== next.active_id || previous.active_profile !== next.active_profile || !extensionProfile)) {
+                const key = profileKey(activeTab)
+                if (!extensionProfile || extensionProfile.orielProfileKey !== key)
+                    extensionProfile = profileHandleFor(activeTab)
+                if (previous.active_id !== next.active_id && extensionProfile.extensionEvents)
+                    extensionProfile.extensions.tabActivated(activeSurface.extensionTabId)
+            }
             if (registryChanged)
                 Qt.callLater(cleanPrivateProfiles)
         } catch (error) {
@@ -1054,13 +1122,17 @@ ApplicationWindow {
         return tab.profile_id + ":" + tab.container_id + ":" + (tab.private ? "private" : "normal")
     }
     function profileFor(tab) {
+        return profileHandleFor(tab).profile
+    }
+    function profileHandleFor(tab) {
         var key = profileKey(tab)
         if (!profiles[key]) {
             var p = profileComponent.createObject(root, {
+                app: root,
                 storageName: tab.private ? "" : "oriel-" + tab.profile_id + "-" + tab.container_id,
-                offTheRecord: !!tab.private,
                 orielProfileId: tab.profile_id,
                 orielProfileKey: key,
+                containerId: tab.container_id,
                 orielPrivate: !!tab.private,
                 downloadPath: state.settings.download_directory || ""
             })
@@ -1179,7 +1251,9 @@ ApplicationWindow {
         }
         if (!source || tabViews[source.tabId] !== source)
             return
-        var opener = state.tabs.find(function (tab) { return tab.id === source.tabId })
+        var opener = state.tabs.find(function (tab) {
+            return tab.id === source.tabId
+        })
         if (!opener || opener.profile_id !== state.active_profile)
             return
         var binding = {
@@ -1196,10 +1270,14 @@ ApplicationWindow {
             source_id: source.tabId,
             url: "about:blank"
         })
-        if (!next || next.active_profile !== binding.profile || previousTabs.some(function (tab) { return tab.id === next.active_id }))
+        if (!next || next.active_profile !== binding.profile || previousTabs.some(function (tab) {
+            return tab.id === next.active_id
+        }))
             return
         var destination = tabViews[next.active_id]
-        var child = next.tabs.find(function (tab) { return tab.id === next.active_id })
+        var child = next.tabs.find(function (tab) {
+            return tab.id === next.active_id
+        })
         if (!destination || !windowContextMatches(child, binding) || !windowContextMatches(destination.tabState, binding))
             return
         destination.ensureLoaded(true)
@@ -1217,7 +1295,9 @@ ApplicationWindow {
             delete scriptWindows[child.id]
             return
         }
-        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab && state.active_profile === binding.profile && state.tabs.some(function (tab) { return tab.id === previous }))
+        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab && state.active_profile === binding.profile && state.tabs.some(function (tab) {
+            return tab.id === previous
+        }))
             act("activate", {
                 id: previous
             })
@@ -1226,20 +1306,28 @@ ApplicationWindow {
         if (!surface)
             return false
         var binding = scriptWindows[surface.tabId]
-        var tab = state.tabs.find(function (item) { return item.id === surface.tabId })
+        var tab = state.tabs.find(function (item) {
+            return item.id === surface.tabId
+        })
         if (!binding || binding.surface !== surface || tabViews[surface.tabId] !== surface || !view || binding.view !== view || surface.webView !== view || state.active_profile !== binding.profile || !windowContextMatches(tab, binding) || !windowContextMatches(surface.tabState, binding))
             return false
         var restoreOpener = state.active_id === surface.tabId
         // Consume before dispatch: close destroys the surface and can emit
         // further Qt callbacks. No credentials or save candidates are moved.
         delete scriptWindows[surface.tabId]
-        var next = act("close", { id: surface.tabId })
+        var next = act("close", {
+            id: surface.tabId
+        })
         if (!next)
             return false
         if (restoreOpener && next.active_profile === binding.profile) {
-            var opener = next.tabs.find(function (item) { return item.id === binding.openerId })
+            var opener = next.tabs.find(function (item) {
+                return item.id === binding.openerId
+            })
             if (windowContextMatches(opener, binding) && opener.space_id === next.active_space)
-                act("activate", { id: opener.id })
+                act("activate", {
+                    id: opener.id
+                })
         }
         return true
     }
@@ -1384,8 +1472,44 @@ ApplicationWindow {
         if (activeWebView)
             activeWebView.findText(findField.text, backward ? WebEngineView.FindBackward : 0)
     }
-    function toast(text) {
+    function notificationContext() {
+        return notificationScope
+    }
+    function syncNotificationContext() {
+        if (!notificationStore)
+            return
+        const previous = notificationScope
+        const next = NotificationPolicy.contextForState(state, previous)
+        if (next !== previous) {
+            notificationScope = next
+            if (next.profile !== previous.profile || next.privateMode !== previous.privateMode || (next.privateMode && next.tab !== previous.tab))
+                notificationHistoryKey = NotificationPolicy.historyContext(next)
+        }
+        notificationStore.observeSource(UiText.error(state.notice || ""), "info", notificationHistoryKey)
+    }
+    function notificationContextForView(view) {
+        if (!view)
+            return null
+        const id = Object.keys(tabViews).find(function (tabId) {
+            return tabViews[tabId].webView === view
+        })
+        const surface = id ? tabViews[id] : null
+        if (!surface || !surface.tabState)
+            return null
+        return {
+            profile: surface.tabState.profile_id || "",
+            tab: surface.tabId,
+            container: surface.tabState.container_id || "",
+            privateMode: !!surface.tabState.private
+        }
+    }
+    function toast(text, sourceContext) {
+        const currentContext = notificationContext()
+        if (!NotificationPolicy.mayShowToast(currentContext, sourceContext))
+            return
         toastText = text
+        if (NotificationPolicy.sameContext(currentContext, sourceContext))
+            notificationStore.publish(text, "info")
         toastTimer.restart()
     }
     function localFileUrl(path) {
@@ -1574,18 +1698,7 @@ ApplicationWindow {
     }
     Component {
         id: profileComponent
-        WebEngineProfile {
-            id: createdProfile
-            property string orielProfileId: ""
-            property string orielProfileKey: ""
-            property bool orielPrivate: false
-            persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
-            Component.onCompleted: PrivacyShield.attach(createdProfile)
-            onDownloadRequested: function (download) {
-                downloadManager.accept(download, orielProfileId, orielProfileKey, orielPrivate)
-            }
-            onDownloadFinished: Qt.callLater(root.cleanPrivateProfiles)
-        }
+        BrowserProfile {}
     }
     BrowserDialogs {
         id: browserDialogs
@@ -1594,6 +1707,10 @@ ApplicationWindow {
     DownloadsModel {
         id: downloadManager
         app: root
+    }
+    NotificationStore {
+        id: notificationStore
+        contextKey: root.notificationHistoryKey
     }
     TranslationController {
         id: translator
@@ -1675,6 +1792,7 @@ ApplicationWindow {
                 expansion: sidebarHost.expansion
                 objectName: "orielFrameSidebar"
                 frameRegionStyle: themeTokens.orielGradientVisible("frame") ? themeTokens.orielFrameRegionStyle(sidebarHost.parent.mapToItem(frameCanvas, sidebarHost.x, 0).x / Math.max(1, frameCanvas.width), sidebarHost.parent.mapToItem(frameCanvas, sidebarHost.x + sidebarHost.width, 0).x / Math.max(1, frameCanvas.width)) : null
+                color: (root.frameGlassActive || frameRegionStyle) ? "transparent" : themeTokens.shell
                 width: sidebarHost.logicalWidth
                 height: sidebarHost.height / root.uiScale
                 scale: root.uiScale
@@ -1722,6 +1840,84 @@ ApplicationWindow {
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
                 rotation: 270
+            }
+            // A short inner fade separates chrome from content without a layer or blur.
+            Item {
+                id: innerFrameVignette
+                objectName: "orielInnerFrameVignette"
+                anchors.fill: parent
+                visible: !root.immersiveFullscreenActive
+                enabled: false
+                z: 105
+                readonly property real depth: 5 * root.uiScale
+                readonly property color shade: Qt.rgba(0, 0, 0, themeTokens.darkMode ? 0.18 : 0.10)
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: innerFrameVignette.depth
+                    visible: sidebarHost.visible
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop {
+                            position: 0
+                            color: innerFrameVignette.shade
+                        }
+                        GradientStop {
+                            position: 1
+                            color: "transparent"
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: innerFrameVignette.depth
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop {
+                            position: 0
+                            color: "transparent"
+                        }
+                        GradientStop {
+                            position: 1
+                            color: innerFrameVignette.shade
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: innerFrameVignette.depth
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: innerFrameVignette.shade
+                        }
+                        GradientStop {
+                            position: 1
+                            color: "transparent"
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: innerFrameVignette.depth
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: "transparent"
+                        }
+                        GradientStop {
+                            position: 1
+                            color: innerFrameVignette.shade
+                        }
+                    }
+                }
             }
             ColumnLayout {
                 anchors.fill: parent
@@ -2120,7 +2316,7 @@ ApplicationWindow {
         sequence: "Ctrl+T"
         enabled: browserBackend.ready
         onActivated: {
-            root.act("new_tab", {})
+            root.actWithSound("new_tab", {})
             root.focusAddress()
         }
     }
@@ -2128,7 +2324,7 @@ ApplicationWindow {
         sequence: "Ctrl+Shift+N"
         enabled: browserBackend.ready
         onActivated: {
-            root.act("new_tab", {
+            root.actWithSound("new_tab", {
                 private: true
             })
             root.focusAddress()
@@ -2137,14 +2333,14 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+W"
         enabled: browserBackend.ready
-        onActivated: root.act("close", {
+        onActivated: root.actWithSound("close", {
             id: root.state.active_id
         })
     }
     Shortcut {
         sequence: "Ctrl+Shift+T"
         enabled: browserBackend.ready
-        onActivated: root.act("reopen", {})
+        onActivated: root.actWithSound("reopen", {})
     }
     Shortcut {
         sequence: "Ctrl+R"
@@ -2164,7 +2360,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+D"
         enabled: /^https?:\/\//i.test(root.activeTab.url || "")
-        onActivated: root.act("bookmark", {})
+        onActivated: root.actWithSound("bookmark", {})
     }
     Shortcut {
         sequence: "Ctrl+Tab"

@@ -25,6 +25,8 @@ pub(super) struct PageEffect {
 impl Core {
     pub(super) fn new_tab(&mut self, args: &Map<String, Value>) -> Result<(bool, bool), String> {
         let requested_private = optional_bool(args, "private")?;
+        let active = optional_bool(args, "active")?.unwrap_or(true);
+        let pinned = optional_bool(args, "pinned")?.unwrap_or(false);
         let source_id = optional_string(args, "source_id")?;
         let profile = self.profile();
         if profile.tabs.len() >= MAX_TABS {
@@ -53,11 +55,14 @@ impl Core {
             &profile.settings.search_engine,
         )?;
         let profile = self.profile_mut();
-        let tab = Tab::new(&profile.id, &container, &profile.active_space, url, private);
+        let mut tab = Tab::new(&profile.id, &container, &profile.active_space, url, private);
+        tab.pinned = pinned;
         let id = tab.id.clone();
         profile.tabs.push(Arc::new(tab));
-        profile.activate(id);
-        self.route = "browser".into();
+        if active {
+            profile.activate(id);
+            self.route = "browser".into();
+        }
         Ok((true, !private))
     }
 

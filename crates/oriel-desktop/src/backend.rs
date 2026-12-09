@@ -44,6 +44,10 @@ pub mod ffi {
         fn shutdown(self: Pin<&mut BrowserBackend>) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "playUiSound"]
+        fn play_ui_sound(self: &BrowserBackend);
+
+        #[qinvokable]
         #[cxx_name = "dismissError"]
         fn dismiss_error(self: Pin<&mut BrowserBackend>);
 
@@ -198,6 +202,12 @@ fn failure(message: &str) -> QString {
 }
 
 impl ffi::BrowserBackend {
+    pub fn play_ui_sound(&self) {
+        if *self.ready() && !*self.closing() {
+            crate::platform::ffi::play_ui_sound();
+        }
+    }
+
     pub fn initialize(mut self: Pin<&mut Self>) {
         if self.rust().initializing || self.rust().core.is_some() {
             return;

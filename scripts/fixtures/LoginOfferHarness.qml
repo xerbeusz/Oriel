@@ -14,6 +14,7 @@ ApplicationWindow {
     property string jsResult: ""
     property int childDepth: 1
     property bool lockOnInspect: false
+    property bool notificationHost: false
     property string inspectKind: "new"
     property bool manualButtonVisible: false
     property string fillUsername: "fixtureuser"
@@ -82,6 +83,7 @@ ApplicationWindow {
     QtObject {
         id: fixtureApp
         property bool offerPasswordsEnabled: true
+        property bool passwordNotificationsEnabled: harness.notificationHost
         property bool autoFillEnabled: false
         property bool active: true
         property bool pageFullscreen: false
@@ -172,7 +174,7 @@ ApplicationWindow {
             }
             onUrlChanged: offer.urlChanged()
             onNavigationRequested: function (request) {
-                fixtureDriver.navigation(request.navigationType, request.isMainFrame, request.hasFormData)
+                fixtureDriver.navigation(request.navigationType, request.isMainFrame, request.hasFormData, request.userInitiated)
                 offer.beforeNavigation(request)
             }
             onLoadingChanged: function (info) {

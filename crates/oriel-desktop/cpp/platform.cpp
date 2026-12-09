@@ -1,6 +1,7 @@
 #include "oriel-desktop/include/platform.h"
 #include "oriel-desktop/include/ui_localization.h"
 #include "oriel-desktop/include/privacy_shield.h"
+#include "oriel-desktop/include/extensions.h"
 
 #include <QCoreApplication>
 #include <QtQml/qqml.h>
@@ -13,6 +14,7 @@
 
 #if defined(Q_OS_MACOS)
 #include "oriel-desktop/include/macos_lifecycle.h"
+#include <QQuickWindow>
 #endif
 
 namespace oriel::platform {
@@ -21,6 +23,9 @@ void prepare_application() {
     // Qt WebEngine must be initialized before QGuiApplication creates a graphics
     // context. No Chromium sandbox flags or certificate bypasses are added.
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+#if defined(Q_OS_MACOS)
+    QQuickWindow::setDefaultAlphaBuffer(true);
+#endif
     QtWebEngineQuick::initialize();
 }
 
@@ -31,6 +36,7 @@ void configure_application() {
         "Oriel.Appearance", 1, 0, "AppearanceImages",
         [](QQmlEngine *, QJSEngine *) -> QObject * { return new AppearanceImages; });
     register_privacy_shield();
+    register_extensions();
     QCoreApplication::setOrganizationName(QStringLiteral("Oriel"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("oriel.local"));
     QCoreApplication::setApplicationName(QStringLiteral("Oriel Browser Rust"));
@@ -54,6 +60,11 @@ void configure_application() {
 bool has_root_objects(const QQmlApplicationEngine &engine) {
     return !engine.rootObjects().isEmpty();
 }
+
+#if !defined(Q_OS_MACOS)
+// The current delivered application uses AppKit for interface audio.
+void play_ui_sound() {}
+#endif
 
 void install_lifecycle_hooks(const QQmlApplicationEngine &engine) {
 #if defined(Q_OS_MACOS)

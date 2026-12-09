@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -106,6 +107,75 @@ class UpdateTests(unittest.TestCase):
         self.update()
         self.assertFalse(self.calls, "An exact current source does not need baseline downloads")
         self.assertEqual(list((self.root / ".oriel-update-backups").glob("source-*")), backups)
+
+    def test_current_delivered_export_reuses_verified_engine_after_ui_update(self):
+        project = SCRIPTS.parent
+        paths = [SCRIPTS / "build-webengine.py", SCRIPTS / "test_extension_engine.py",
+                 *sorted((project / "engine").rglob("*"))]
+        for path in paths:
+            if path.is_file():
+                self.old[path.relative_to(project).as_posix()] = ("100644", path.read_bytes())
+        self.new.update({name: value for name, value in self.old.items()
+                         if name.startswith("engine/") or name in
+                         {"scripts/build-webengine.py", "scripts/test_extension_engine.py"}})
+        self.new["engine/verification/fixtures/README.md"] = ("100644", b"Updated fixture documentation\n")
+        self.write_files(self.root, self.old)
+        self.baseline = inventory(self.old)
+        self.tree = updater.tree_hash(inventory(self.new))
+        self.write_zip()
+        self.assertFalse((self.root / ".git").exists())
+
+        spec = importlib.util.spec_from_file_location("export_engine_gate", self.root / "scripts/test_extension_engine.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        proof_digest = gate.source_digest()
+        # A local filesystem sidecar is outside the runtime fixture inputs.
+        (self.root / "engine/verification/extension/.DS_Store").write_bytes(b"local metadata")
+        self.assertEqual(gate.source_digest(), proof_digest)
+        recipe = json.loads((self.root / "engine/source.json").read_text())
+        for name in ("qtwebengine", "chromium"):
+            recipe[name]["patch_sha256"] = hashlib.sha256(
+                (self.root / "engine" / recipe[name]["patch"]).read_bytes()).hexdigest()
+        work = (self.root / ".build-tools/extension-engine").resolve()
+        sdk = work / "oriel-engine-sdk/fixture/sdk"
+        (sdk / "bin").mkdir(parents=True)
+        (sdk / "bin/qmake").write_text("#!/usr/bin/env python3\nfrom pathlib import Path\n"
+                                       "print(Path(__file__).resolve().parents[1])\n")
+        (sdk / "bin/qmake").chmod(0o755)
+        library = sdk / "engine.so"
+        library.write_bytes(b"verified fixture engine")
+        owner = work / ".oriel-engine-work.json"
+        owner.write_text(json.dumps({"owner": "oriel-webengine", "schema": 1}))
+        # Read the production flags without executing the build supervisor.
+        module = ast.parse((SCRIPTS / "build-webengine.py").read_text())
+        flags = next(ast.literal_eval(node.value) for node in module.body if isinstance(node, ast.Assign)
+                     and any(isinstance(target, ast.Name) and target.id == "FEATURES" for target in node.targets))
+        record = {
+            "schema": 1, "state": "ready", "sdk": str(sdk),
+            "recipe": {"source": recipe, "host": gate.platform.system(),
+                       "arch": gate.platform.machine(), "flags": flags},
+            "verification": {"passed": True, "qt_root": str(sdk), "source_sha256": proof_digest,
+                             "markers": sorted(gate.MARKERS), "tests": sorted(gate.CASES)},
+            "files": [{"path": "engine.so", "sha256": hashlib.sha256(library.read_bytes()).hexdigest()}],
+        }
+        ready = sdk.parent / "ready.json"
+        ready.write_text(json.dumps(record))
+        unchanged = ready.read_bytes(), library.stat().st_ino
+        command = [sys.executable, str(self.root / "scripts/build-webengine.py"),
+                   "--work-dir", str(work), "--select-only"]
+        self.assertEqual(subprocess.check_output(command, text=True).strip(), str(sdk))
+
+        delivered_tree = "c47c1979294386211c4c8d4b549a20a15b69a7fd"
+        def delivered_baseline(tree, _directory):
+            self.assertEqual(tree, delivered_tree, "The current delivered version must be recognized first")
+            return self.baseline
+
+        temporary = Path(tempfile.mkdtemp(dir=self.directory))
+        updater.update(self.root, self.archive, COMMIT, self.tree, temporary, get_tree=delivered_baseline)
+        self.assertEqual(subprocess.check_output(command, text=True).strip(), str(sdk))
+        self.assertEqual((ready.read_bytes(), library.stat().st_ino), unchanged)
+        self.assertFalse((work / "build.log").exists(), "Cache selection unexpectedly started a build")
+        self.assertEqual((self.root / "qml/Main.qml").read_bytes(), self.new["qml/Main.qml"][1])
 
     def test_local_edit_and_new_path_collision_are_rejected_before_replacement(self):
         for name in ("qml/Main.qml", "assets/new.txt"):

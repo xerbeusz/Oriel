@@ -76,6 +76,56 @@ fn navigation_normalizes_addresses_searches_and_rejects_privileged_protocols() {
 }
 
 #[test]
+fn extension_pages_require_a_canonical_extension_id_and_never_enter_web_history() {
+    let address = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/settings.html";
+    assert_eq!(normalize_input(address, "duckduckgo").unwrap(), address);
+    for value in [
+        "chrome-extension://short/settings.html",
+        "chrome-extension://qrstuvwxyzabcdefabcdefghijklmnop/settings.html",
+        "chrome-extension://user@abcdefghijklmnopabcdefghijklmnop/settings.html",
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop:443/settings.html",
+        "chrome-extension:///settings.html",
+        "chrome://settings/",
+    ] {
+        assert!(
+            normalize_input(value, "duckduckgo").is_err(),
+            "accepted {value}"
+        );
+    }
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    let id = page(&mut core, address, "Extension settings");
+    assert_eq!(core.snapshot()["active_id"], id);
+    assert!(history(&core).as_array().unwrap().is_empty());
+    core.flush().unwrap();
+    drop(core);
+    assert_eq!(directory.core().snapshot()["active_id"], id);
+}
+
+#[test]
+fn background_extension_tab_does_not_change_selection_or_route() {
+    let directory = TestDirectory::new();
+    let mut core = directory.core();
+    core.dispatch("route", json!({"route":"settings"})).unwrap();
+    let previous = core.snapshot();
+    let result = core
+        .dispatch(
+            "new_tab",
+            json!({
+                "url":"https://example.com/", "active":false, "pinned":true
+            }),
+        )
+        .unwrap();
+    assert_eq!(result["active_id"], previous["active_id"]);
+    assert_eq!(result["route"], previous["route"]);
+    assert_eq!(
+        result["tabs"].as_array().unwrap().last().unwrap()["pinned"],
+        true
+    );
+    assert!(core.dispatch("new_tab", json!({"active":"false"})).is_err());
+}
+
+#[test]
 fn history_records_completed_navigation_once_and_updates_title_without_new_visit() {
     let directory = TestDirectory::new();
     let mut core = directory.core();

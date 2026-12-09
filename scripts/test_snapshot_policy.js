@@ -90,6 +90,8 @@ const shell = vm.createContext({
     pipSurface: null,
     pipPending: false,
     tabViews: { t: { tabState: tab } },
+    activeTab: {},
+    profiles: {},
     scriptWindows: {},
     SnapshotPolicy: policy,
     Qt: { callLater: (run) => { if (!deferred.includes(run)) deferred.push(run); } },

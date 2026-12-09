@@ -3,7 +3,7 @@
 ## Wymagania
 
 - macOS 14.4 lub nowszy i natywny Terminal bez Rosetty. Głównym celem jest Apple Silicon. Działanie na macOS 14.4 i na Macach z procesorem Intel wymaga potwierdzenia na tych urządzeniach.
-- Narzędzia deweloperskie Apple z Xcode 16 i macOS 15 SDK lub nowsze.
+- Apple Command Line Tools z kompilatorem i macOS SDK, instalowane poleceniem `xcode-select --install`.
 - Rust zainstalowany przez rustup. Plik `rust-toolchain.toml` wybiera Rust 1.100.1.
 - Python 3.11 lub nowszy dostępny jako `python3`.
 - Node.js 18 lub nowszy dostępny jako `node` do obowiązkowych regresji uwierzytelniania. Instalator jest na [nodejs.org](https://nodejs.org/). Skrypt sprawdza ten warunek przed pobieraniem SDK i kompilacją.
@@ -17,7 +17,7 @@ W katalogu głównym rozpakowanych źródeł lub repozytorium uruchom:
 bash scripts/setup-macos.sh --build
 ```
 
-Skrypt używa kompletnego zainstalowanego Qt 6.12.x albo pobiera Qt 6.12.1 i Qt WebEngine 6.140.0 do `.build-tools/Qt`. Kolejne kompilacje z gotowym SDK uruchomisz poleceniem:
+Skrypt używa kompletnego zainstalowanego Qt 6.12.x albo pobiera gotowe Qt 6.12.1 i Qt WebEngine 6.140.0 do `.build-tools/Qt`. Kompiluje aplikację Oriel, korzystając z gotowych bibliotek silnika. Kolejne kompilacje z gotowym SDK uruchomisz poleceniem:
 
 ```sh
 bash scripts/build-macos.sh

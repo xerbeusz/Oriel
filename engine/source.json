@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "qt_version": "6.12.1",
+  "webengine_version": "6.140.0",
+  "qtwebengine": {
+    "url": "https://code.qt.io/qt/qtwebengine.git",
+    "commit": "e081473af432e2b09d17caa3ca3bffd45992a0bd",
+    "patch": "patches/qtwebengine.patch"
+  },
+  "chromium": {
+    "url": "https://code.qt.io/qt/qtwebengine-chromium.git",
+    "commit": "e2b413ea3e2dc3c533335e12297abfda95b26cfa",
+    "patch": "patches/chromium.patch"
+  }
+}

@@ -20,7 +20,8 @@
         step = null;
     let pendingUsername = null,
         importedUsername = null,
-        relayedCandidate = null;
+        relayedCandidate = null,
+        navigationIntent = null;
     let edited = new WeakSet(),
         trustedFields = new WeakSet(),
         interacted = new WeakMap();
@@ -398,7 +399,7 @@
             .filter(Boolean)
             .join(' ')
             .slice(0, 300);
-        if (e.type === 'reset' || /(?:forgot|anuluj|cancel|back|wstecz)/i.test(text)) return false;
+        if (e.type === 'reset' || /(?:forgot|anuluj|cancel|back|wstecz|guest|go[sś][ćc]|\bgast\b)/i.test(text)) return false;
         const settingPassword = t?.kind === 'new-password';
         if (
             !settingPassword &&
@@ -461,6 +462,7 @@
         recentInput = null;
         monitorScope = null;
         monitorRoot = null;
+        navigationIntent = null;
         edited = new WeakSet();
         trustedFields = new WeakSet();
         interacted = new WeakMap();
@@ -476,6 +478,7 @@
         clearDeferred();
         clearPendingUsername();
         clearImportedUsername();
+        navigationIntent = null;
         step = null;
         lastTarget = null;
         intent = null;
@@ -500,6 +503,73 @@
         } catch (_) {
             return false;
         }
+    }
+    function sendNavigationIntent(value) {
+        if (!endpoint || !value) return false;
+        try {
+            endpoint.cancelFrameCandidate(token, documentId, location.origin, value.submitted);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+    function eventControl(event) {
+        for (const element of event.composedPath?.() || [event.target]) {
+            if (!(element instanceof Element)) continue;
+            const control = element.closest(
+                'a[href],area[href],[role=link],button,[role=button],' +
+                'input[type=button],input[type=submit],input[type=reset],input[type=image]'
+            );
+            if (control) return control;
+        }
+        return null;
+    }
+    function cancelForNavigation(event, control, loginTarget) {
+        if (!active() || !capture || !event.isTrusted || window.top !== window) return false;
+        if (control === undefined) control = eventControl(event);
+        if (!control) return false;
+        const link = control.matches('a[href],area[href],[role=link]');
+        if (!link && !lastSubmission) return false;
+        let navigatingLink = link;
+        if (control.matches('a[href],area[href]')) {
+            try {
+                const destination = new URL(control.getAttribute('href'), location.href);
+                const source = new URL(location.href);
+                navigatingLink =
+                    destination.protocol !== 'javascript:' &&
+                    (destination.origin !== source.origin ||
+                        destination.pathname !== source.pathname ||
+                        destination.search !== source.search);
+            } catch (_) {
+                navigatingLink = true;
+            }
+        }
+        // A real cancel/back button can perform location.assign() just like
+        // an async login. Preserve recognized Next/Sign in/Verify controls,
+        // including semantic buttons implemented as same-document anchors.
+        if (!navigatingLink && loginButton(control)) {
+            // Click passes the recognition it already needs for capture.
+            // Pointer/Enter recognition never survives into another event.
+            if (loginTarget === undefined)
+                loginTarget = target(null, control.form || null, control, true);
+            const challengeScope = !loginTarget && (control.form || control.closest('form,[role=form]'));
+            const challengeControl = lastSubmission && challengeScope &&
+                (safeForm(challengeScope, control) || implicitJsForm(challengeScope, control)) &&
+                inputs(challengeScope).some((field) => rendered(field) && isOtpMetadata(field));
+            if ((loginTarget || challengeControl) && buttonIntent(control, loginTarget)) return false;
+        }
+        clearPending();
+        clearDeferred();
+        clearPendingUsername();
+        clearImportedUsername();
+        clearRelay();
+        step = null;
+        intent = null;
+        lastSubmission = 0;
+        navigationIntent = { documentId, origin: location.origin, submitted: Date.now() };
+        sendNavigationIntent(navigationIntent);
+        trace = 'trusted-navigation';
+        return true;
     }
     function relayCandidate(ticket, childId, origin, username, password, submitted) {
         // This function exists only in UserWorld. Same-origin child worlds can
@@ -536,6 +606,7 @@
         return true;
     }
     function publish(snapshot) {
+        navigationIntent = null;
         if (snapshot.kind === 'username') {
             const submitted = Date.now();
             step = { username: snapshot.username, expires: submitted + 120000 };
@@ -696,6 +767,11 @@
         try {
             new QWebChannel(qt.webChannelTransport, (c) => {
                 endpoint = c.objects.orielLoginCandidate || null;
+                if (
+                    navigationIntent && active() && capture &&
+                    Date.now() - navigationIntent.submitted <= 10000
+                )
+                    sendNavigationIntent(navigationIntent);
                 // A user action can precede asynchronous channel initialization.
                 // Send only a still-live, already submitted candidate.
                 if (
@@ -762,6 +838,7 @@
         'pointerdown',
         (e) => {
             if (!active() || !e.isTrusted) return;
+            if (cancelForNavigation(e)) return;
             const f = fieldFrom(e);
             if (f && (capturePasswordLike(f) || userLike(f))) {
                 recentInput = f;
@@ -775,6 +852,7 @@
         'keydown',
         (e) => {
             if (!active() || !e.isTrusted) return;
+            if (e.key === 'Enter' && !e.isComposing && !e.repeat && cancelForNavigation(e)) return;
             const f = fieldFrom(e);
             if (!f) return;
             if (capturePasswordLike(f) || userLike(f)) {
@@ -801,9 +879,11 @@
         'click',
         (e) => {
             if (!active() || !e.isTrusted) return;
-            const button = (e.composedPath?.() || [e.target]).find(loginButton);
+            const control = eventControl(e);
+            const button = loginButton(control) ? control : null;
+            const t = button ? target(null, button.form || null, button, true) : null;
+            if (cancelForNavigation(e, control, t)) return;
             if (!button) return;
-            const t = target(null, button.form || null, button, true);
             if (t && buttonIntent(button, t)) {
                 intent = { form: t.form, at: Date.now() };
                 submit(t, 'click', button, e);
@@ -910,7 +990,8 @@
         autoAllowed,
         monitor,
         usernameHint,
-        explicitFill
+        explicitFill,
+        transportOnly
     ) {
         if (
             location.origin !== expectedOrigin ||
@@ -951,14 +1032,17 @@
         if (relayedCandidate && now - relayedCandidate.submitted > 10000) clearRelay();
         if (pendingUsername && now - pendingUsername.submitted > 10000) clearPendingUsername();
         if (importedUsername && importedUsername.expires <= now) clearImportedUsername();
+        if (navigationIntent && now - navigationIntent.submitted > 10000) navigationIntent = null;
         // Return secrets only once, after a trusted login action. Native code
         // must independently bind this result to its frame and top origin.
         const candidate = pending ? { ...pending } : null;
         const usernameStep = pendingUsername ? { ...pendingUsername } : null;
+        const navigation = navigationIntent ? { ...navigationIntent } : null;
         clearPending();
         clearPendingUsername();
         let login = null;
         if (
+            !transportOnly &&
             fillEnabled &&
             document.hasFocus() &&
             !document.activeElement?.matches('iframe,frame')
@@ -979,15 +1063,16 @@
                     focused: !!f && (f === t.u || f === t.p)
                 };
             } else lastTarget = null;
-        } else if (!fillEnabled) lastTarget = null;
+        } else if (transportOnly || !fillEnabled) lastTarget = null;
         return {
             documentId,
             origin: location.origin,
             candidate,
             usernameStep,
+            navigationIntent: navigation,
             login,
             trace,
-            state: monitor || candidate || lastSubmission ? status() : 'unknown'
+            state: !transportOnly && (monitor || candidate || lastSubmission) ? status() : 'unknown'
         };
     }
     function fill(data) {

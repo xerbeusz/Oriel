@@ -1,4 +1,4 @@
-//! Shared HTTP(S) URL policy for user input and renderer-reported pages.
+//! Shared page URL policy for user input and renderer-reported pages.
 
 use crate::model::NEW_TAB;
 use url::Url;
@@ -22,12 +22,20 @@ pub(super) fn canonical_page_url(value: &str) -> Result<String, String> {
         return Err("Nieprawidłowy adres strony.".into());
     }
     let url = Url::parse(value).map_err(|_| "Nieprawidłowy adres strony.")?;
-    if !matches!(url.scheme(), "http" | "https")
+    let extension = url.scheme() == "chrome-extension"
+        && url.port().is_none()
+        && url
+            .host_str()
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c)));
+    if !(matches!(url.scheme(), "http" | "https") || extension)
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err("Dozwolone są wyłącznie adresy HTTP/HTTPS bez danych logowania.".into());
+        return Err(
+            "Dozwolone są adresy HTTP/HTTPS i zainstalowanych rozszerzeń, bez danych logowania."
+                .into(),
+        );
     }
     Ok(url.into())
 }
@@ -41,7 +49,10 @@ pub fn normalize_input(input: &str, engine: &str) -> Result<String, String> {
         return Err("Adres lub zapytanie jest zbyt długie albo nieprawidłowe.".into());
     }
     let lower = input.to_ascii_lowercase();
-    if lower.starts_with("https://") || lower.starts_with("http://") {
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("chrome-extension:")
+    {
         return canonical_page_url(input);
     }
     if input.starts_with("//") {

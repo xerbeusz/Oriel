@@ -3,7 +3,8 @@
 `scripts/update-source.py` aktualizuje rozpakowane źródła Oriel w obecnym
 katalogu. Dzięki temu lokalny SDK Qt i cache Cargo zachowują dotychczasowe
 ścieżki. Skrypt obsługuje poprzednią poprawkę WASM (`85388d0c90dd`) oraz
-aktualizację uwierzytelniania (`5d9f06ab7857`). Ponowne uruchomienie dla
+aktualizację uwierzytelniania (`5d9f06ab7857`) oraz używaną aktualizację
+uwierzytelniania i wydajności (`a25506e51f89`). Ponowne uruchomienie dla
 dokładnie tej samej wersji jest dozwolone.
 
 Komenda przekazana z aktualizacją pobiera skrypt przez `curl` do katalogu
@@ -43,3 +44,26 @@ Obowiązkowa obserwacja aplikacji trwa 180 sekund; dodatkowy automatyczny
 test 15-minutowy pozostaje wyłączony. Jeśli sama kompilacja się nie uda,
 aktualne źródła zostają na miejscu. Po rozwiązaniu wskazanego problemu
 wystarczy ponownie uruchomić `bash scripts/build-macos.sh`.
+
+## Aktualizacja używanej aplikacji
+
+`scripts/update-installed-macos.sh COMMIT TREE UPDATER_SHA256` obsługuje
+cały proces na macOS: wybór obecnego folderu źródeł i aplikacji, pobranie
+zweryfikowanego aktualizatora, kompilację oraz zastąpienie wybranej aplikacji.
+W instrukcji konkretnej aktualizacji należy przypiąć pełny commit skryptu
+instalacyjnego oraz przekazać pełne identyfikatory źródeł i SHA-256
+`update-source.py` z tego commitu. Parametry nie przyjmują nazw gałęzi.
+
+Oriel musi być zamknięty. Skrypt zachowuje obecny folder danych, profile,
+historię i sejf oraz istniejące cache kompilacji. Dopiero po pomyślnych
+testach nowego kandydata i weryfikacji podpisu kopiuje go do tego samego
+katalogu co wybrana aplikacja. Poprzednią aplikację przenosi do osobnej
+kopii zapasowej, a nową uruchamia w dotychczasowym miejscu. Nie powstaje
+druga docelowa instalacja.
+
+Błąd drugiej operacji przenoszenia, końcowej weryfikacji lub przerwanie
+przez INT/TERM powoduje próbę przywrócenia poprzedniej aplikacji. Jeśli
+inna operacja zmieniła w międzyczasie aplikację, skrypt zachowuje ją oraz
+pliki potrzebne do odzyskania. Ścieżka kopii i logu jest wypisywana w
+terminalu. Wymuszone zakończenie procesu lub utrata zasilania pomiędzy
+operacjami przenoszenia może wymagać ręcznego przywrócenia kopii.

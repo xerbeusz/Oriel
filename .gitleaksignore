@@ -2,3 +2,8 @@
 # test. Both values are the first half of the public RFC 6238 test seed.
 # Scope the exception to the exact original commit, rule, file and line.
 014fbdccebdbe4d175db2c1c9371f76dabbfea02:crates/oriel-vault/src/tests.rs:generic-api-key:248
+
+# Historical false positive: SHA-256 checksum of the synthetic duplicate-ID
+# ZIP fixture, verified against claimed-key.zip. This is not an API credential.
+# Scope the exception to the exact original commit, rule, file and line.
+bc4dbb2450657ce99c4f5e0958a8aec4e141446c:engine/verification/fixtures/metadata.json:generic-api-key:16

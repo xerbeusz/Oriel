@@ -2,3 +2,5 @@
 assets/translation/vendor/bergamot/translator.js whitespace=-blank-at-eol
 assets/translation/vendor/bergamot/worker/translator-worker.js whitespace=-blank-at-eol
 legal/MPL-2.0.txt whitespace=-blank-at-eol
+# Unified diffs retain a leading space on otherwise empty context lines.
+engine/patches/*.patch whitespace=-blank-at-eol

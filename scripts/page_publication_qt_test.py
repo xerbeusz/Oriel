@@ -34,6 +34,7 @@ def harness():
         ("ACTIVE", "    readonly property var activeTab:", "    readonly property var activeWebView:"),
         ("VISIBLE", "    readonly property var visibleTabSnapshot:", "    function moveTab("),
         ("ADDRESS", "    function isHome(", "    function isBookmarked("),
+        ("PROFILES", "    function profileKey(", "    function cleanPrivateProfiles("),
         ("HANDLERS", "    function applyPublication(", "    // The closing row"),
         ("STRIP", "    function syncTabList(", "    readonly property var visibleTabSnapshot:"),
     ]:
@@ -87,7 +88,7 @@ class Presentation(unittest.TestCase):
         self.window = engine.rootObjects()[0]
         window = self.window
         records = [dict(id=f"t{i}", title=f"Tab {i}", url="https://initial.test/", loading=False,
-                        private=False, pinned=i == 1, navigation_seq=3, profile_id="p",
+                        private=False, pinned=i == 1, navigation_seq=3, profile_id="p", container_id="default",
                         space_id="hidden" if i == count - 1 else "s") for i in range(count)]
         state = dict(active_id="t1", active_profile="p", active_space="s", route="browser",
                      mode="single", panes=["t1"], profiles=[], spaces=[], settings={}, revision=10, tabs=records)

@@ -1,0 +1,1311 @@
+diff --git a/chromium/extensions/common/api/_webengine_api_features.json b/chromium/extensions/common/api/_webengine_api_features.json
+index 12ce082c129ea91944fb3f04cac88f827c9d9f28..6284ae0f0a3ee3fed629e9275d6983e7d11b2a36 100644
+--- a/chromium/extensions/common/api/_webengine_api_features.json
++++ b/chromium/extensions/common/api/_webengine_api_features.json
+@@ -38,6 +38,17 @@
+     "contexts": ["privileged_extension"],
+     "default_parent": true
+   },
++  "action": {
++    "channel": "stable",
++    "dependencies": ["manifest:action"],
++    "extension_types": ["extension"],
++    "contexts": ["privileged_extension"]
++  },
++  "windows": {
++    "channel": "stable",
++    "extension_types": ["extension"],
++    "contexts": ["privileged_extension"]
++  },
+   "webrtcDesktopCapturePrivate": {
+     "dependencies": ["permission:webrtcDesktopCapturePrivate"],
+     "contexts": ["privileged_extension"]
+diff --git a/chromium/qtwebengine/browser/extensions/api/BUILD.gn b/chromium/qtwebengine/browser/extensions/api/BUILD.gn
+index 1b1849c3e97875d8c0a5da361d40792a262bc00d..c59a0b7b4d240452d580c9e036f84dd1c4533544 100644
+--- a/chromium/qtwebengine/browser/extensions/api/BUILD.gn
++++ b/chromium/qtwebengine/browser/extensions/api/BUILD.gn
+@@ -49,7 +49,12 @@ source_set("webrtc_desktop_capture_private") {
+ }
+ 
+ function_registration("api_registration") {
+-  sources = webengine_extensions_api_schema_files
++  # The Qt browser delegate implements these in the Qt API provider.
++  sources = webengine_extensions_api_schema_files - get_path_info([
++    "//qtwebengine/common/extensions/api/action.json",
++    "//qtwebengine/common/extensions/api/tabs.json",
++    "//qtwebengine/common/extensions/api/windows.json",
++  ], "abspath")
+ 
+   impl_dir = "//qtwebengine/browser/extensions/api"
+   bundle_name = "QtWebEngine"
+diff --git a/chromium/qtwebengine/common/extensions/api/action.json b/chromium/qtwebengine/common/extensions/api/action.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb57178abe844e501491174398dc83cc026bec71
+--- /dev/null
++++ b/chromium/qtwebengine/common/extensions/api/action.json
+@@ -0,0 +1,425 @@
++// Copyright (c) The Chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++[
++  {
++    "namespace": "action",
++    "types": [
++      {
++        "id": "TabDetails",
++        "type": "object",
++        "properties": {
++          "tabId": {
++            "type": "integer",
++            "optional": true,
++            "minimum": 0
++          }
++        }
++      },
++      {
++        "id": "UserSettings",
++        "type": "object",
++        "properties": {
++          "isOnToolbar": {
++            "type": "boolean"
++          }
++        }
++      },
++      {
++        "id": "OpenPopupOptions",
++        "type": "object",
++        "properties": {
++          "windowId": {
++            "type": "integer",
++            "optional": true
++          }
++        }
++      }
++    ],
++    "functions": [
++      {
++        "name": "setTitle",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "type": "object",
++            "properties": {
++              "title": {
++                "type": "string"
++              },
++              "tabId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "getTitle",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "$ref": "TabDetails"
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "result",
++              "type": "string"
++            }
++          ]
++        }
++      },
++      {
++        "name": "setIcon",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "type": "object",
++            "properties": {
++              "imageData": {
++                "choices": [
++                  {
++                    "$ref": "extensionTypes.ImageDataType"
++                  },
++                  {
++                    "type": "object",
++                    "additionalProperties": {
++                      "type": "any"
++                    }
++                  }
++                ],
++                "optional": true
++              },
++              "path": {
++                "choices": [
++                  {
++                    "type": "string"
++                  },
++                  {
++                    "type": "object",
++                    "additionalProperties": {
++                      "type": "any"
++                    }
++                  }
++                ],
++                "optional": true
++              },
++              "tabId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "setPopup",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "type": "object",
++            "properties": {
++              "tabId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              },
++              "popup": {
++                "type": "string"
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "getPopup",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "$ref": "TabDetails"
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "result",
++              "type": "string"
++            }
++          ]
++        }
++      },
++      {
++        "name": "setBadgeText",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "type": "object",
++            "properties": {
++              "text": {
++                "type": "string",
++                "optional": true
++              },
++              "tabId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "getBadgeText",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "$ref": "TabDetails"
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "result",
++              "type": "string"
++            }
++          ]
++        }
++      },
++      {
++        "name": "setBadgeBackgroundColor",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "type": "object",
++            "properties": {
++              "color": {
++                "choices": [
++                  {
++                    "type": "string"
++                  },
++                  {
++                    "$ref": "extensionTypes.ColorArray"
++                  }
++                ]
++              },
++              "tabId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "getBadgeBackgroundColor",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "$ref": "TabDetails"
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "result",
++              "$ref": "extensionTypes.ColorArray"
++            }
++          ]
++        }
++      },
++      {
++        "name": "setBadgeTextColor",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "type": "object",
++            "properties": {
++              "color": {
++                "choices": [
++                  {
++                    "type": "string"
++                  },
++                  {
++                    "$ref": "extensionTypes.ColorArray"
++                  }
++                ]
++              },
++              "tabId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "getBadgeTextColor",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "details",
++            "$ref": "TabDetails"
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "result",
++              "$ref": "extensionTypes.ColorArray"
++            }
++          ]
++        }
++      },
++      {
++        "name": "enable",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "integer",
++            "optional": true,
++            "name": "tabId",
++            "minimum": 0
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "disable",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "integer",
++            "optional": true,
++            "name": "tabId",
++            "minimum": 0
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [],
++          "optional": true
++        }
++      },
++      {
++        "name": "isEnabled",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "integer",
++            "optional": true,
++            "name": "tabId",
++            "minimum": 0
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "isEnabled",
++              "type": "boolean"
++            }
++          ]
++        }
++      },
++      {
++        "name": "getUserSettings",
++        "type": "function",
++        "parameters": [],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "userSettings",
++              "$ref": "UserSettings"
++            }
++          ]
++        }
++      },
++      {
++        "name": "openPopup",
++        "type": "function",
++        "parameters": [
++          {
++            "$ref": "OpenPopupOptions",
++            "name": "options",
++            "optional": true
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": []
++        }
++      }
++    ],
++    "events": [
++      {
++        "name": "onClicked",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "tab",
++            "$ref": "tabs.Tab"
++          }
++        ]
++      }
++    ],
++    "description": "Controls the extension action supplied by the embedding browser."
++  }
++]
+diff --git a/chromium/qtwebengine/common/extensions/api/schema.gni b/chromium/qtwebengine/common/extensions/api/schema.gni
+index 06d99b1689c137ae5fafcec9e7d46bbcc574d3d3..bfde42510c618fb6324e0aee1038c97b7110c3c2 100644
+--- a/chromium/qtwebengine/common/extensions/api/schema.gni
++++ b/chromium/qtwebengine/common/extensions/api/schema.gni
+@@ -1,7 +1,9 @@
+ webengine_extensions_api_schema_files_ = [
+   "pdf_viewer_private.idl",
+   "resources_private.idl",
++  "action.json",
+   "tabs.json",
++  "windows.json",
+   "webrtc_desktop_capture_private.idl",
+ ]
+ 
+diff --git a/chromium/qtwebengine/common/extensions/api/tabs.json b/chromium/qtwebengine/common/extensions/api/tabs.json
+index fa0bfb4891a4caacb1391acc153d16b818fbeca0..045b29af7dbe1fedc5ae46e29675ce03c003e302 100644
+--- a/chromium/qtwebengine/common/extensions/api/tabs.json
++++ b/chromium/qtwebengine/common/extensions/api/tabs.json
+@@ -1,49 +1,390 @@
+-// Copyright (c) 2012 The Chromium Authors. All rights reserved.
++// Copyright (c) The Chromium Authors. All rights reserved.
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
+ [
+   {
+     "namespace": "tabs",
+-    "description": "Use the <code>chrome.tabs</code> API to interact with the browser's tab system. You can use this API to create, modify, and rearrange tabs in the browser.",
+     "types": [
++      {
++        "id": "TabStatus",
++        "type": "string",
++        "enum": [
++          "unloaded",
++          "loading",
++          "complete"
++        ]
++      },
++      {
++        "id": "MutedInfoReason",
++        "type": "string",
++        "enum": [
++          {
++            "name": "user"
++          },
++          {
++            "name": "capture"
++          },
++          {
++            "name": "extension"
++          }
++        ]
++      },
++      {
++        "id": "MutedInfo",
++        "type": "object",
++        "properties": {
++          "muted": {
++            "type": "boolean"
++          },
++          "reason": {
++            "$ref": "MutedInfoReason",
++            "optional": true
++          },
++          "extensionId": {
++            "type": "string",
++            "optional": true
++          }
++        }
++      },
+       {
+         "id": "Tab",
+         "type": "object",
+         "properties": {
+-          "id": {"type": "integer", "minimum": 0, "description": "The ID of the tab. Tab IDs are unique within a browser session."},
+-          "index": {"type": "integer", "minimum": 0, "description": "The zero-based index of the tab within its window."},
+-          "windowId": {"type": "integer", "minimum": 0, "description": "The ID of the window the tab is contained within."},
+-          "selected": {"type": "boolean", "description": "Whether the tab is selected.", "nodoc": true},
+-          "highlighted": {"type": "boolean", "description": "Whether the tab is highlighted."},
+-          "active": {"type": "boolean", "description": "Whether the tab is active in its window."},
+-          "pinned": {"type": "boolean", "description": "Whether the tab is pinned."},
+-          "url": {"type": "string", "description": "The URL the tab is displaying."},
+-          "title": {"type": "string", "optional": true, "description": "The title of the tab. This may not be available if the tab is loading."},
+-          "favIconUrl": {"type": "string", "optional": true, "description": "The URL of the tab's favicon. This may not be available if the tab is loading."},
+-          "status": {"type": "string", "optional": true, "description": "Either <em>loading</em> or <em>complete</em>."},
+-          "incognito": {"type": "boolean", "description": "Whether the tab is in an incognito window."}
++          "id": {
++            "type": "integer",
++            "minimum": -1,
++            "optional": true
++          },
++          "index": {
++            "type": "integer",
++            "minimum": -1
++          },
++          "groupId": {
++            "type": "integer",
++            "minimum": -1
++          },
++          "splitViewId": {
++            "type": "integer",
++            "minimum": -1,
++            "optional": "true"
++          },
++          "windowId": {
++            "type": "integer",
++            "minimum": -1
++          },
++          "openerTabId": {
++            "type": "integer",
++            "minimum": 0,
++            "optional": true
++          },
++          "selected": {
++            "type": "boolean"
++          },
++          "lastAccessed": {
++            "type": "number"
++          },
++          "highlighted": {
++            "type": "boolean"
++          },
++          "active": {
++            "type": "boolean"
++          },
++          "pinned": {
++            "type": "boolean"
++          },
++          "audible": {
++            "type": "boolean",
++            "optional": true
++          },
++          "frozen": {
++            "type": "boolean"
++          },
++          "discarded": {
++            "type": "boolean"
++          },
++          "autoDiscardable": {
++            "type": "boolean"
++          },
++          "mutedInfo": {
++            "$ref": "MutedInfo",
++            "optional": true
++          },
++          "url": {
++            "type": "string",
++            "optional": true
++          },
++          "pendingUrl": {
++            "type": "string",
++            "optional": true
++          },
++          "title": {
++            "type": "string",
++            "optional": true
++          },
++          "favIconUrl": {
++            "type": "string",
++            "optional": true
++          },
++          "status": {
++            "$ref": "TabStatus",
++            "optional": true
++          },
++          "incognito": {
++            "type": "boolean"
++          },
++          "width": {
++            "type": "integer",
++            "optional": true
++          },
++          "height": {
++            "type": "integer",
++            "optional": true
++          },
++          "sessionId": {
++            "type": "string",
++            "optional": true
++          }
+         }
++      },
++      {
++        "id": "WindowType",
++        "type": "string",
++        "enum": [
++          "normal",
++          "popup",
++          "panel",
++          "app",
++          "devtools"
++        ]
+       }
+     ],
+     "properties": {
++      "MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND": {
++        "value": 2,
++        "description": "max capture visible tab calls per second."
++      },
++      "SPLIT_VIEW_ID_NONE": {
++        "value": -1,
++        "description": "split view id none."
++      },
+       "TAB_ID_NONE": {
+         "value": -1,
+-        "description": "An ID that represents the absence of a browser tab."
++        "description": "tab id none."
++      },
++      "TAB_INDEX_NONE": {
++        "value": -1,
++        "description": "tab index none."
+       }
+     },
+     "functions": [
++      {
++        "name": "get",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "tabId",
++            "minimum": 0
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "tab",
++              "$ref": "Tab"
++            }
++          ]
++        }
++      },
++      {
++        "name": "getCurrent",
++        "type": "function",
++        "parameters": [],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "tab",
++              "$ref": "Tab",
++              "optional": true
++            }
++          ]
++        }
++      },
++      {
++        "name": "create",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "object",
++            "name": "createProperties",
++            "properties": {
++              "windowId": {
++                "type": "integer",
++                "minimum": -2,
++                "optional": true
++              },
++              "index": {
++                "type": "integer",
++                "minimum": 0,
++                "optional": true
++              },
++              "url": {
++                "type": "string",
++                "optional": true
++              },
++              "active": {
++                "type": "boolean",
++                "optional": true
++              },
++              "selected": {
++                "type": "boolean",
++                "optional": true
++              },
++              "pinned": {
++                "type": "boolean",
++                "optional": true
++              },
++              "openerTabId": {
++                "type": "integer",
++                "minimum": 0,
++                "optional": true
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": [
++            {
++              "name": "tab",
++              "$ref": "Tab"
++            }
++          ]
++        }
++      },
++      {
++        "name": "query",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "object",
++            "name": "queryInfo",
++            "properties": {
++              "active": {
++                "type": "boolean",
++                "optional": true
++              },
++              "pinned": {
++                "type": "boolean",
++                "optional": true
++              },
++              "audible": {
++                "type": "boolean",
++                "optional": true
++              },
++              "muted": {
++                "type": "boolean",
++                "optional": true
++              },
++              "highlighted": {
++                "type": "boolean",
++                "optional": true
++              },
++              "frozen": {
++                "type": "boolean",
++                "optional": true
++              },
++              "discarded": {
++                "type": "boolean",
++                "optional": true
++              },
++              "autoDiscardable": {
++                "type": "boolean",
++                "optional": true
++              },
++              "currentWindow": {
++                "type": "boolean",
++                "optional": true
++              },
++              "lastFocusedWindow": {
++                "type": "boolean",
++                "optional": true
++              },
++              "status": {
++                "$ref": "TabStatus",
++                "optional": true
++              },
++              "title": {
++                "type": "string",
++                "optional": true
++              },
++              "url": {
++                "choices": [
++                  {
++                    "type": "string"
++                  },
++                  {
++                    "type": "array",
++                    "items": {
++                      "type": "string"
++                    }
++                  }
++                ],
++                "optional": true
++              },
++              "groupId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": -1
++              },
++              "splitViewId": {
++                "type": "integer",
++                "minimum": -1,
++                "optional": true
++              },
++              "windowId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": -2
++              },
++              "windowType": {
++                "$ref": "WindowType",
++                "optional": true
++              },
++              "index": {
++                "type": "integer",
++                "optional": true,
++                "minimum": 0
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "result",
++              "type": "array",
++              "items": {
++                "$ref": "Tab"
++              }
++            }
++          ]
++        }
++      },
+       {
+         "name": "update",
+         "type": "function",
+-        "description": "Modifies the properties of a tab. Properties that are not specified in <var>updateProperties</var> are not modified.",
+         "parameters": [
+           {
+             "type": "integer",
+             "name": "tabId",
+             "minimum": 0,
+-            "optional": true,
+-            "description": "Defaults to the selected tab of the <a href='windows#current-window'>current window</a>."
++            "optional": true
+           },
+           {
+             "type": "object",
+@@ -51,45 +392,36 @@
+             "properties": {
+               "url": {
+                 "type": "string",
+-                "optional": true,
+-                "description": "A URL to navigate the tab to. JavaScript URLs are not supported; use $(ref:tabs.executeScript) instead."
++                "optional": true
+               },
+               "active": {
+                 "type": "boolean",
+-                "optional": true,
+-                "description": "Whether the tab should be active. Does not affect whether the window is focused (see $(ref:windows.update))."
++                "optional": true
+               },
+               "highlighted": {
+                 "type": "boolean",
+-                "optional": true,
+-                "description": "Adds or removes the tab from the current selection."
++                "optional": true
+               },
+               "selected": {
+-                "deprecated": "Please use <em>highlighted</em>.",
+                 "type": "boolean",
+-                "optional": true,
+-                "description": "Whether the tab should be selected."
++                "optional": true
+               },
+               "pinned": {
+                 "type": "boolean",
+-                "optional": true,
+-                "description": "Whether the tab should be pinned."
++                "optional": true
+               },
+               "muted": {
+                 "type": "boolean",
+-                "optional": true,
+-                "description": "Whether the tab should be muted."
++                "optional": true
+               },
+               "openerTabId": {
+                 "type": "integer",
+                 "minimum": 0,
+-                "optional": true,
+-                "description": "The ID of the tab that opened this tab. If specified, the opener tab must be in the same window as this tab."
++                "optional": true
+               },
+               "autoDiscardable": {
+                 "type": "boolean",
+-                "optional": true,
+-                "description": "Whether the tab should be discarded automatically by the browser when resources are low."
++                "optional": true
+               }
+             }
+           }
+@@ -101,12 +433,166 @@
+             {
+               "name": "tab",
+               "$ref": "Tab",
+-              "optional": true,
+-              "description": "Details about the updated tab. The $(ref:tabs.Tab) object does not contain <code>url</code>, <code>pendingUrl</code>, <code>title</code>, and <code>favIconUrl</code> if the <code>\"tabs\"</code> permission has not been requested."
++              "optional": true
+             }
+           ]
+         }
++      },
++      {
++        "name": "remove",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "tabIds",
++            "choices": [
++              {
++                "type": "integer",
++                "minimum": 0
++              },
++              {
++                "type": "array",
++                "items": {
++                  "type": "integer",
++                  "minimum": 0
++                }
++              }
++            ]
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      }
++    ],
++    "events": [
++      {
++        "name": "onUpdated",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "tabId",
++            "minimum": 0
++          },
++          {
++            "type": "object",
++            "name": "changeInfo",
++            "properties": {
++              "status": {
++                "$ref": "TabStatus",
++                "optional": true
++              },
++              "url": {
++                "type": "string",
++                "optional": true
++              },
++              "groupId": {
++                "type": "integer",
++                "optional": true,
++                "minimum": -1
++              },
++              "splitViewId": {
++                "type": "integer",
++                "minimum": -1,
++                "optional": true
++              },
++              "pinned": {
++                "type": "boolean",
++                "optional": true
++              },
++              "audible": {
++                "type": "boolean",
++                "optional": true
++              },
++              "frozen": {
++                "type": "boolean",
++                "optional": true
++              },
++              "discarded": {
++                "type": "boolean",
++                "optional": true
++              },
++              "autoDiscardable": {
++                "type": "boolean",
++                "optional": true
++              },
++              "mutedInfo": {
++                "$ref": "MutedInfo",
++                "optional": true
++              },
++              "favIconUrl": {
++                "type": "string",
++                "optional": true
++              },
++              "title": {
++                "type": "string",
++                "optional": true
++              }
++            }
++          },
++          {
++            "$ref": "Tab",
++            "name": "tab"
++          }
++        ]
++      },
++      {
++        "name": "onActivated",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "object",
++            "name": "activeInfo",
++            "properties": {
++              "tabId": {
++                "type": "integer",
++                "minimum": 0
++              },
++              "windowId": {
++                "type": "integer",
++                "minimum": 0
++              }
++            }
++          }
++        ]
++      },
++      {
++        "name": "onCreated",
++        "type": "function",
++        "parameters": [
++          {
++            "$ref": "Tab",
++            "name": "tab"
++          }
++        ]
++      },
++      {
++        "name": "onRemoved",
++        "type": "function",
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "tabId",
++            "minimum": 0
++          },
++          {
++            "type": "object",
++            "name": "removeInfo",
++            "properties": {
++              "windowId": {
++                "type": "integer",
++                "minimum": 0
++              },
++              "isWindowClosing": {
++                "type": "boolean"
++              }
++            }
++          }
++        ]
+       }
+-    ]
++    ],
++    "description": "Native tabs for the browser profile."
+   }
+ ]
+diff --git a/chromium/qtwebengine/common/extensions/api/windows.json b/chromium/qtwebengine/common/extensions/api/windows.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..168d0b0886b2fa7c2cbfc3afca934b5a2adf0abc
+--- /dev/null
++++ b/chromium/qtwebengine/common/extensions/api/windows.json
+@@ -0,0 +1,183 @@
++// Copyright (c) The Chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++[
++  {
++    "namespace": "windows",
++    "types": [
++      {
++        "id": "WindowType",
++        "type": "string",
++        "enum": [
++          {
++            "name": "normal"
++          },
++          {
++            "name": "popup"
++          },
++          {
++            "name": "panel"
++          },
++          {
++            "name": "app"
++          },
++          {
++            "name": "devtools"
++          }
++        ]
++      },
++      {
++        "id": "WindowState",
++        "type": "string",
++        "enum": [
++          {
++            "name": "normal"
++          },
++          {
++            "name": "minimized"
++          },
++          {
++            "name": "maximized"
++          },
++          {
++            "name": "fullscreen"
++          },
++          {
++            "name": "locked-fullscreen"
++          }
++        ]
++      },
++      {
++        "id": "Window",
++        "type": "object",
++        "properties": {
++          "id": {
++            "type": "integer",
++            "optional": true,
++            "minimum": 0
++          },
++          "focused": {
++            "type": "boolean"
++          },
++          "top": {
++            "type": "integer",
++            "optional": true
++          },
++          "left": {
++            "type": "integer",
++            "optional": true
++          },
++          "width": {
++            "type": "integer",
++            "optional": true
++          },
++          "height": {
++            "type": "integer",
++            "optional": true
++          },
++          "tabs": {
++            "type": "array",
++            "items": {
++              "$ref": "tabs.Tab"
++            },
++            "optional": true
++          },
++          "incognito": {
++            "type": "boolean"
++          },
++          "type": {
++            "$ref": "WindowType",
++            "optional": true
++          },
++          "state": {
++            "$ref": "WindowState",
++            "optional": true
++          },
++          "alwaysOnTop": {
++            "type": "boolean"
++          },
++          "sessionId": {
++            "type": "string",
++            "optional": true
++          }
++        }
++      },
++      {
++        "id": "QueryOptions",
++        "type": "object",
++        "properties": {
++          "populate": {
++            "type": "boolean",
++            "optional": true
++          },
++          "windowTypes": {
++            "type": "array",
++            "items": {
++              "$ref": "WindowType"
++            },
++            "optional": true
++          }
++        }
++      }
++    ],
++    "properties": {
++      "WINDOW_ID_NONE": {
++        "value": -1,
++        "description": "window id none."
++      },
++      "WINDOW_ID_CURRENT": {
++        "value": -2,
++        "description": "window id current."
++      }
++    },
++    "functions": [
++      {
++        "name": "getAll",
++        "type": "function",
++        "parameters": [
++          {
++            "name": "queryOptions",
++            "$ref": "QueryOptions",
++            "optional": true
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "windows",
++              "type": "array",
++              "items": {
++                "$ref": "Window"
++              }
++            }
++          ]
++        }
++      }
++    ],
++    "events": [
++      {
++        "name": "onFocusChanged",
++        "type": "function",
++        "filters": [
++          {
++            "name": "windowTypes",
++            "type": "array",
++            "items": {
++              "$ref": "WindowType"
++            }
++          }
++        ],
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "windowId",
++            "minimum": -1
++          }
++        ]
++      }
++    ],
++    "description": "Native windows for the browser profile."
++  }
++]

@@ -13,8 +13,8 @@ Przygotowanie Qt dla Oriel Browser na Macu
   bash scripts/setup-macos.sh --build  przygotuj Qt i zbuduj aplikację
 
 Skrypt najpierw szuka kompletnego Qt 6.12.x. Jeśli go nie znajdzie,
-pobiera Qt 6.12.1 i Qt WebEngine 6.140.0 do .build-tools w projekcie.
-Wymaga macOS 14.4+, Python 3.11+ i narzędzi Apple. Nie wymaga sudo.
+pobiera gotowe Qt 6.12.1 i Qt WebEngine 6.140.0 do .build-tools w projekcie.
+Wymaga macOS 14.4+, Python 3.11+ i Apple Command Line Tools. Nie wymaga sudo.
 Do kompilacji potrzebne są również Rust i Node.js 18+, zgodnie z README projektu.
 HELP
         exit 0

@@ -65,9 +65,10 @@ class Driver(QObject):
     def event(self, event):
         self.events.append(event)
 
-    @Slot(int, bool, bool)
-    def navigation(self, kind, main, form_data):
-        self.navigations.append({"type": kind, "main": main, "hasFormData": form_data})
+    @Slot(int, bool, bool, bool)
+    def navigation(self, kind, main, form_data, user_initiated):
+        self.navigations.append({"type": kind, "main": main, "hasFormData": form_data,
+                                 "userInitiated": user_initiated})
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -100,7 +101,37 @@ class FixtureHandler(BaseHTTPRequestHandler):
             <script>document.getElementById('return').submit()</script>''')
 
     def do_GET(self):
-        if self.path.startswith("/new-password"):
+        if self.path.startswith("/async-login") or self.path.startswith("/async-password"):
+            query = urlsplit(self.path).query
+            control = parse_qs(query).get("control", [""])[0]
+            submit = {
+                "button": '<button id=go type=button onclick="this.form.requestSubmit()">Next</button>',
+                "anchor": '<a id=go role=button href="#" onclick="event.preventDefault();this.closest(\'form\').requestSubmit()">Next</a>',
+            }.get(control, '<button id=go>Sign in</button>')
+            username = ('' if self.path.startswith("/async-password") else
+                        '<input id=u name=username autocomplete=username>')
+            self.send(f'''<!doctype html><meta charset=utf-8>
+                <style>body{{margin:30px}}input,button{{display:block;width:240px;height:40px;margin-bottom:20px}}</style>
+                <form method=post action="/async-session?{query}">{username}
+                <input id=p name=password type=password autocomplete=current-password>
+                {submit}</form><p id=result></p>
+                <script>
+                document.querySelector('form').addEventListener('submit', async event => {{
+                    event.preventDefault();
+                    const form = event.target;
+                    const response = await fetch(form.action, {{
+                        method: 'POST', body: new URLSearchParams(new FormData(form))
+                    }});
+                    const result = await response.text();
+                    if (!response.ok) {{
+                        document.getElementById('result').setAttribute('role', 'alert');
+                        document.getElementById('result').textContent = 'Incorrect password. Try again.';
+                        return;
+                    }}
+                    location.assign(result);
+                }});
+                </script>''')
+        elif self.path.startswith("/new-password"):
             query = urlsplit(self.path).query
             options = parse_qs(query)
             mode = options.get("mode", ["register"])[0]
@@ -129,6 +160,12 @@ class FixtureHandler(BaseHTTPRequestHandler):
             hold = ' onsubmit="event.preventDefault()"' if "hold=1" in query else ""
             leave = (f'<a id=leave href="{self.server.other_origin}/done?explicit=1">Leave sign in</a>'
                      if hold else "")
+            if hold and "leave=button" in query:
+                leave = f'''<button id=leave type=button onclick='location.assign("{self.server.other_origin}/done?explicit=1")'>Cancel</button>'''
+            elif hold and "leave=role" in query:
+                leave = f'''<span id=leave role=link tabindex=0 onclick='location.assign("{self.server.other_origin}/done?explicit=1")'>Cancel</span>'''
+            elif hold and "leave=guest" in query:
+                leave = f'''<button id=leave type=button onclick='location.assign("{self.server.other_origin}/done?explicit=1")'>Continue as guest</button>'''
             username_attrs = f'value="{USER}" readonly' if "readonly" in query else ""
             password_attrs = ('name=challenge type=password aria-label="Security code"'
                               if "masked_otp=1" in query else
@@ -156,6 +193,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 "otp": '<label>Verification code<input id=otp autocomplete=one-time-code></label>',
                 "error": '<p role=alert>Incorrect password. Try again.</p>',
             }.get(state, "")
+            if challenge and "delayed=1" in self.path:
+                challenge = ("<script>setTimeout(()=>document.body.insertAdjacentHTML('beforeend',"
+                             + json.dumps(challenge) + "),1100)</script>")
             detach = '<script>frameElement.remove()</script>' if "remove=1" in self.path else ""
             self.send("<!doctype html><h1>Session result</h1>" + frames + challenge + detach)
         elif self.path == "/handoff?chain_return=1":
@@ -163,10 +203,11 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send("", 303, self.server.primary_origin + "/done?chain_return=1")
         elif self.path == "/relay?form_post_chain=1":
             self.return_form(self.server.primary_origin + "/consume?form_post_chain=1")
-        elif self.path == "/identifier":
-            self.send("""<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
-                <form method=post action=/identity-session><input id=u name=username autocomplete=username>
-                <button id=go>Continue</button></form>""")
+        elif self.path.startswith("/identifier"):
+            action = "/identity-session?async=1" if "async=1" in self.path else "/identity-session"
+            self.send(f'''<!doctype html><style>body{{margin:30px}}input,button{{display:block;width:240px;height:40px;margin-bottom:20px}}</style>
+                <form method=post action="{action}"><input id=u name=username autocomplete=username>
+                <button id=go>Continue</button></form>''')
         elif self.path == "/password":
             self.send("""<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
                 <form method=post action=/session><input id=p name=password type=password autocomplete=current-password>
@@ -204,13 +245,23 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 self.send("<!doctype html><h1>Signed in</h1>")
             return
         self.server.submissions.append(values)
+        if self.path.startswith("/async-session?"):
+            query = urlsplit(self.path).query
+            if "rejected=1" in query:
+                self.send("Rejected", 401)
+            else:
+                destination = (self.server.http_origin if "downgrade=1" in query
+                               else self.server.primary_origin if "same=1" in query
+                               else self.server.other_origin)
+                self.send(destination + "/done" + ("?" + query if query else ""))
+            return
         if self.path.startswith("/new-password-session?"):
             query = urlsplit(self.path).query
             destination = "/new-password" if "rejected=1" in query else "/done"
             self.send("", 303, destination + "?" + query)
             return
-        if self.path == "/identity-session":
-            self.send("", 303, "/password")
+        if self.path.startswith("/identity-session"):
+            self.send("", 303, "/async-password" if "async=1" in self.path else "/password")
             return
         query = urlsplit(self.path).query
         if "form_post=1" in query:
@@ -487,6 +538,56 @@ class NativeOfferTests(unittest.TestCase):
         self.assertEqual(record["password"], PASSWORD)
         self.assertEqual(self.save_offer()["record"], record)
 
+    def test_ready_notification_keeps_capture_without_repeated_dom_scans(self):
+        self.window.setProperty("notificationHost", True)
+        self.login()
+        self.wait(lambda: self.offer.property("notificationAvailable"), "Hosted offer is ready")
+        self.assertFalse(self.popup_visible())
+        original_token = self.offer.property("notificationToken")
+        self.evaluate("""(() => {
+            globalThis.__orielFixtureDomQueries = 0;
+            const query = Document.prototype.querySelectorAll;
+            Document.prototype.querySelectorAll = function(selector) {
+                ++globalThis.__orielFixtureDomQueries;
+                return query.call(this, selector);
+            };
+            return true;
+        })()""", 2)
+        # Longer than the renderer's 3.5-second lease: the ready card must not
+        # cause full scans, while the existing timer must still renew capture.
+        QTest.qWait(4000)
+        self.assertEqual(self.evaluate("globalThis.__orielFixtureDomQueries", 2), 0)
+        self.assertEqual(self.offer.property("notificationToken"), original_token)
+        self.assertTrue(self.offer.property("notificationAvailable"))
+        self.evaluate("""(() => {
+            const form = document.createElement('form');
+            form.method = 'post'; form.action = '/async-session';
+            form.innerHTML = '<input id=u name=username autocomplete=username>' +
+                '<input id=p name=password type=password autocomplete=current-password>' +
+                '<button id=go>Sign in</button>';
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                await fetch('/async-session?stay=1', {
+                    method: 'POST', body: new URLSearchParams(new FormData(form))
+                });
+                form.remove();
+            });
+            document.body.append(form);
+            return true;
+        })()""")
+        self.type("#u", USER + "next")
+        self.type("#p", NEW_PASSWORD)
+        previous = len(self.server.submissions)
+        self.click("#go")
+        self.wait(lambda: len(self.server.submissions) > previous, "New real password POST")
+        self.wait(lambda: self.offer.property("notificationAvailable")
+                  and self.offer.property("notificationToken") != original_token,
+                  "A new trusted login replaces the outstanding offer")
+        record = self.driver.calls[-1][1]["record"]
+        self.assertEqual(record["username"], USER + "next")
+        self.assertEqual(record["password"], NEW_PASSWORD)
+        self.assertEqual(record["origin"], self.origin)
+
     def test_auxiliary_frame_limit_does_not_hide_main_offer(self):
         self.login("frames=30")
         self.expect_offer()
@@ -511,6 +612,72 @@ class NativeOfferTests(unittest.TestCase):
         self.login("cross=1")
         self.assertTrue(str(self.window.property("pageUrl")).startswith(self.other_origin + "/"))
         self.expect_saved_origin(self.other_origin)
+
+    def async_login(self, query="", identifier_first=False):
+        if identifier_first:
+            self.load("/identifier?async=1")
+            self.type("#u", USER)
+            self.click("#go")
+            self.wait(lambda: str(self.window.property("pageUrl")).endswith("/async-password")
+                      and not self.window.property("pageLoading"), "Identifier-first password document")
+            self.wait(lambda: "ORIEL_AUTH username-stage-accepted" in LOGS,
+                      "Native username handoff is accepted")
+            QTest.qWait(900)
+        else:
+            self.load("/async-login" + ("?" + query if query else ""))
+            self.type("#u", USER)
+        self.type("#p", PASSWORD)
+        before = len(self.server.submissions)
+        self.click("#go")
+        self.wait(lambda: len(self.server.submissions) > before, "Actual async password POST")
+        expected = {"password": [PASSWORD]}
+        if not identifier_first:
+            expected["username"] = [USER]
+        self.assertEqual(self.server.submissions[-1], expected)
+        if "rejected=1" not in query:
+            target_origin = (self.http_origin if "downgrade=1" in query
+                             else self.origin if "same=1" in query else self.other_origin)
+            destination = target_origin + "/done" + ("?" + query if query else "")
+            self.wait(lambda: str(self.window.property("pageUrl")) == destination
+                      and not self.window.property("pageLoading"), "Scripted authentication handoff")
+
+    def test_async_password_post_and_scripted_cross_origin_return_offer_save(self):
+        self.async_login()
+        self.assertTrue(any(n["main"] and n["type"] in (0, 5) and not n["hasFormData"]
+                            for n in self.driver.navigations), self.driver.navigations)
+        self.expect_saved_origin(self.other_origin)
+
+    def test_identifier_first_async_password_return_keeps_original_account(self):
+        self.async_login(identifier_first=True)
+        self.expect_saved_origin(self.other_origin)
+        self.assertEqual(self.driver.calls[-1][1]["record"]["username"], USER)
+
+    def test_async_same_origin_navigation_still_offers_the_original_password(self):
+        self.async_login("same=1")
+        self.expect_saved_origin(self.origin)
+
+    def test_async_semantic_next_buttons_preserve_the_submitted_password(self):
+        for control in ("button", "anchor"):
+            with self.subTest(control=control):
+                self.driver.calls.clear()
+                self.async_login("control=" + control)
+                self.expect_saved_origin(self.other_origin)
+
+    def test_delayed_same_origin_login_and_cross_origin_challenge_reset_success_evidence(self):
+        for query in ("same=1&state=login&delayed=1", "state=otp&delayed=1"):
+            with self.subTest(query=query):
+                self.async_login(query)
+                QTest.qWait(4000)
+                self.assertFalse(self.popup_visible())
+                self.assertEqual(self.driver.calls, [])
+
+    def test_async_rejection_or_destination_challenge_never_offers_save(self):
+        for query in ("rejected=1", "state=login", "state=otp", "state=error", "downgrade=1"):
+            with self.subTest(query=query):
+                self.async_login(query)
+                QTest.qWait(4000)
+                self.assertFalse(self.popup_visible())
+                self.assertEqual(self.driver.calls, [])
 
     def test_two_redirects_back_to_source_preserve_original_login(self):
         handoffs = self.server.handoffs
@@ -634,6 +801,21 @@ class NativeOfferTests(unittest.TestCase):
         QTest.qWait(4000)
         self.assertFalse(self.popup_visible())
         self.assertEqual(self.driver.calls, [])
+
+    def test_explicit_cancel_button_and_role_link_clear_pending_offer(self):
+        for control in ("button", "role", "guest"):
+            with self.subTest(control=control):
+                self.load("/login?hold=1&leave=" + control)
+                self.type("#u", USER)
+                self.type("#p", PASSWORD)
+                self.click("#go")
+                self.wait(lambda: "ORIEL_AUTH candidate-accepted" in LOGS, "Trusted submission is captured")
+                self.click("#leave")
+                self.wait(lambda: str(self.window.property("pageUrl")).startswith(self.other_origin + "/")
+                          and not self.window.property("pageLoading"), "Explicit cancellation navigation completes")
+                QTest.qWait(4000)
+                self.assertFalse(self.popup_visible())
+                self.assertEqual(self.driver.calls, [])
 
     def test_locked_vault_still_shows_native_offer(self):
         self.window.setVaultLocked(True)

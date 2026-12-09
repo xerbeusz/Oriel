@@ -5,6 +5,7 @@ Core.Settings {
     property real interfaceScale: 1.0
     property bool autoFillEnabled: false
     property bool offerPasswordsEnabled: true
+    property bool uiSoundsEnabled: true
     property bool immersiveWebFullscreen: false
     property string keychainProfiles: "[]"
     property string colorTheme: "light"

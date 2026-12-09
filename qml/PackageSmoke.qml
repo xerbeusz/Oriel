@@ -192,7 +192,7 @@ Item {
     Loader {
         id: personalizationProbe
         active: smoke.phase >= 10
-        width: 900
+        width: 1024
         height: 600
         opacity: 0
         sourceComponent: Component {
@@ -214,6 +214,7 @@ Item {
                 labelFor: function (key) {
                     return key
                 }
+                selectedTarget: smoke.replicaEdited
                 onEditRequested: function (key) {
                     smoke.replicaEdited = key
                 }
@@ -236,17 +237,19 @@ Item {
         }
         const tabs = parts[1], active = parts[2], toolbar = parts[3], address = parts[4]
         const shade = parts[5], wallpaper = parts[6], home = parts[7]
-        if (Math.abs(active.x - item.contentX) > 0.1 || Math.abs(active.y - tabs.y) > 0.1 || Math.abs(active.height - tabs.height) > 0.1 || Math.abs(active.y + active.height + item.gap - toolbar.y) > 0.1 || Math.abs(tabs.x - (active.x + active.width - item.activeBend + item.gap)) > 0.1 || item.topFrame < 44 || item.gap < 6 || address.x <= toolbar.x || address.x + address.width >= toolbar.x + toolbar.width || address.y <= toolbar.y || address.y + address.height >= toolbar.y + toolbar.height || Math.abs(shade.y + shade.height + item.gap - wallpaper.y) > 0.1 || Math.abs(wallpaper.y + wallpaper.height + item.gap - home.y) > 0.1 || parts.some(function (part) {
-            return !part.containmentMask || part.surfaceColor !== item.vectorColor
+        const theme = smoke.app.theme
+        const colors = [theme.shell, theme.orielTabsColor, theme.orielActiveTabColor, theme.orielToolbarColor, theme.orielAddressColor, theme.wallpaperShade, theme.orielHomeColor, theme.orielHomeColor]
+        if (Math.abs(active.x - item.contentX) > 0.1 || Math.abs(active.y - tabs.y) > 0.1 || Math.abs(active.height - tabs.height) > 0.1 || Math.abs(active.y + active.height - toolbar.y) > 0.1 || Math.abs(tabs.x - (active.x + active.width - item.activeBend)) > 0.1 || address.x <= toolbar.x || address.x + address.width >= toolbar.x + toolbar.width || address.y <= toolbar.y || address.y + address.height >= toolbar.y + toolbar.height || shade.x < wallpaper.x || shade.y < wallpaper.y || shade.x + shade.width > wallpaper.x + wallpaper.width || shade.y + shade.height > wallpaper.y + wallpaper.height || Math.abs(toolbar.y + toolbar.height - wallpaper.y) > 0.1 || Math.abs(wallpaper.y + wallpaper.height - home.y) > 0.1 || parts.some(function (part, index) {
+            return !part.containmentMask || theme.colorHex(part.surfaceColor) !== theme.colorHex(colors[index])
         })) {
-            fail("vector replica alignment, gaps or direct editing geometry")
+            fail("colored replica alignment, live palette or direct editing geometry")
             return false
         }
         for (let i = 0; i < keys.length; ++i) {
             replicaEdited = ""
             parts[i].clicked()
-            if (replicaEdited !== keys[i]) {
-                fail("replica editor routing: " + keys[i])
+            if (replicaEdited !== keys[i] || !parts[i].selected) {
+                fail("replica editor routing or selected surface: " + keys[i])
                 return false
             }
         }
@@ -386,24 +389,35 @@ Item {
         running: smoke.phase >= 10 && smoke.phase <= 14
         onTriggered: {
             ++smoke.personalizationTicks
+            const page = personalizationProbe.item
             if (smoke.personalizationTicks > 45) {
+                const card = page && page.sectionCards ? page.sectionCards[page.currentSection] : null
+                const diagnostic = JSON.stringify({
+                    phase: smoke.phase,
+                    loader: personalizationProbe.status,
+                    section: page ? page.currentSection : -1,
+                    pageWidth: page ? page.width : 0,
+                    cardWidth: card ? card.width : 0,
+                    cardY: card ? card.y : -1
+                })
                 smoke.app.frameColorPreview = smoke.originalPreview
-                smoke.fail("settings personalization/navigation timeout")
+                smoke.fail("settings personalization/navigation timeout: " + diagnostic)
                 return
             }
             if (personalizationProbe.status === Loader.Error) {
                 smoke.fail("settings page failed to load")
                 return
             }
-            const page = personalizationProbe.item
             if (!page || personalizationProbe.status !== Loader.Ready)
                 return
             if (smoke.phase === 10) {
                 if (!page.sectionCards || page.sectionCards.length !== 8 || !page.wideContents)
                     return
-                if (!page.sectionCards.every(function (card, index) {
-                    return card && (index === 0 || card.y > page.sectionCards[index - 1].y)
-                }))
+                // Categories share the available workspace. The old endless
+                // stack and its increasing card y-coordinates are intentional removals.
+                if (!page.sectionCards.every(function (card) {
+                    return !!card
+                }) || page.currentSection !== 0 || page.sectionCards[0].y !== 0 || page.sectionCards[0].width < page.width - 290)
                     return
                 if (replicaProbe.status === Loader.Error) {
                     smoke.fail("replica failed to load")
@@ -427,7 +441,7 @@ Item {
                 page.jumpTo(6)
                 smoke.phase = 12
             } else if (smoke.phase === 12) {
-                if (page.currentSection !== 6)
+                if (page.currentSection !== 6 || page.sectionCards[6].y !== 0 || page.sectionCards[6].width < page.width - 290)
                     return
                 personalizationProbe.width = 590
                 smoke.phase = 13
@@ -437,7 +451,14 @@ Item {
                 page.jumpTo(7)
                 smoke.phase = 14
             } else if (smoke.phase === 14) {
-                if (page.currentSection !== 7)
+                if (page.currentSection === 7) {
+                    if (page.sectionCards[7].y !== 0 || page.sectionCards[7].width < page.width - 30)
+                        return
+                    page.jumpTo(1)
+                    return
+                }
+                // The inline editor is created only for Personalization.
+                if (page.currentSection !== 1 || !page.framePalette)
                     return
                 const oldOverride = smoke.app.frameColorOverride
                 const oldPreset = smoke.app.orielColorPreset

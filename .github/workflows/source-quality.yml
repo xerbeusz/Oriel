@@ -123,6 +123,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           "$RUNNER_TEMP/pdf-qt/bin/python" scripts/page_publication_qt_test.py
+      - name: Verify settings layout and notification interactions
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/ui_controls_qt_test.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/settings_studio_qt_test.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/notifications_qt_test.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/extension_ui_smoke.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/focus_qt_test.py
       - name: Verify native authentication and client certificate consent
         if: ${{ !cancelled() }}
         run: |
