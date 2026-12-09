@@ -291,6 +291,51 @@ test('a worker model-load error reaches the job and a retry fetches fresh bytes'
     assert.equal(reads.length, 8);
 });
 
+for (const detail of ['', 'fixture WASM initialization failed', 'x'.repeat(1000)]) {
+    test(
+        `worker error events preserve bounded diagnostics (${detail.length} characters)`,
+        { timeout: 5000 },
+        async (t) => {
+            let signalReached, resume;
+            const reached = new Promise((resolve) => {
+                signalReached = resolve;
+            });
+            const gate = new Promise((resolve) => {
+                resume = resolve;
+            });
+            let block = true;
+            const { workers, submit } = syntheticEngine(t, (name) => {
+                if (name === 'initialize' && block) {
+                    signalReached();
+                    return gate;
+                }
+            });
+            t.after(() => resume());
+            submit('worker-event-failure');
+            await reached;
+            const event = new Event('error');
+            Object.defineProperty(event, 'message', { value: detail });
+            workers[0].dispatchEvent(event);
+            const result = await finished('worker-event-failure', 1000);
+            assert.equal(result.status, 'error');
+            assert.equal(
+                result.error,
+                (detail ? `translation_worker_failed: ${detail}` : 'translation_worker_failed').slice(
+                    0,
+                    400
+                )
+            );
+            assert.equal(workers[0].terminated, true);
+
+            block = false;
+            resume();
+            submit('worker-event-retry');
+            assert.deepEqual((await finished('worker-event-retry', 1000)).texts, ['HELLO']);
+            assert.equal(workers.length, 2);
+        }
+    );
+}
+
 for (const stage of ['initialize', 'loadTranslationModel']) {
     test(
         `cancelling during ${stage} releases the worker and permits a retry`,

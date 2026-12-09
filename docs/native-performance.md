@@ -33,6 +33,31 @@ The synthetic direct/embedded raw PDF matrix always runs. Pass `--pdfjs-dir /abs
 
 For a locally supplied document, add `--private-pdf /absolute/path/to/input.pdf --private-page 7`. The two loopback origins serve only the selected input and bounded fixture resources. Keep the entire output directory private. It contains actual-view .ppm captures to check against document-specific body text regions. Synthetic controls exclude headers, rules and bullets through registered page coordinates. On Linux the native top-level PDF viewer recommends Frozen and the production policy protects it from discard. The driver checks the refusal and pixels after wake. A discard-eligible document must pass actual discard, restoration, document identity and pixels. The per-case accelerated-lifecycle event records the path taken. Private document captures need their own independent oracle. No private file or derivative belongs in CI artifacts.
 
+## Diagnosing a failed build gate
+
+The build keeps its diagnostics when native verification fails. Start with
+`rebuild/native/summary.json`: `reason` and `lastPhase` describe the workload
+failure, while `cleanupError` separately records a failure stopping its processes.
+A cleanup error always fails the gate, including after a successful workload; it
+cannot replace an earlier failure. `native.log` includes both reasons when both
+occur.
+
+Translation checks require an explicit successful terminal outcome and at least
+one applied segment in the nonempty fixture. An idle controller alone is not
+success. A `translation-result` event records the terminal status, original
+controller phase, bounded message, captured segment count and applied count.
+The following DOM check still verifies real Polish text and exact restoration of
+the original. Failed events also retain the controller outcome and, when relevant,
+a bounded observation from the runner's own text fixture. Redirected and private
+document content is excluded from that observation.
+
+On macOS, group signalling can return `EPERM` when only unreaped zombies remain.
+The runner accepts that case only after its direct child has exited and a bounded
+check confirms group disappearance or no live group members. A live member,
+failed process inspection or genuine permission denial still fails cleanup.
+The normal group-wide TERM/KILL path also handles children that outlive the
+browser parent.
+
 ## Separate Instruments trials
 
 Run the following function once per template. Each invocation uses the same binary and a fresh isolated workload. A live process record appears on disk immediately after spawn. Attach after the same phase on each trial. The example samples the natural observation window. For startup, launch under an appropriate local startup template in a separate trial. Attaching after startup measures a different interval.

@@ -15,6 +15,7 @@ Item {
     property string phase: "startup"
     property int generation: 0
     property var check: null
+    property var documentObservation: null
     property double deadline: Date.now() + 30000
     property double soakStart: 0
     property bool finished: false
@@ -42,7 +43,13 @@ Item {
             check = null
             steps = []
             record("failed", {
-                reason: String(reason).slice(0, 500)
+                reason: String(reason).slice(0, 500),
+                translation: {
+                    phase: app.translation.phase,
+                    message: app.translation.message.slice(0, 500),
+                    outcome: app.translation.outcome
+                },
+                document: documentObservation
             })
             Qt.quit()
         }
@@ -66,6 +73,7 @@ Item {
     }
     function advance() {
         check = null;
+        documentObservation = null;
         ++generation
         const next = steps.shift()
         if (!next) {
@@ -105,10 +113,17 @@ Item {
         step(name, null, function () {
             if (active && !active.loading && !pending && !verified) {
                 const ticket = generation, view = active
+                const url = view.url.toString()
                 pending = true
                 view.runJavaScript(script, function (result) {
                     if (ticket === generation && view === active) {
                         pending = false
+                        // Only the isolated runner's own text fixtures are diagnostic
+                        // content. Never retain text from a redirected or private PDF page.
+                        documentObservation = url.startsWith(origin + "page/") && view.url.toString() === url ? {
+                            url: url.slice(0, 300),
+                            text: String(result).slice(0, 300)
+                        } : null
                         verified = expected(result)
                     }
                 })
@@ -222,7 +237,7 @@ Item {
             command("navigate", {
                 input: page("english")
             })
-        }, () => ready(page("english")) && !app.translation.busy && !app.translation.consent && !app.translation.job)
+        }, () => ready(page("english")) && !app.translation.busy && !app.translation.consent && !app.translation.job && app.translation.outcome && app.translation.outcome.status === "cancelled")
         loaded("english")
         if (!config.models) {
             step("translation-inference-skipped", () => record("skip", {
@@ -245,7 +260,17 @@ Item {
             step("translation-inference-" + n, function () {
                 app.translation.start()
                 assertThat(app.translation.busy, "translation did not begin")
-            }, () => !app.translation.busy && !app.translation.job, 90000)
+            }, function () {
+                if (app.translation.busy || app.translation.job)
+                    return false
+                const result = app.translation.outcome
+                record("translation-result", {
+                    result: result
+                })
+                assertThat(result && result.status === "succeeded", "translation did not succeed: " + (result ? result.phase + "; " + result.status + "; " + result.message : "missing terminal outcome"))
+                assertThat(Number.isInteger(result.changed) && result.changed > 0, "translation applied no fixture text")
+                return true
+            }, 90000)
             documentCheck("translated-dom-" + n, "document.getElementById('sample')?.innerText", value => typeof value === "string" && /[Pp]ies/.test(value) && value !== config.english)
             step("restore-original-" + n, () => app.translation.restore())
             documentCheck("original-dom-" + n, "document.getElementById('sample')?.innerText", value => value === config.english)
@@ -254,7 +279,7 @@ Item {
             app.translation.start()
             assertThat(app.translation.busy && app.translation.job.view === active, "translation owner")
             app.translation.cancel()
-            assertThat(!app.translation.busy && !app.translation.job && app.translation.phase === "idle", "translation cancel")
+            assertThat(!app.translation.busy && !app.translation.job && app.translation.phase === "idle" && app.translation.outcome && app.translation.outcome.status === "cancelled", "translation cancel")
         })
     }
     function capture(name, expectedUrl) {

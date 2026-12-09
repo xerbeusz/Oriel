@@ -2,6 +2,7 @@
 """Exercise the compiled Oriel app with disposable, local-only test profiles."""
 import argparse
 import contextlib
+import errno
 import hashlib
 import http.server
 import json
@@ -28,6 +29,8 @@ from source_inventory import source_provenance
 
 ROOT = Path(__file__).resolve().parents[1]
 PROCESS_SAMPLE_SECONDS = 3
+GROUP_EXIT_GRACE_SECONDS = .25
+GROUP_STATE_SECONDS = 1
 ATTACHMENT = bytes(range(256)) * 1024
 ENGLISH = "The dog is in the garden."
 PACKAGE_MARKERS = {
@@ -290,18 +293,74 @@ def sample(group, phase, elapsed, tab_renderers, check_stop=lambda: None):
             "pssReadableProcesses": sum(p[3] is not None for p in members)}
 
 
+def _darwin_group_exited(proc):
+    # XNU can return EPERM for a group containing only unreaped zombies. Reap
+    # our child first; its exit alone says nothing about surviving descendants.
+    deadline = time.monotonic() + GROUP_EXIT_GRACE_SECONDS
+    while True:
+        proc.poll()
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return proc.poll() is not None
+        except PermissionError as error:
+            if error.errno != errno.EPERM:
+                raise
+        else:
+            return False
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(.025)
+    if proc.poll() is None:
+        return False
+
+    # Only the exceptional Darwin path enumerates processes. A failed or
+    # incomplete listing cannot establish successful cleanup.
+    listing = subprocess.run(
+        ["/bin/ps", "-axo", "pid=,pgid=,stat="], check=True, capture_output=True,
+        text=True, timeout=GROUP_STATE_SECONDS, env=dict(os.environ, LC_ALL="C"),
+    ).stdout
+    if len(listing) > 1024 * 1024:
+        raise RuntimeError("oversized process-group cleanup listing")
+    supervisor_seen = False
+    live = False
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) != 3 or not all(field.isdecimal() for field in fields[:2]):
+            raise RuntimeError("malformed process-group cleanup listing")
+        pid, group = map(int, fields[:2])
+        supervisor_seen |= pid == os.getpid()
+        if group == proc.pid and not fields[2].startswith("Z"):
+            live = True
+    if not supervisor_seen:
+        raise RuntimeError("process-group cleanup listing omitted the supervisor")
+    return not live
+
+
+def _signal_owned_group(proc, sig):
+    proc.poll()
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        return False
+    except PermissionError as error:
+        if (error.errno != errno.EPERM or sys.platform != "darwin"
+                or not _darwin_group_exited(proc)):
+            raise
+        return False
+    return True
+
+
 def cleanup(proc):
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-        except ProcessLookupError:
+        if not _signal_owned_group(proc, sig):
             break
         if sig == signal.SIGTERM:
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
-    proc.wait()
+    proc.wait(timeout=2)
 
 
 def write_json(path, value):
@@ -369,6 +428,7 @@ def run(args, check_stop):
     tab_renderers = set()
     status = "failed"
     message = ""
+    cleanup_error = ""
     with tempfile.TemporaryDirectory(prefix="oriel-native-") as work, servers(fixture) as origin:
         data, downloads = (Path(work) / name for name in ("data", "downloads"))
         data.mkdir(mode=0o700)
@@ -502,8 +562,14 @@ def run(args, check_stop):
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             message = str(error)
         finally:
-            cleanup(proc)
-            proc.stdout.close()
+            try:
+                cleanup(proc)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                cleanup_error = f"native process cleanup failed: {error}"
+                message = message or cleanup_error
+                status = "failed"
+            finally:
+                proc.stdout.close()
             quiet = {}
             for name in dict.fromkeys(r["phase"] for r in samples if r["phase"].startswith("quiet-")):
                 values = [r["treeRssKiB"] for r in samples if r["phase"] == name]
@@ -514,14 +580,16 @@ def run(args, check_stop):
     try:
         check_stop()
     except RuntimeError as error:
-        status, message = "failed", str(error)
+        status, message = "failed", message or str(error)
     write_json(out / "summary.json", {**info, "result": status, "reason": message, "lastPhase": phase,
+               "cleanupError": cleanup_error,
                "exitCode": proc.returncode, "elapsed": round(time.monotonic()-started, 2),
                "markers": sorted(markers), "passed": sorted(passed), "captures": captures, "quietTreeRssKiB": quiet,
                "matchedQuietMedianChangeKiB": trend, "peakTreeRssKiB": max((r["treeRssKiB"] for r in samples), default=None),
                "measurement": "Summed RSS includes shared pages repeatedly. CPU is cumulative for currently live processes."})
     if status != "passed":
-        raise RuntimeError(message)
+        detail = f"; {cleanup_error}" if cleanup_error and cleanup_error != message else ""
+        raise RuntimeError(message + detail)
     print(f"PASS {out / 'summary.json'}")
 
 
