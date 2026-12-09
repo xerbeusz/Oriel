@@ -539,6 +539,13 @@ Rectangle {
                 parent: downloadsButton
             }
         }
+        NotificationButton {
+            app: toolbar.app
+            onAboutToOpen: {
+                downloadsPopup.close()
+                browserMenu.close()
+            }
+        }
         IconButton {
             id: menuButton
             motionTheme: toolbar.app.theme

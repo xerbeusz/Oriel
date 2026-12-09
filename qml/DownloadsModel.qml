@@ -11,6 +11,8 @@ QtObject {
         // The profile's Downloads directory and collision-safe file name remain intact.
         // Snapshot the origin here so closing a known view cannot turn its request into an unknown-origin download.
         const originView = download.view || null
+        const source = typeof app.notificationContextForView === "function" ? app.notificationContextForView(originView) : null
+        const noticeContext = source && source.profile === profileId && source.privateMode === !!privateMode ? source : null
         download.accept()
         entries = [
             {
@@ -22,7 +24,7 @@ QtObject {
                 privateMode: privateMode
             }
         ].concat(entries)
-        app.toast(qsTranslate("OrielUI", "Pobieranie: ") + download.downloadFileName)
+        app.toast(qsTranslate("OrielUI", "Pobieranie: ") + download.downloadFileName, noticeContext)
     }
     function visibleEntries(profileId, privateMode) {
         return entries.filter(function (e) {

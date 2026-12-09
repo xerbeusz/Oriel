@@ -194,6 +194,20 @@ Item {
             mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton)
         }
 
+        function nativeItem(name) {
+            var matches = smoke.findItems(smoke.app.contentItem, function (item) {
+                return item.objectName === name && item.visible === true
+            })
+            verify(matches.length === 1, "named-native-control-unavailable: " + name)
+            return matches[0]
+        }
+
+        function clickNamed(name) {
+            var button = nativeItem(name)
+            verify(button.enabled && button.width > 0 && button.height > 0, "named-native-control-not-interactive")
+            mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton)
+        }
+
         function fieldsMatch() {
             return evaluate("document.querySelector('#u')?.value === " + JSON.stringify(smoke.fixtureUser) + " && document.querySelector('#p')?.value === " + JSON.stringify(smoke.fixturePassword)) === true
         }
@@ -207,7 +221,9 @@ Item {
             const originalId = app.state.active_id
             const originalCount = app.state.tabs.length
             const openerLoads = smoke.completedLoads
-            const opened = app.act("new_tab", { url: smoke.baseUrl + "popup-opener" })
+            const opened = app.act("new_tab", {
+                url: smoke.baseUrl + "popup-opener"
+            })
             verify(!!opened && opened.active_id !== originalId, "ordinary-popup-fixture-tab")
             const openerId = opened.active_id
             tryVerify(function () {
@@ -244,8 +260,12 @@ Item {
             compare(app.state.active_id, openerId)
             verify(app.state.tabs.some(tab => tab.id === openerId), "ordinary-tab-was-closed-by-page")
             verify(evaluate("window.__ordinaryCloseTrusted === true") === true, "ordinary-close-click-was-not-trusted")
-            verify(!!app.act("close", { id: openerId }), "popup-fixture-cleanup")
-            verify(!!app.act("activate", { id: originalId }), "original-tab-restoration")
+            verify(!!app.act("close", {
+                id: openerId
+            }), "popup-fixture-cleanup")
+            verify(!!app.act("activate", {
+                id: originalId
+            }), "original-tab-restoration")
             compare(app.state.tabs.length, originalCount)
             console.log("ORIEL_FULL_AUTH_POPUP_OK_v1")
         }
@@ -261,7 +281,10 @@ Item {
                 if (armed) {
                     armed = false
                     childId = JSON.parse(backend.stateJson).active_id
-                    app.updatePage({id: childId, title: "Nested title"})
+                    app.updatePage({
+                        id: childId,
+                        title: "Nested title"
+                    })
                 }
             }
             backend.stateJsonChanged.connect(onNewTab)
@@ -276,16 +299,24 @@ Item {
             verify(result.tabs.find(t => t.id === childId).title !== "Nested title")
             compare(app.activeTab.title, "Nested title")
             compare(JSON.stringify(app.state), JSON.stringify(JSON.parse(backend.stateJson)))
-            const reload = smoke.findItems(app.contentItem, item =>
-                item.glyph === "reload" && item.label === qsTranslate("OrielUI", "Odśwież (⌘R)"))
+            const reload = smoke.findItems(app.contentItem, item => item.glyph === "reload" && item.label === qsTranslate("OrielUI", "Odśwież (⌘R)"))
             compare(reload.length, 1)
-            app.updatePage({id: childId, loading: true})
+            app.updatePage({
+                id: childId,
+                loading: true
+            })
             compare(reload[0].glyph, "close")
             compare(reload[0].label, qsTranslate("OrielUI", "Zatrzymaj ładowanie"))
-            app.updatePage({id: childId, loading: false})
+            app.updatePage({
+                id: childId,
+                loading: false
+            })
             compare(reload[0].glyph, "reload")
             const stable = backend.stateJson
-            compare(backend.updatePage(JSON.stringify({id: childId, title: "Nested title"})), "")
+            compare(backend.updatePage(JSON.stringify({
+                id: childId,
+                title: "Nested title"
+            })), "")
             compare(backend.dispatch("route", '{"route":"browser"}'), stable)
             compare(JSON.parse(backend.updatePage("[]")).ok, false)
             compare(JSON.parse(backend.updatePage("x".repeat(2 * 1024 * 1024 + 1))).ok, false)
@@ -302,15 +333,22 @@ Item {
             }
             backend.stateJsonChanged.connect(onMetadata)
             try {
-                app.updatePage({id: childId, title: "Before nested new tab"})
+                app.updatePage({
+                    id: childId,
+                    title: "Before nested new tab"
+                })
             } finally {
                 backend.stateJsonChanged.disconnect(onMetadata)
             }
             verify(nestedId && nestedId !== childId)
             compare(app.state.active_id, nestedId)
             compare(backend.latestPageUpdate(), "")
-            app.act("close", {id: nestedId})
-            app.act("close", {id: childId})
+            app.act("close", {
+                id: nestedId
+            })
+            app.act("close", {
+                id: childId
+            })
 
             // Vault invalidation precedes the state signal. The nested patch supersedes
             // that full notification, and Main must resync from the new profile's state.
@@ -321,13 +359,20 @@ Item {
                 const staged = JSON.parse(backend.stateJson)
                 expectedId = staged.active_id
                 stagedNotice = staged.notice
-                app.updatePage({id: expectedId, title: "New profile title"})
+                app.updatePage({
+                    id: expectedId,
+                    title: "New profile title"
+                })
             }
-            function onState() { published.push(backend.latestPageUpdate()) }
+            function onState() {
+                published.push(backend.latestPageUpdate())
+            }
             backend.vaultStatusJsonChanged.connect(onVault)
             backend.stateJsonChanged.connect(onState)
             try {
-                result = app.act("profile_create", {name: "Publication test"})
+                result = app.act("profile_create", {
+                    name: "Publication test"
+                })
             } finally {
                 backend.vaultStatusJsonChanged.disconnect(onVault)
                 backend.stateJsonChanged.disconnect(onState)
@@ -337,10 +382,11 @@ Item {
             verify(result.tabs[0].title !== "New profile title")
             compare(published.length, 1)
             compare(JSON.parse(published[0]).activeProfile, result.active_profile)
-            tryVerify(() => app.state.active_profile === result.active_profile
-                      && app.activeTab.title === "New profile title", 2000)
+            tryVerify(() => app.state.active_profile === result.active_profile && app.activeTab.title === "New profile title", 2000)
             compare(JSON.stringify(app.state), JSON.stringify(JSON.parse(backend.stateJson)))
-            app.act("profile_select", {id: initial.active_profile})
+            app.act("profile_select", {
+                id: initial.active_profile
+            })
             compare(app.state.active_id, initial.active_id)
             console.log("ORIEL_NATIVE_PAGE_PUBLICATION_OK_v1")
         }
@@ -409,10 +455,19 @@ Item {
             }, 20000, "trusted-post-did-not-complete")
             tryVerify(function () {
                 var offer = smoke.loginController()
-                return !!offer && !!offer.candidate && offer.classification === "new" && !offer.busy
+                return !!offer && !!offer.candidate && offer.notificationAvailable && offer.classification === "new" && !offer.busy
             }, 15000, "real-save-offer-did-not-appear")
             var beforeSave = callVault("list", {})
             verify(beforeSave.ok && beforeSave.records.length === 0, "secret-persisted-before-consent")
+            clickNamed("orielNotificationsButton")
+            tryVerify(function () {
+                return smoke.buttons(qsTranslate("OrielUI", "Zapisz")).length === 1
+            }, 5000, "notification-save-action-unavailable")
+            verify(nativeItem("orielNotificationOrigin").text === smoke.app.originForUrl(smoke.baseUrl), "notification-origin-mismatch")
+            verify(nativeItem("orielNotificationAccount").text === smoke.fixtureUser, "notification-account-mismatch")
+            verify(smoke.app.notifications.entries.every(function (entry) {
+                return entry.text.indexOf(smoke.fixtureUser) < 0 && entry.text.indexOf(smoke.fixturePassword) < 0
+            }), "credential-copied-into-notification-history")
             console.log("ORIEL_FULL_AUTH_NATIVE_OFFER_v1")
 
             clickNative(qsTranslate("OrielUI", "Zapisz"))
@@ -430,6 +485,7 @@ Item {
             verify(revealed.ok && revealed.record.password === smoke.fixturePassword, "stored-secret-roundtrip")
             revealed.record.password = ""
             console.log("ORIEL_FULL_AUTH_NATIVE_SAVE_v1")
+            clickNamed("orielCloseNotifications")
 
             verify(callVault("lock", {}).ok && !smoke.app.vaultStatus.unlocked, "real-vault-lock")
             verify(!callVault("list", {}).ok, "locked-vault-returned-records")

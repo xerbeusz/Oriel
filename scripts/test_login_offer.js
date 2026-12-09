@@ -54,6 +54,7 @@ function setup() {
         manualFillMatches: () => false,
         handoffMain: null,
         relayDocuments: new Map(),
+        navigationIntent: null,
         handoffUntil: 0,
         classification: '',
         revision: '',
@@ -237,6 +238,8 @@ function controller() {
         'rememberRelayDocument',
         'forgetHandoff',
         'beforeNavigation',
+        'scriptedCompletionAllowed',
+        'receiveNavigationIntent',
         'receiveUsername',
         'usernameStageMatches',
         'usernameHint'
@@ -790,6 +793,92 @@ function redirectController() {
 function redirect(e, url = destination) {
     e.beforeNavigation({ ...navigation(e, 'RedirectNavigation'), url });
 }
+function notificationController() {
+    const e = redirectController();
+    e.app.passwordNotificationsEnabled = true;
+    for (const name of ['notificationAvailable', 'notificationToken', 'notificationOrigin',
+        'notificationTop', 'notificationUsername', 'notificationKind', 'notificationMessage', 'notificationBusy']) {
+        const expression = src.match(new RegExp('readonly property \\w+ ' + name + ': ([^\\n]+)'));
+        assert.ok(expression, 'missing notification property ' + name);
+        Object.defineProperty(e, name, { get: () => new Function('env', 'with(env){return ' + expression[1] + '}')(e) });
+    }
+    for (const name of ['notificationActionAllowed', 'openSavePrompt', 'dismissSaveNotification', 'saveFromNotification', 'save'])
+        e[name] = (...args) => call(name, e, ...args);
+    e.writes = [];
+    e.app.vaultCall = (action, payload, callback) => {
+        if (action === 'frame_login_inspect') callback({ ok: true, kind: 'new', revision: 'revision' });
+        else e.writes.push({ action, payload, callback });
+    };
+    return e;
+}
+test('notification hosting exposes a scoped live offer and saves only after explicit action', () => {
+    const e = notificationController();
+    call('classify', e);
+    assert.equal(e.prompt.visible, false);
+    assert.equal(e.notificationAvailable, true);
+    assert.equal(e.notificationOrigin, origin);
+    assert.equal(e.notificationUsername, 'fixture');
+    assert.equal(e.writes.length, 0);
+    const token = e.notificationToken;
+    assert.equal(e.saveFromNotification(token), true);
+    assert.equal(e.writes.length, 1);
+    assert.equal(e.writes[0].action, 'frame_login_save');
+    assert.equal(e.writes[0].payload.record.origin, origin);
+    assert.equal(e.writes[0].payload.record.password, 'old-fixture');
+    assert.equal(e.notificationBusy, true);
+    assert.equal(e.saveFromNotification(token), false, 'A repeated click cannot start a second write');
+});
+test('notification actions reject replaced tokens and changed context or expiry', () => {
+    for (const change of [
+        e => { ++e.serial; },
+        e => { ++e.candidate.submitted; },
+        e => { e.candidate.expires = Date.now() - 1; },
+        e => { e.contextAllowed = false; },
+        e => { e.captureEnabled = false; },
+        e => { e.pageSurface.tabId = 'other'; },
+        e => { e.pageSurface.tabState.profile_id = 'other'; },
+        e => { e.pageSurface.tabState.container_id = 'other'; },
+        e => { e.view.url = destination; },
+        e => { e.busy = true; }
+    ]) {
+        const e = notificationController();
+        call('classify', e);
+        const token = e.notificationToken;
+        change(e);
+        assert.equal(e.openSavePrompt(token), false);
+        assert.equal(e.dismissSaveNotification(token), false);
+        assert.equal(e.saveFromNotification(token), false);
+        assert.equal(e.prompt.visible, false);
+        assert.equal(e.writes.length, 0);
+    }
+});
+test('locked and unidentified notifications require native confirmation while dismiss wipes the candidate', () => {
+    for (const classification of ['locked', 'identity']) {
+        const e = notificationController();
+        if (classification === 'locked') e.vaultUnlocked = false;
+        else e.candidate.username = '';
+        call('classify', e);
+        assert.equal(e.notificationKind, classification);
+        const token = e.notificationToken, accepted = e.candidate;
+        assert.equal(e.saveFromNotification(token), false);
+        assert.equal(e.openSavePrompt(token), true);
+        assert.equal(e.prompt.visible, true);
+        assert.equal(e.dismissSaveNotification(token), true);
+        assert.equal(e.notificationAvailable, false);
+        assert.equal(accepted.password, '');
+        assert.equal(e.writes.length, 0);
+    }
+});
+test('a hosted ready offer is retired on navigation and never inspected repeatedly while waiting', () => {
+    const e = notificationController();
+    call('classify', e);
+    assert.equal(e.notificationAvailable, true);
+    e.app.vaultCall = () => assert.fail('A ready card must not repeatedly inspect the vault');
+    e.checkSuccess([freshMain], true);
+    e.beforeNavigation(navigation(e, 'LinkClickedNavigation'));
+    assert.equal(e.notificationAvailable, false);
+    assert.equal(e.candidate, null);
+});
 function formCompletion(e, url = destination, type = 'FormSubmittedNavigation') {
     e.beforeNavigation({ ...navigation(e, type), url, hasFormData: true });
 }
@@ -799,6 +888,111 @@ function commit(e, url = destination) {
     e.urlChanged();
     e.loadingSucceeded({ isErrorPage: false, errorCode: 0 });
 }
+function scriptedController() {
+    const e = redirectController();
+    e.candidate.submitted = Date.now() - 50;
+    e.candidate.sourceToken = e.scopeToken;
+    e.candidate.bridgeBound = true;
+    e.formNavigation = false; // fetch() submits without a native form navigation.
+    return e;
+}
+test('a recent trusted AJAX login survives a scripted HTTPS federation handoff', () => {
+    for (const type of ['OtherNavigation', 'LinkClickedNavigation']) {
+        const e = scriptedController(), accepted = e.candidate;
+        const expires = accepted.expires;
+        e.beforeNavigation({ ...navigation(e, type), url: destination, userInitiated: true });
+        assert.equal(e.candidate, accepted);
+        assert.equal(e.pendingRedirectOrigin, destination);
+        assert.equal(e.formNavigation, true);
+        assert.equal(e.matches(), false);
+        assert.equal(e.prompt.visible, false);
+        assert.equal(e.inspectReply, undefined, 'Navigation alone does not inspect or save a password');
+        commit(e);
+        assert.equal(e.candidate.origin, origin);
+        assert.equal(e.candidate.completionTop, destination);
+        assert.equal(e.candidate.expires, expires);
+        assert.equal(e.positiveProbes, 0, 'The destination still needs stable completion evidence');
+    }
+});
+test('scripted navigation requires a fresh native channel submission in the exact source context', () => {
+    for (const change of [
+        e => { e.candidate = null; },
+        e => { e.candidate.bridgeBound = false; },
+        e => { e.candidate.submitted = Date.now() - 11000; },
+        e => { e.candidate.submitted = Date.now() + 1000; },
+        e => { e.candidate.sourceToken = 'stale'; },
+        e => { e.candidate.main = false; },
+        e => { e.candidate.origin = 'https://other.test'; },
+        e => { e.documents = {}; },
+        e => { e.documents.old.token = 'stale'; },
+        e => { e.documents.old.state = 'error'; },
+        e => { e.contextAllowed = false; },
+        e => { e.captureEnabled = false; },
+        e => { e.pageSurface.tabState.profile_id = 'other'; },
+        e => { e.pageSurface.tabState.container_id = 'other'; },
+        e => { e.pageSurface.tabId = 'other'; }
+    ]) {
+        const e = scriptedController();
+        change(e);
+        const accepted = e.candidate;
+        e.beforeNavigation({ ...navigation(e, 'LinkClickedNavigation'), url: destination });
+        assert.equal(e.candidate, null);
+        if (accepted) assert.equal(accepted.password, '');
+        assert.equal(e.inspectReply, undefined);
+    }
+});
+test('a channel delivery upgrades the identical polled submission without replacing its credentials', () => {
+    const e = redirectController();
+    e.candidate = null;
+    e.receive(item, value);
+    const accepted = e.candidate;
+    const expires = accepted.expires;
+    assert.equal(accepted.bridgeBound, false);
+    call('receiveBridge', e, item.token, item.documentId, origin, value.username, value.password, value.submitted);
+    assert.equal(e.candidate, accepted);
+    assert.equal(accepted.bridgeBound, true);
+    assert.equal(accepted.expires, expires);
+});
+test('trusted link cancellation revokes the exact source before, during and after a handoff', () => {
+    for (const stage of ['before', 'pending', 'committed']) {
+        const e = scriptedController(), accepted = e.candidate;
+        const ticket = e.scopeToken;
+        if (stage !== 'before')
+            e.beforeNavigation({ ...navigation(e, 'LinkClickedNavigation'), url: destination });
+        if (stage === 'committed') commit(e);
+        e.receiveNavigationIntent(ticket, accepted.documentId, origin, Date.now());
+        assert.equal(e.candidate, null, stage);
+        assert.equal(accepted.password, '', stage);
+        assert.equal(e.inspectReply, undefined, stage);
+    }
+});
+test('navigation cancellation cannot cross origin, document, token, time or active context boundaries', () => {
+    for (const [ticket, doc, source, timestamp, change] of [
+        ['other', 'old', origin, Date.now()],
+        ['token', 'other', origin, Date.now()],
+        ['token', 'old', destination, Date.now()],
+        ['token', 'old', origin, Date.now() - 11000],
+        ['token', 'old', origin, Date.now() + 1000],
+        ['token', 'old', origin, NaN],
+        ['token', 'old', origin, Date.now() - 1000],
+        ['token', 'old', origin, Date.now(), e => { e.contextAllowed = false; }],
+        ['token', 'old', origin, Date.now(), e => { e.captureEnabled = false; }]
+    ]) {
+        const e = scriptedController(), accepted = e.candidate;
+        if (change) change(e);
+        e.receiveNavigationIntent(ticket, doc, source, timestamp);
+        assert.equal(e.candidate, accepted);
+        assert.equal(e.navigationIntent, null);
+    }
+});
+test('a trusted navigation observed before delivery prevents a queued old submission from reviving', () => {
+    const e = redirectController();
+    e.candidate = null;
+    e.receiveNavigationIntent(item.token, item.documentId, origin, Date.now());
+    assert.ok(e.navigationIntent);
+    e.receive(item, value);
+    assert.equal(e.candidate, null);
+});
 test('HTTPS redirect preserves the submitted origin and fixed lifetime while retiring document authority', () => {
     const e = redirectController();
     const accepted = e.candidate;

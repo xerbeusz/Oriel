@@ -48,30 +48,17 @@ Item {
         if (result)
             homeDirty = false
     }
-    readonly property bool wideContents: width >= 720
+    readonly property bool wideContents: width >= 920
     readonly property var sectionCards: [interfaceSection, frameSection, searchSection, privacySection, shieldSection, performanceSection, downloadSection, profilesSection]
-    readonly property int currentSection: {
-        const y = settingsFlick.contentY - settingsFlick.originY + 12
-        let active = 0
-        for (let i = 0; i < sectionCards.length; ++i) {
-            if (sectionCards[i] && sectionCards[i].y <= y)
-                active = i
-        }
-        return active
-    }
+    property int currentSection: 0
+    readonly property var studioTargets: ["frame", "tabs", "active", "toolbar", "address", "home", "wallpaper", "accent", "tabText", "shade"]
+    readonly property url studioWallpaper: app.homeWallpaper === "custom" && String(app.appearanceAsset(app.state.active_profile, "wallpaper")) ? app.appearanceAsset(app.state.active_profile, "wallpaper") : (app.nightWallpaper ? "../assets/casement-valley-night.png" : "../assets/casement-valley-home.png")
     function jumpTo(index) {
-        if (index < 0 || index >= sectionCards.length || !sectionCards[index])
+        if (index < 0 || index >= sectionCards.length)
             return
-        sectionMotion.stop()
+        currentSection = index
         settingsFlick.cancelFlick()
-        const maximum = Math.max(0, settingsFlick.contentHeight - settingsFlick.height)
-        const target = settingsFlick.originY + Math.max(0, Math.min(maximum, sectionCards[index].y))
-        if (page.app.theme.motionEnabled && Math.abs(settingsFlick.contentY - target) > 1) {
-            sectionMotion.from = settingsFlick.contentY
-            sectionMotion.to = target
-            sectionMotion.start()
-        } else
-            settingsFlick.contentY = target
+        settingsFlick.contentY = settingsFlick.originY
     }
     function applyFrameColor(value) {
         if (!/^#[0-9a-fA-F]{6}$/.test(value))
@@ -91,11 +78,12 @@ Item {
         return true
     }
     property string orielColorTarget: "frame"
-    function orielTargetColor() {
-        const studioIndex = app.orielStudioIndex(orielColorTarget)
+    function orielTargetColor(target) {
+        target = target || orielColorTarget
+        const studioIndex = app.orielStudioIndex(target)
         if (studioIndex >= 0)
             return Qt.color(app.theme.orielStudioPalette[studioIndex])
-        switch (orielColorTarget) {
+        switch (target) {
         case "tabs":
             return app.theme.orielTabsColor
         case "active":
@@ -112,6 +100,8 @@ Item {
             return app.theme.orielTabTextSeed
         case "shade":
             return app.theme.wallpaperShade
+        case "wallpaper":
+            return app.theme.orielHomeColor
         default:
             return app.theme.shell
         }
@@ -143,17 +133,16 @@ Item {
         }
     }
     function openColorEditor(target) {
-        if (target === "wallpaper") {
-            wallpaperPopup.open()
-            return
-        }
         if (app.orielStudioIndex(target) >= 0 && app.orielColorPreset !== "casement-studio") {
             applyColorPreset("casement-studio")
             app.orielSetGradientArea("frame", true, app.theme.orielAreaStrength("frame") > 0 ? undefined : 0.70)
         }
         orielColorTarget = target
+        colorHexEdit.dirty = false
         frameColorPalette.syncFromShell()
-        colorPopup.open()
+        colorScroll.contentY = 0
+        wallpaperScroll.contentY = 0
+        studioPopup.open()
     }
     function orielApplyTargetColor(value) {
         if (orielColorTarget === "frame" && value !== "")
@@ -171,23 +160,6 @@ Item {
         page.app.frameColorPreview = ""
         page.app.orielStudioPreview = ""
         page.app.orielClearChromePreview()
-    }
-    NumberAnimation {
-        id: sectionMotion
-        target: settingsFlick
-        property: "contentY"
-        duration: 230
-        easing.type: Easing.OutCubic
-    }
-    Connections {
-        target: page.app.theme
-        function onMotionEnabledChanged() {
-            if (!page.app.theme.motionEnabled && sectionMotion.running) {
-                const targetY = sectionMotion.to
-                sectionMotion.stop()
-                settingsFlick.contentY = targetY
-            }
-        }
     }
     Connections {
         target: page.app
@@ -248,16 +220,17 @@ Item {
         property string description: ""
         default property alias entries: body.data
         Layout.fillWidth: true
-        implicitHeight: content.implicitHeight + 36
-        radius: 12
-        color: page.app.theme.card
-        border.width: 1
+        implicitHeight: content.implicitHeight
+        radius: 0
+        color: "transparent"
+        border.width: 0
         border.color: page.app.theme.border
         ColumnLayout {
             id: content
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 13
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            spacing: 20
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 11
@@ -280,7 +253,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: card.heading
-                        font.pixelSize: 17
+                        font.pixelSize: 24
                         font.weight: Font.DemiBold
                         color: page.app.theme.ink
                         wrapMode: Text.WordWrap
@@ -289,7 +262,7 @@ Item {
                         Layout.fillWidth: true
                         visible: !!card.description
                         text: card.description
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                         color: page.app.theme.muted
                         wrapMode: Text.WordWrap
                     }
@@ -303,7 +276,7 @@ Item {
             ColumnLayout {
                 id: body
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 20
             }
         }
     }
@@ -324,7 +297,7 @@ Item {
     component SettingToggle: Switch {
         id: toggle
         Layout.fillWidth: true
-        implicitHeight: Math.max(38, toggleText.implicitHeight + 12)
+        implicitHeight: Math.max(44, toggleText.implicitHeight + 16)
         leftPadding: 1
         rightPadding: 1
         topPadding: 6
@@ -375,7 +348,7 @@ Item {
     component ActionButton: Button {
         id: button
         property bool primary: false
-        implicitHeight: 34
+        implicitHeight: 38
         leftPadding: 14
         rightPadding: 14
         hoverEnabled: true
@@ -405,7 +378,7 @@ Item {
     }
     component SettingCombo: ComboBox {
         id: combo
-        implicitHeight: 36
+        implicitHeight: 40
         leftPadding: 12
         rightPadding: 34
         hoverEnabled: true
@@ -483,10 +456,11 @@ Item {
     }
     Rectangle {
         id: contentsRail
-        anchors.right: parent.right
+        objectName: "orielSettingsSections"
+        anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: page.wideContents ? 210 : 0
+        width: page.wideContents ? 228 : 0
         visible: page.wideContents
         color: "transparent"
         ColumnLayout {
@@ -494,10 +468,10 @@ Item {
             spacing: 10
             Text {
                 Layout.fillWidth: true
-                text: qsTranslate("OrielUI", "SPIS TREŚCI")
+                text: qsTranslate("OrielUI", "Ustawienia")
                 color: page.app.theme.muted
-                font.pixelSize: 10
-                font.letterSpacing: 1.4
+                font.pixelSize: 22
+                font.letterSpacing: 0
                 font.weight: Font.DemiBold
             }
             Rectangle {
@@ -513,20 +487,6 @@ Item {
                 spacing: 4
                 boundsBehavior: Flickable.StopAtBounds
                 model: page.sectionCards
-                footerPositioning: ListView.InlineFooter
-                footer: ColumnLayout {
-                    width: Math.max(0, contentsList.width - 8)
-                    spacing: 6
-                    Item {
-                        Layout.preferredHeight: 8
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: page.app.theme.divider
-                    }
-                    LegalLink {}
-                }
                 currentIndex: page.currentSection
                 onCurrentIndexChanged: if (currentIndex >= 0)
                     positionViewAtIndex(currentIndex, ListView.Contain)
@@ -541,7 +501,7 @@ Item {
                     text: modelData ? modelData.heading : ""
                     hoverEnabled: true
                     readonly property bool isCurrentSection: index === page.currentSection
-                    implicitHeight: Math.max(32, sectionLabel.implicitHeight + 12)
+                    implicitHeight: Math.max(44, sectionLabel.implicitHeight + 16)
                     leftPadding: 11
                     rightPadding: 8
                     topPadding: 6
@@ -583,31 +543,32 @@ Item {
                     }
                 }
             }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: page.app.theme.divider
+            }
+            LegalLink {}
         }
     }
     Flickable {
         id: settingsFlick
-        anchors.left: parent.left
-        anchors.right: page.wideContents ? contentsRail.left : parent.right
+        objectName: "orielSettingsWorkspace"
+        anchors.left: page.wideContents ? contentsRail.right : parent.left
+        anchors.right: parent.right
         anchors.top: page.wideContents ? parent.top : compactNavigation.bottom
         anchors.bottom: parent.bottom
-        anchors.rightMargin: page.wideContents ? 18 : 0
+        anchors.leftMargin: page.wideContents ? 28 : 0
         anchors.topMargin: page.wideContents ? 0 : 10
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
         acceptedButtons: Qt.NoButton
         contentWidth: width
-        // Enough trailing room for the last heading to reach the top, even in a tall window.
-        contentHeight: Math.max(sections.implicitHeight, profilesSection.y + height)
+        contentHeight: sections.implicitHeight
         ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded
         }
-        onMovementStarted: sectionMotion.stop()
-        onWidthChanged: if (sectionMotion.running)
-            sectionMotion.stop()
-        onHeightChanged: if (sectionMotion.running)
-            sectionMotion.stop()
         Item {
             width: Math.max(0, settingsFlick.width - 12)
             implicitHeight: sections.implicitHeight
@@ -615,222 +576,216 @@ Item {
             ColumnLayout {
                 id: sections
                 x: 0
-                width: Math.min(parent.width, 850)
+                width: parent.width
                 spacing: 16
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 8
-                    spacing: 14
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTranslate("OrielUI", "PREFERENCJE  /  ORIEL BROWSER")
-                            font.pixelSize: 10
-                            font.letterSpacing: 1.8
-                            font.weight: Font.DemiBold
-                            color: page.app.theme.muted
-                            wrapMode: Text.WordWrap
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTranslate("OrielUI", "Ustawienia")
-                            font.family: "Georgia"
-                            font.pixelSize: 34
-                            font.bold: true
-                            color: page.app.theme.ink
-                        }
-                        SettingHint {
-                            text: qsTranslate("OrielUI", "Dopasuj przeglądarkę do swojego sposobu pracy.")
-                        }
-                    }
-                    ProfileAvatar {
-                        id: settingsProfileAvatar
-                        app: page.app
-                        profileId: page.app.state.active_profile || ""
-                        profileName: page.app.profileName()
-                        Layout.preferredWidth: 42
-                        Layout.preferredHeight: 42
-                        ToolTip.visible: profileHover.hovered
-                        ToolTip.text: page.app.profileName()
-                        HoverHandler {
-                            id: profileHover
-                        }
-                    }
-                }
                 SectionCard {
                     id: interfaceSection
+                    objectName: "orielSettingsSection_0"
+                    visible: page.currentSection === 0
                     heading: qsTranslate("OrielUI", "Interfejs i wyświetlanie")
                     glyph: "settings"
                     description: qsTranslate("OrielUI", "Pasek boczny, ruch i rozmiar elementów.")
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Zwiń pasek boczny")
-                        checked: !!page.app.state.settings.sidebar_collapsed
-                        onToggled: page.app.act("settings", {
-                            patch: {
-                                sidebar_collapsed: checked
-                            }
-                        })
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Ogranicz animacje interfejsu")
-                        checked: !!page.app.state.settings.reduce_motion
-                        onToggled: page.app.act("settings", {
-                            patch: {
-                                reduce_motion: checked
-                            }
-                        })
-                    }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Motyw przeglądarki")
-                    }
-                    SettingCombo {
+                    GridLayout {
                         Layout.fillWidth: true
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [
-                            {
-                                label: qsTranslate("OrielUI", "Jasny — krem i leśna zieleń"),
-                                key: "light"
-                            },
-                            {
-                                label: qsTranslate("OrielUI", "Ciemny — nocna dolina"),
-                                key: "dark"
-                            },
-                            {
-                                label: qsTranslate("OrielUI", "Zgodny z systemem"),
-                                key: "system"
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Wygląd i zachowanie")
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Motyw przeglądarki")
                             }
-                        ]
-                        currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.colorTheme
-                        })
-                        onActivated: page.app.colorTheme = currentValue
-                        Accessible.name: qsTranslate("OrielUI", "Motyw przeglądarki")
-                    }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Skala interfejsu")
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 9
-                        SettingCombo {
-                            id: scaleCombo
-                            Layout.preferredWidth: 130
-                            model: [80, 90, 100, 110, 120, 130, 140, 150]
-                            currentIndex: model.indexOf(Math.round(page.app.uiScale * 100))
-                            displayText: Math.round(page.app.uiScale * 100) + "%"
-                            delegate: OrielListItem {
-                                motionTheme: page.app.theme
-                                required property int index
-                                text: scaleCombo.textAt(index) + "%"
-                                width: ListView.view.width
-                                highlighted: scaleCombo.highlightedIndex === index
-                            }
-                            onActivated: function (index) {
-                                page.app.setUiScale(model[index] / 100)
-                            }
-                            Accessible.name: qsTranslate("OrielUI", "Skala interfejsu")
-                        }
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Resetuj")
-                            enabled: page.app.uiScale !== 1
-                            onClicked: page.app.setUiScale(1)
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                        }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-                        radius: 7
-                        color: page.app.theme.address
-                        clip: true
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 8
-                            Rectangle {
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: 28
-                                radius: 6
-                                color: page.app.theme.primary
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: "globe"
-                                    tint: page.app.theme.selectionText
-                                    width: 16
-                                    height: 16
-                                }
-                            }
-                            Text {
+                            SettingCombo {
                                 Layout.fillWidth: true
-                                text: qsTranslate("OrielUI", "Podgląd skali  ·  ") + Math.round(page.app.uiScale * 100) + "%"
-                                font.pixelSize: 12
-                                color: page.app.theme.ink
-                                elide: Text.ElideRight
+                                textRole: "label"
+                                valueRole: "key"
+                                model: [
+                                    {
+                                        label: qsTranslate("OrielUI", "Jasny — krem i leśna zieleń"),
+                                        key: "light"
+                                    },
+                                    {
+                                        label: qsTranslate("OrielUI", "Ciemny — nocna dolina"),
+                                        key: "dark"
+                                    },
+                                    {
+                                        label: qsTranslate("OrielUI", "Zgodny z systemem"),
+                                        key: "system"
+                                    }
+                                ]
+                                currentIndex: model.findIndex(function (e) {
+                                    return e.key === page.app.colorTheme
+                                })
+                                onActivated: page.app.colorTheme = currentValue
+                                Accessible.name: qsTranslate("OrielUI", "Motyw przeglądarki")
                             }
-                            Rectangle {
-                                Layout.preferredWidth: 46
-                                Layout.preferredHeight: 23
-                                radius: 5
-                                color: page.app.theme.field
-                                border.color: page.app.theme.border
-                                Icon {
-                                    tint: page.app.theme.ink
-                                    anchors.centerIn: parent
-                                    name: "plus"
-                                    width: 13
-                                    height: 13
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Zwiń pasek boczny")
+                                checked: !!page.app.state.settings.sidebar_collapsed
+                                onToggled: page.app.act("settings", {
+                                    patch: {
+                                        sidebar_collapsed: checked
+                                    }
+                                })
+                            }
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Ogranicz animacje interfejsu")
+                                checked: !!page.app.state.settings.reduce_motion
+                                onToggled: page.app.act("settings", {
+                                    patch: {
+                                        reduce_motion: checked
+                                    }
+                                })
+                            }
+                        }
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Rozmiar i pełny ekran")
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Skala interfejsu")
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 9
+                                SettingCombo {
+                                    id: scaleCombo
+                                    Layout.preferredWidth: 130
+                                    model: [80, 90, 100, 110, 120, 130, 140, 150]
+                                    currentIndex: model.indexOf(Math.round(page.app.uiScale * 100))
+                                    displayText: Math.round(page.app.uiScale * 100) + "%"
+                                    delegate: OrielListItem {
+                                        motionTheme: page.app.theme
+                                        required property int index
+                                        text: scaleCombo.textAt(index) + "%"
+                                        width: ListView.view.width
+                                        highlighted: scaleCombo.highlightedIndex === index
+                                    }
+                                    onActivated: function (index) {
+                                        page.app.setUiScale(model[index] / 100)
+                                    }
+                                    Accessible.name: qsTranslate("OrielUI", "Skala interfejsu")
+                                }
+                                ActionButton {
+                                    text: qsTranslate("OrielUI", "Resetuj")
+                                    enabled: page.app.uiScale !== 1
+                                    onClicked: page.app.setUiScale(1)
+                                }
+                                Item {
+                                    Layout.fillWidth: true
                                 }
                             }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 44
+                                radius: 7
+                                color: page.app.theme.address
+                                clip: true
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    spacing: 8
+                                    Rectangle {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        radius: 6
+                                        color: page.app.theme.primary
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            name: "globe"
+                                            tint: page.app.theme.selectionText
+                                            width: 16
+                                            height: 16
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: qsTranslate("OrielUI", "Podgląd skali  ·  ") + Math.round(page.app.uiScale * 100) + "%"
+                                        font.pixelSize: 12
+                                        color: page.app.theme.ink
+                                        elide: Text.ElideRight
+                                    }
+                                    Rectangle {
+                                        Layout.preferredWidth: 46
+                                        Layout.preferredHeight: 23
+                                        radius: 5
+                                        color: page.app.theme.field
+                                        border.color: page.app.theme.border
+                                        Icon {
+                                            tint: page.app.theme.ink
+                                            anchors.centerIn: parent
+                                            name: "plus"
+                                            width: 13
+                                            height: 13
+                                        }
+                                    }
+                                }
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Zmienia rozmiar narzędzi przeglądarki, nie powiększenie witryn.")
+                            }
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Pełny ekran witryn i filmów")
+                            }
+                            SettingCombo {
+                                id: fullscreenCombo
+                                Layout.fillWidth: true
+                                model: [qsTranslate("OrielUI", "Z interfejsem przeglądarki"), qsTranslate("OrielUI", "Tylko witryna / film")]
+                                currentIndex: page.app.immersiveWebFullscreen ? 1 : 0
+                                onActivated: function (index) {
+                                    page.app.immersiveWebFullscreen = index === 1
+                                }
+                                delegate: OrielListItem {
+                                    motionTheme: page.app.theme
+                                    required property int index
+                                    text: fullscreenCombo.textAt(index)
+                                    width: ListView.view.width
+                                    highlighted: fullscreenCombo.highlightedIndex === index
+                                }
+                                Accessible.name: qsTranslate("OrielUI", "Tryb pełnoekranowy witryn")
+                            }
+                            SettingHint {
+                                text: page.app.immersiveWebFullscreen ? qsTranslate("OrielUI", "Pełny ekran ukryje karty, pasek adresu i panele. Esc przywróci układ.") : qsTranslate("OrielUI", "Pełny ekran zachowa dostęp do kart, narzędzi i Pane View. Zmiana obowiązuje przy następnym wejściu w pełny ekran.")
+                            }
                         }
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Zmienia rozmiar narzędzi przeglądarki, nie powiększenie witryn.")
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: page.app.theme.divider
-                    }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Pełny ekran witryn i filmów")
-                    }
-                    SettingCombo {
-                        id: fullscreenCombo
-                        Layout.fillWidth: true
-                        model: [qsTranslate("OrielUI", "Z interfejsem przeglądarki"), qsTranslate("OrielUI", "Tylko witryna / film")]
-                        currentIndex: page.app.immersiveWebFullscreen ? 1 : 0
-                        onActivated: function (index) {
-                            page.app.immersiveWebFullscreen = index === 1
-                        }
-                        delegate: OrielListItem {
-                            motionTheme: page.app.theme
-                            required property int index
-                            text: fullscreenCombo.textAt(index)
-                            width: ListView.view.width
-                            highlighted: fullscreenCombo.highlightedIndex === index
-                        }
-                        Accessible.name: qsTranslate("OrielUI", "Tryb pełnoekranowy witryn")
-                    }
-                    SettingHint {
-                        text: page.app.immersiveWebFullscreen ? qsTranslate("OrielUI", "Pełny ekran ukryje karty, pasek adresu i panele. Esc przywróci układ.") : qsTranslate("OrielUI", "Pełny ekran zachowa dostęp do kart, narzędzi i Pane View. Zmiana obowiązuje przy następnym wejściu w pełny ekran.")
                     }
                 }
                 SectionCard {
                     id: frameSection
+                    objectName: "orielSettingsSection_1"
+                    visible: page.currentSection === 1
                     heading: qsTranslate("OrielUI", "Personalizacja interfejsu")
                     glyph: "oriel"
-                    description: qsTranslate("OrielUI", "Niezależne kolory ramy, kart i adresu oraz gradient w dowolnych wybranych obszarach.")
-                    ActionButton {
-                        text: "Casement Studio · " + qsTranslate("OrielUI", "Edytuj")
-                        primary: true
+                    description: qsTranslate("OrielUI", "Kolory, tapeta i gradienty w jednym miejscu.")
+                    RowLayout {
                         Layout.fillWidth: true
-                        implicitHeight: 48
-                        onClicked: studioPopup.open()
+                        SettingHint {
+                            text: qsTranslate("OrielUI", "Wybierz element w podglądzie, aby zmienić jego wygląd.")
+                        }
+                        ActionButton {
+                            objectName: "orielOpenStudio"
+                            text: qsTranslate("OrielUI", "Otwórz Casement Studio")
+                            primary: true
+                            onClicked: studioPopup.open()
+                        }
+                    }
+                    Loader {
+                        objectName: "orielSettingsAppearancePreview"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(250, Math.min(500, width * 0.54))
+                        active: frameSection.visible
+                        sourceComponent: Component {
+                            CasementReplica {
+                                theme: page.app.theme
+                                wallpaperSource: page.studioWallpaper
+                                labelFor: function (key) {
+                                    return page.orielTargetLabel(key)
+                                }
+                                onEditRequested: function (key) {
+                                    page.openColorEditor(key)
+                                }
+                            }
+                        }
                     }
                     SettingHint {
                         text: qsTranslate("OrielUI", "Zmiana jest widoczna od razu. Tekst i kolorowe ikony automatycznie dopasowują kontrast. Motyw jasny lub ciemny nadal określa pozostałe powierzchnie. Gradient nie zastępuje tapety.")
@@ -838,332 +793,419 @@ Item {
                 }
                 SectionCard {
                     id: searchSection
+                    objectName: "orielSettingsSection_2"
+                    visible: page.currentSection === 2
                     heading: qsTranslate("OrielUI", "Wyszukiwanie i uruchamianie")
                     glyph: "search"
                     description: qsTranslate("OrielUI", "Wyszukiwarka, strona domowa i ostatnia sesja.")
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Domyślna wyszukiwarka")
-                    }
-                    SettingCombo {
-                        id: engine
-                        Layout.preferredWidth: 240
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [
-                            {
-                                label: "DuckDuckGo",
-                                key: "duckduckgo"
-                            },
-                            {
-                                label: "Google",
-                                key: "google"
-                            },
-                            {
-                                label: "Brave",
-                                key: "brave"
-                            },
-                            {
-                                label: "Startpage",
-                                key: "startpage"
-                            }
-                        ]
-                        currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.state.settings.search_engine
-                        })
-                        onActivated: page.app.act("settings", {
-                            patch: {
-                                search_engine: currentValue
-                            }
-                        })
-                        Accessible.name: qsTranslate("OrielUI", "Domyślna wyszukiwarka")
-                        delegate: OrielListItem {
-                            motionTheme: page.app.theme
-                            required property int index
-                            width: ListView.view.width
-                            text: engine.textAt(index)
-                            highlighted: engine.highlightedIndex === index
-                        }
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Przywracaj karty z ostatniej sesji")
-                        checked: page.app.state.settings.restore_session !== false
-                        onToggled: page.app.act("settings", {
-                            patch: {
-                                restore_session: checked
-                            }
-                        })
-                    }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Strona domowa")
-                    }
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        TextField {
-                            id: homePage
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 65
-                            implicitHeight: 36
-                            selectByMouse: true
-                            color: page.app.theme.ink
-                            selectionColor: page.app.theme.selectionFill
-                            selectedTextColor: page.app.theme.selectionText
-                            Accessible.name: qsTranslate("OrielUI", "Adres strony domowej")
-                            onTextEdited: {
-                                page.editProfile = page.app.state.active_profile
-                                page.homeDirty = true
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Wyszukiwarka")
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Domyślna wyszukiwarka")
                             }
-                            onAccepted: page.saveHome()
-                            background: Rectangle {
-                                radius: 7
-                                color: page.app.theme.field
-                                border.width: homePage.activeFocus ? 2 : 1
-                                border.color: homePage.activeFocus ? page.app.theme.accent : page.app.theme.border
-                            }
-                            Binding {
-                                target: homePage
-                                property: "text"
-                                value: page.app.state.settings.home_page || "oriel://newtab"
-                                when: !page.homeDirty
-                                restoreMode: Binding.RestoreNone
+                            SettingCombo {
+                                id: engine
+                                Layout.fillWidth: true
+                                textRole: "label"
+                                valueRole: "key"
+                                model: [
+                                    {
+                                        label: "DuckDuckGo",
+                                        key: "duckduckgo"
+                                    },
+                                    {
+                                        label: "Google",
+                                        key: "google"
+                                    },
+                                    {
+                                        label: "Brave",
+                                        key: "brave"
+                                    },
+                                    {
+                                        label: "Startpage",
+                                        key: "startpage"
+                                    }
+                                ]
+                                currentIndex: model.findIndex(function (e) {
+                                    return e.key === page.app.state.settings.search_engine
+                                })
+                                onActivated: page.app.act("settings", {
+                                    patch: {
+                                        search_engine: currentValue
+                                    }
+                                })
+                                Accessible.name: qsTranslate("OrielUI", "Domyślna wyszukiwarka")
+                                delegate: OrielListItem {
+                                    motionTheme: page.app.theme
+                                    required property int index
+                                    width: ListView.view.width
+                                    text: engine.textAt(index)
+                                    highlighted: engine.highlightedIndex === index
+                                }
                             }
                         }
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Zapisz")
-                            primary: true
-                            onClicked: page.saveHome()
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Rozpoczynanie przeglądania")
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Strona domowa")
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                TextField {
+                                    id: homePage
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 65
+                                    implicitHeight: 36
+                                    selectByMouse: true
+                                    color: page.app.theme.ink
+                                    selectionColor: page.app.theme.selectionFill
+                                    selectedTextColor: page.app.theme.selectionText
+                                    Accessible.name: qsTranslate("OrielUI", "Adres strony domowej")
+                                    onTextEdited: {
+                                        page.editProfile = page.app.state.active_profile
+                                        page.homeDirty = true
+                                    }
+                                    onAccepted: page.saveHome()
+                                    background: Rectangle {
+                                        radius: 7
+                                        color: page.app.theme.field
+                                        border.width: homePage.activeFocus ? 2 : 1
+                                        border.color: homePage.activeFocus ? page.app.theme.accent : page.app.theme.border
+                                    }
+                                    Binding {
+                                        target: homePage
+                                        property: "text"
+                                        value: page.app.state.settings.home_page || "oriel://newtab"
+                                        when: !page.homeDirty
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+                                ActionButton {
+                                    text: qsTranslate("OrielUI", "Zapisz")
+                                    primary: true
+                                    onClicked: page.saveHome()
+                                }
+                            }
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Przywracaj karty z ostatniej sesji")
+                                checked: page.app.state.settings.restore_session !== false
+                                onToggled: page.app.act("settings", {
+                                    patch: {
+                                        restore_session: checked
+                                    }
+                                })
+                            }
                         }
                     }
                 }
                 SectionCard {
                     id: privacySection
+                    objectName: "orielSettingsSection_3"
+                    visible: page.currentSection === 3
                     heading: qsTranslate("OrielUI", "Prywatność i logowanie")
                     glyph: "key"
                     description: qsTranslate("OrielUI", "Kontroluj historię i automatyczne uzupełnianie danych.")
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Zapisuj historię odwiedzanych stron")
-                        checked: page.app.state.settings.record_history !== false
-                        onToggled: page.app.act("settings", {
-                            patch: {
-                                record_history: checked
-                            }
-                        })
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Karty prywatne korzystają z oddzielnych danych w pamięci i nie trafiają do zapisanej historii ani sesji.")
-                    }
-                    ActionButton {
-                        text: qsTranslate("OrielUI", "Wyczyść historię…")
-                        onClicked: page.app.dialogs.clearHistory()
-                    }
-                    Rectangle {
+                    GridLayout {
                         Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: page.app.theme.divider
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Proponuj zapisywanie haseł po zalogowaniu")
-                        checked: page.app.offerPasswordsEnabled
-                        onToggled: page.app.offerPasswordsEnabled = checked
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Tylko zwykłe karty HTTPS. Wykrywa także formularze osadzone w ramkach. Każdy zapis lub zmiana wymaga zgody.")
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Automatycznie wypełniaj zapisane loginy i hasła")
-                        checked: page.app.autoFillEnabled
-                        onToggled: page.app.autoFillEnabled = checked
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Tylko w odblokowanym sejfie. Przy wielu kontach lub formularzu z innej domeny wybierz konto w powiadomieniu Oriela. Nie wysyła formularzy.")
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Historia przeglądania")
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Zapisuj historię odwiedzanych stron")
+                                checked: page.app.state.settings.record_history !== false
+                                onToggled: page.app.act("settings", {
+                                    patch: {
+                                        record_history: checked
+                                    }
+                                })
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Karty prywatne korzystają z oddzielnych danych w pamięci i nie trafiają do zapisanej historii ani sesji.")
+                            }
+                            ActionButton {
+                                text: qsTranslate("OrielUI", "Wyczyść historię…")
+                                onClicked: page.app.dialogs.clearHistory()
+                            }
+                        }
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Hasła i autouzupełnianie")
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Proponuj zapisywanie haseł po zalogowaniu")
+                                checked: page.app.offerPasswordsEnabled
+                                onToggled: page.app.offerPasswordsEnabled = checked
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Tylko zwykłe karty HTTPS. Wykrywa także formularze osadzone w ramkach. Każdy zapis lub zmiana wymaga zgody.")
+                            }
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Automatycznie wypełniaj zapisane loginy i hasła")
+                                checked: page.app.autoFillEnabled
+                                onToggled: page.app.autoFillEnabled = checked
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Tylko w odblokowanym sejfie. Przy wielu kontach lub formularzu z innej domeny wybierz konto w powiadomieniu Oriela. Nie wysyła formularzy.")
+                            }
+                        }
                     }
                 }
                 SectionCard {
                     id: shieldSection
+                    objectName: "orielSettingsSection_4"
+                    visible: page.currentSection === 4
                     heading: "Oriel Privacy Shield"
                     glyph: "shield"
                     description: qsTranslate("OrielUI", "Ochrona działa lokalnie, bez przesyłania historii do zewnętrznych usług.")
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Blokuj reklamy z listy znanych domen")
-                        checked: page.app.blockAds
-                        onToggled: page.app.blockAds = checked
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Blokuj znane trackery")
-                        checked: page.app.blockTrackers
-                        onToggled: page.app.blockTrackers = checked
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Ogranicz ujawnianie lokalnych adresów IP przez WebRTC")
-                        checked: page.app.limitFingerprint
-                        onToggled: page.app.limitFingerprint = checked
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Nawigacja, pobrania, czcionki i style omijają filtr domen. Odczyt Canvas pozostaje dostępny, aby dokumenty i grafika działały poprawnie. Ta ochrona nie zapewnia anonimowości.")
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Blokowanie zawartości")
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Blokuj reklamy z listy znanych domen")
+                                checked: page.app.blockAds
+                                onToggled: page.app.blockAds = checked
+                            }
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Blokuj znane trackery")
+                                checked: page.app.blockTrackers
+                                onToggled: page.app.blockTrackers = checked
+                            }
+                        }
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Dane sieciowe")
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Ogranicz ujawnianie lokalnych adresów IP przez WebRTC")
+                                checked: page.app.limitFingerprint
+                                onToggled: page.app.limitFingerprint = checked
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Nawigacja, pobrania, czcionki i style omijają filtr domen. Odczyt Canvas pozostaje dostępny, aby dokumenty i grafika działały poprawnie. Ta ochrona nie zapewnia anonimowości.")
+                            }
+                        }
                     }
                 }
                 SectionCard {
                     id: performanceSection
+                    objectName: "orielSettingsSection_5"
+                    visible: page.currentSection === 5
                     heading: qsTranslate("OrielUI", "Wydajność")
                     glyph: "moon"
                     description: qsTranslate("OrielUI", "Ogranicz pracę nieużywanych kart w tle.")
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Inteligentnie usypiaj karty")
-                        checked: page.app.smartSleep
-                        onToggled: page.app.smartSleep = checked
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Po dwóch minutach bezczynności przeglądarka może wstrzymać kartę, jeśli pozwala na to silnik. Widoczne strony, filmy PiP, dźwięk i aktywne pobrania są chronione. Karty nie są usuwane z pamięci.")
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Adaptacyjne zarządzanie pamięcią")
-                        checked: page.app.adaptiveMemory
-                        onToggled: page.app.adaptiveMemory = checked
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Przy presji pamięci zwalnia nieużywane zasoby interfejsu i przyspiesza Deep Sleep, jeśli jest włączony.")
-                    }
-                    SettingToggle {
-                        text: "Deep Sleep"
-                        enabled: page.app.smartSleep
-                        checked: page.app.deepSleep
-                        onToggled: page.app.deepSleep = checked
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Deep Sleep zwalnia pamięć nieużywanych kart po około 10 minutach lub wcześniej przy presji pamięci. Powrót do karty przeładuje stronę i może utracić niezapisany stan.")
-                    }
-                    SettingToggle {
-                        text: qsTranslate("OrielUI", "Odtwarzaj multimedia dopiero po interakcji")
-                        checked: page.app.siteMediaSaver
-                        onToggled: page.app.siteMediaSaver = checked
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Karty w tle")
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Inteligentnie usypiaj karty")
+                                checked: page.app.smartSleep
+                                onToggled: page.app.smartSleep = checked
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Po dwóch minutach bezczynności przeglądarka może wstrzymać kartę, jeśli pozwala na to silnik. Widoczne strony, filmy PiP, dźwięk i aktywne pobrania są chronione. Karty nie są usuwane z pamięci.")
+                            }
+                            SettingToggle {
+                                text: "Deep Sleep"
+                                enabled: page.app.smartSleep
+                                checked: page.app.deepSleep
+                                onToggled: page.app.deepSleep = checked
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Deep Sleep zwalnia pamięć nieużywanych kart po około 10 minutach lub wcześniej przy presji pamięci. Powrót do karty przeładuje stronę i może utracić niezapisany stan.")
+                            }
+                        }
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Zasoby i multimedia")
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Adaptacyjne zarządzanie pamięcią")
+                                checked: page.app.adaptiveMemory
+                                onToggled: page.app.adaptiveMemory = checked
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Przy presji pamięci zwalnia nieużywane zasoby interfejsu i przyspiesza Deep Sleep, jeśli jest włączony.")
+                            }
+                            SettingToggle {
+                                text: qsTranslate("OrielUI", "Odtwarzaj multimedia dopiero po interakcji")
+                                checked: page.app.siteMediaSaver
+                                onToggled: page.app.siteMediaSaver = checked
+                            }
+                        }
                     }
                 }
                 SectionCard {
                     id: downloadSection
+                    objectName: "orielSettingsSection_6"
+                    visible: page.currentSection === 6
                     heading: qsTranslate("OrielUI", "Pobieranie")
                     glyph: "download"
                     description: qsTranslate("OrielUI", "Miejsce zapisu pobieranych plików.")
-                    Rectangle {
+                    GridLayout {
                         Layout.fillWidth: true
-                        implicitHeight: folderPath.implicitHeight + 20
-                        color: page.app.theme.subtle
-                        radius: 7
-                        Text {
-                            id: folderPath
-                            x: 10
-                            y: 10
-                            width: parent.width - 20
-                            text: page.app.state.settings.download_directory || qsTranslate("OrielUI", "Systemowy folder Pobrane")
-                            textFormat: Text.PlainText
-                            color: page.app.theme.ink
-                            font.pixelSize: 13
-                            wrapMode: Text.WrapAnywhere
-                        }
-                    }
-                    ActionButton {
-                        text: qsTranslate("OrielUI", "Wybierz folder…")
-                        onClicked: page.app.dialogs.chooseDownloadFolder()
-                    }
-                    ActionButton {
-                        text: qsTranslate("OrielUI", "Przywróć domyślny")
-                        enabled: !!page.app.state.settings.download_directory
-                        onClicked: page.app.act("settings", {
-                            patch: {
-                                download_directory: ""
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Miejsce zapisu")
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: folderPath.implicitHeight + 20
+                                color: page.app.theme.subtle
+                                radius: 7
+                                Text {
+                                    id: folderPath
+                                    x: 10
+                                    y: 10
+                                    width: parent.width - 20
+                                    text: page.app.state.settings.download_directory || qsTranslate("OrielUI", "Systemowy folder Pobrane")
+                                    textFormat: Text.PlainText
+                                    color: page.app.theme.ink
+                                    font.pixelSize: 13
+                                    wrapMode: Text.WrapAnywhere
+                                }
                             }
-                        })
+                            ActionButton {
+                                text: qsTranslate("OrielUI", "Wybierz folder…")
+                                onClicked: page.app.dialogs.chooseDownloadFolder()
+                            }
+                            ActionButton {
+                                text: qsTranslate("OrielUI", "Przywróć domyślny")
+                                enabled: !!page.app.state.settings.download_directory
+                                onClicked: page.app.act("settings", {
+                                    patch: {
+                                        download_directory: ""
+                                    }
+                                })
+                            }
+                        }
                     }
                 }
                 SectionCard {
                     id: profilesSection
+                    objectName: "orielSettingsSection_7"
+                    visible: page.currentSection === 7
                     heading: qsTranslate("OrielUI", "Profile i przestrzenie")
                     glyph: "panes"
                     description: qsTranslate("OrielUI", "Rozdziel swoje zadania i dane przeglądania.")
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Aktywny profil: ") + page.app.profileName()
-                        textFormat: Text.PlainText
-                    }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Nazwa profilu")
-                    }
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        spacing: 8
-                        TextField {
-                            id: profileNameEdit
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 60
-                            implicitHeight: 36
-                            color: page.app.theme.ink
-                            selectByMouse: true
-                            maximumLength: 128
-                            selectionColor: page.app.theme.selectionFill
-                            selectedTextColor: page.app.theme.selectionText
-                            Accessible.name: qsTranslate("OrielUI", "Nazwa aktywnego profilu")
-                            onTextEdited: {
-                                page.profileNameTarget = page.app.state.active_profile
-                                page.profileNameDirty = true
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 20
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Tożsamość profilu")
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Aktywny profil: ") + page.app.profileName()
+                                textFormat: Text.PlainText
                             }
-                            onAccepted: page.saveProfileName()
-                            background: Rectangle {
-                                radius: 7
-                                color: page.app.theme.field
-                                border.width: profileNameEdit.activeFocus ? 2 : 1
-                                border.color: profileNameEdit.activeFocus ? page.app.theme.accent : page.app.theme.border
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Nazwa profilu")
                             }
-                            Binding {
-                                target: profileNameEdit
-                                property: "text"
-                                value: page.app.profileName()
-                                when: !page.profileNameDirty
-                                restoreMode: Binding.RestoreNone
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                TextField {
+                                    id: profileNameEdit
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 60
+                                    implicitHeight: 36
+                                    color: page.app.theme.ink
+                                    selectByMouse: true
+                                    maximumLength: 128
+                                    selectionColor: page.app.theme.selectionFill
+                                    selectedTextColor: page.app.theme.selectionText
+                                    Accessible.name: qsTranslate("OrielUI", "Nazwa aktywnego profilu")
+                                    onTextEdited: {
+                                        page.profileNameTarget = page.app.state.active_profile
+                                        page.profileNameDirty = true
+                                    }
+                                    onAccepted: page.saveProfileName()
+                                    background: Rectangle {
+                                        radius: 7
+                                        color: page.app.theme.field
+                                        border.width: profileNameEdit.activeFocus ? 2 : 1
+                                        border.color: profileNameEdit.activeFocus ? page.app.theme.accent : page.app.theme.border
+                                    }
+                                    Binding {
+                                        target: profileNameEdit
+                                        property: "text"
+                                        value: page.app.profileName()
+                                        when: !page.profileNameDirty
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+                                ActionButton {
+                                    text: qsTranslate("OrielUI", "Zapisz")
+                                    primary: true
+                                    enabled: page.profileNameDirty && !!profileNameEdit.text.trim()
+                                    onClicked: page.saveProfileName()
+                                }
+                            }
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Zdjęcie profilowe")
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                ProfileAvatar {
+                                    app: page.app
+                                    profileId: page.app.state.active_profile || ""
+                                    profileName: page.app.profileName()
+                                    Layout.preferredWidth: 48
+                                    Layout.preferredHeight: 48
+                                }
+                                ActionButton {
+                                    text: qsTranslate("OrielUI", "Wybierz…")
+                                    onClicked: appearanceEditor.choose("avatar")
+                                }
+                                ActionButton {
+                                    text: qsTranslate("OrielUI", "Usuń")
+                                    enabled: !!String(page.app.appearanceAsset(page.app.state.active_profile, "avatar"))
+                                    onClicked: appearanceEditor.resetAsset("avatar")
+                                }
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Nazwa i zdjęcie nie zmieniają identyfikatora profilu, historii, ciasteczek ani sejfu.")
                             }
                         }
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Zapisz")
-                            primary: true
-                            enabled: page.profileNameDirty && !!profileNameEdit.text.trim()
-                            onClicked: page.saveProfileName()
+                        SettingsGroup {
+                            theme: page.app.theme
+                            heading: qsTranslate("OrielUI", "Profile i przestrzenie")
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Przestrzeń: ") + page.app.spaceName()
+                            }
+                            ActionButton {
+                                text: qsTranslate("OrielUI", "Nowy profil…")
+                                onClicked: page.app.dialogs.createProfile()
+                            }
+                            ActionButton {
+                                text: qsTranslate("OrielUI", "Nowa przestrzeń…")
+                                onClicked: page.app.dialogs.createSpace()
+                            }
                         }
-                    }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Zdjęcie profilowe")
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-                        ProfileAvatar {
-                            app: page.app
-                            profileId: page.app.state.active_profile || ""
-                            profileName: page.app.profileName()
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
-                        }
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Wybierz…")
-                            onClicked: appearanceEditor.choose("avatar")
-                        }
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Usuń")
-                            enabled: !!String(page.app.appearanceAsset(page.app.state.active_profile, "avatar"))
-                            onClicked: appearanceEditor.resetAsset("avatar")
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                        }
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Nazwa i zdjęcie nie zmieniają identyfikatora profilu, historii, ciasteczek ani sejfu.")
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Przestrzeń: ") + page.app.spaceName()
-                    }
-                    ActionButton {
-                        text: qsTranslate("OrielUI", "Nowy profil…")
-                        onClicked: page.app.dialogs.createProfile()
-                    }
-                    ActionButton {
-                        text: qsTranslate("OrielUI", "Nowa przestrzeń…")
-                        onClicked: page.app.dialogs.createSpace()
                     }
                 }
                 Item {
@@ -1175,14 +1217,16 @@ Item {
 
     Popup {
         id: studioPopup
+        objectName: "orielCasementStudio"
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.max(1, Math.min(1040, parent ? parent.width - 28 : 1040))
-        height: Math.max(1, Math.min(760, parent ? parent.height - 28 : 760))
+        width: Math.max(1, Math.min(1580, parent ? parent.width - 24 : 1280))
+        height: Math.max(1, Math.min(980, parent ? parent.height - 24 : 820))
+        readonly property bool wideStudio: availableWidth >= 1120
         popupType: Popup.Item
         modal: true
         focus: true
-        padding: 18
+        padding: width >= 800 ? 20 : 12
         closePolicy: Popup.CloseOnEscape
         enter: PopupFade {
             motionTheme: page.app.theme
@@ -1200,55 +1244,54 @@ Item {
         palette.highlight: page.app.theme.selectionFill
         palette.highlightedText: page.app.theme.selectionText
         background: Rectangle {
-            color: page.app.theme.card
-            radius: 16
+            color: page.app.theme.paper
+            radius: 14
             border.color: page.app.theme.border
             border.width: 1
         }
         onClosed: {
-            if (colorPopup.visible)
-                colorPopup.close()
-            if (wallpaperPopup.visible)
-                wallpaperPopup.close()
+            frameColorPalette.cancelChoice()
+            colorHexEdit.dirty = false
         }
         contentItem: ColumnLayout {
-            spacing: 12
+            spacing: 14
             RowLayout {
                 Layout.fillWidth: true
-                Text {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: "Casement Studio"
-                    color: page.app.theme.ink
-                    font.pixelSize: 24
-                    font.weight: Font.DemiBold
-                    wrapMode: Text.Wrap
+                    spacing: 2
+                    Text {
+                        text: "Casement Studio"
+                        color: page.app.theme.ink
+                        font.pixelSize: 24
+                        font.weight: Font.DemiBold
+                    }
+                    SettingHint {
+                        text: qsTranslate("OrielUI", "Wybierz element z listy albo kliknij go w podglądzie.")
+                    }
                 }
-                IconButton {
-                    motionTheme: page.app.theme
-                    glyph: "close"
-                    label: qsTranslate("QPlatformTheme", "Close")
+                ActionButton {
+                    objectName: "orielStudioDone"
+                    text: qsTranslate("OrielUI", "Gotowe")
+                    primary: true
                     onClicked: studioPopup.close()
                 }
             }
-            Flickable {
-                id: studioScroll
+            GridLayout {
+                id: studioPresetBar
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: studioBody.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
-                }
+                columns: width >= 980 ? 3 : width >= 620 ? 2 : 1
+                columnSpacing: 20
+                rowSpacing: 10
                 ColumnLayout {
-                    id: studioBody
-                    width: Math.max(1, studioScroll.width - 12)
-                    spacing: 12
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 2
+                    spacing: 4
                     SettingLabel {
                         text: qsTranslate("OrielUI", "Kolekcja gradientowa")
                     }
                     SettingCombo {
+                        objectName: "orielStudioPreset"
                         Layout.fillWidth: true
                         textRole: "label"
                         valueRole: "key"
@@ -1277,90 +1320,42 @@ Item {
                         }
                         Accessible.name: qsTranslate("OrielUI", "Kolekcja gradientowa")
                     }
-                    Loader {
-                        id: replicaLoader
-                        objectName: "orielStudioReplicaLoader"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(300, Math.min(520, width * 0.57))
-                        // Keep the vector-only editor unloaded when the Studio is closed.
-                        active: studioPopup.visible
-                        sourceComponent: Component {
-                            CasementReplica {
-                                theme: page.app.theme
-                                labelFor: function (key) {
-                                    return page.orielTargetLabel(key)
-                                }
-                                onEditRequested: function (key) {
-                                    page.openColorEditor(key)
-                                }
-                            }
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-                        MockArea {
-                            targetKey: "accent"
-                            surfaceColor: page.app.theme.mixColor(page.app.theme.card, page.app.theme.ink, 0.40)
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 50
-                        }
-                        MockArea {
-                            targetKey: "tabText"
-                            surfaceColor: page.app.theme.mixColor(page.app.theme.card, page.app.theme.ink, 0.40)
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 50
-                        }
-                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 2
+                    spacing: 4
                     SettingLabel {
-                        text: "Casement Studio · " + qsTranslate("OrielUI", "Paleta kolorów")
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 34
-                        radius: 8
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop {
-                                position: 0
-                                color: page.app.theme.orielStudioSamples[0]
-                            }
-                            GradientStop {
-                                position: 0.25
-                                color: page.app.theme.orielStudioSamples[1]
-                            }
-                            GradientStop {
-                                position: 0.5
-                                color: page.app.theme.orielStudioSamples[2]
-                            }
-                            GradientStop {
-                                position: 0.75
-                                color: page.app.theme.orielStudioSamples[3]
-                            }
-                            GradientStop {
-                                position: 1
-                                color: page.app.theme.orielStudioSamples[4]
-                            }
-                        }
+                        text: qsTranslate("OrielUI", "Własna paleta gradientu")
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 5
+                        spacing: 6
                         Repeater {
                             model: 4
                             delegate: MockArea {
                                 required property int index
                                 targetKey: "studio" + index
-                                text: qsTranslate("OrielUI", "Kolor ") + (index + 1)
+                                text: String(index + 1)
+                                Accessible.name: qsTranslate("OrielUI", "Kolor ") + (index + 1)
                                 surfaceColor: page.app.theme.orielStudioPalette[index]
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 60
+                                Layout.preferredHeight: 40
                             }
                         }
                     }
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 2
+                    Layout.columnSpan: studioPresetBar.columns === 2 ? 2 : 1
+                    columns: studioPresetBar.columns === 2 ? 2 : 1
+                    columnSpacing: 8
+                    rowSpacing: 4
                     ActionButton {
                         text: qsTranslate("OrielUI", "Wyłącz wszystkie gradienty")
                         Layout.fillWidth: true
+                        implicitHeight: 30
                         enabled: !!page.app.theme.orielGradientPalette && page.app.theme.orielGradientLocations.some(function (key) {
                             return page.app.theme.orielGradientSelected(key)
                         })
@@ -1369,6 +1364,7 @@ Item {
                     ActionButton {
                         text: qsTranslate("OrielUI", "Resetuj wszystkie kolory pasków")
                         Layout.fillWidth: true
+                        implicitHeight: 30
                         onClicked: {
                             for (const target of ["tabs", "active", "toolbar", "address"])
                                 page.app.orielSetChromeOverride(target, "")
@@ -1376,691 +1372,723 @@ Item {
                     }
                 }
             }
-        }
-    }
-    Popup {
-        id: colorPopup
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        z: 2
-        width: Math.max(1, Math.min(560, parent ? parent.width - 30 : 560))
-        height: Math.max(1, Math.min(680, parent ? parent.height - 30 : 680))
-        popupType: Popup.Item
-        modal: true
-        focus: true
-        padding: 18
-        closePolicy: Popup.CloseOnEscape
-        onOpened: {
-            colorHexEdit.dirty = false
-            frameColorPalette.syncFromShell()
-            colorScroll.contentY = 0
-        }
-        onAboutToHide: {
-            frameColorPalette.cancelChoice()
-            colorHexEdit.dirty = false
-        }
-        palette.window: page.app.theme.card
-        palette.windowText: page.app.theme.ink
-        palette.text: page.app.theme.ink
-        palette.base: page.app.theme.field
-        palette.highlight: page.app.theme.selectionFill
-        palette.highlightedText: page.app.theme.selectionText
-        background: Rectangle {
-            color: page.app.theme.card
-            radius: 14
-            border.color: page.app.theme.border
-            border.width: 1
-        }
-        contentItem: ColumnLayout {
-            spacing: 12
-            RowLayout {
+            SettingCombo {
+                objectName: "orielStudioCompactSurface"
                 Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: page.orielTargetLabel(page.orielColorTarget)
-                    color: page.app.theme.ink
-                    font.pixelSize: 19
-                    font.weight: Font.DemiBold
-                    wrapMode: Text.Wrap
-                }
-                IconButton {
-                    motionTheme: page.app.theme
-                    glyph: "close"
-                    label: qsTranslate("QPlatformTheme", "Close")
-                    onClicked: colorPopup.close()
+                visible: !studioPopup.wideStudio
+                model: page.studioTargets.map(function (key) {
+                    return page.orielTargetLabel(key)
+                })
+                currentIndex: page.studioTargets.indexOf(page.orielColorTarget)
+                displayText: page.orielTargetLabel(page.orielColorTarget)
+                Accessible.name: qsTranslate("OrielUI", "Edytowany element")
+                onActivated: function (index) {
+                    page.openColorEditor(page.studioTargets[index])
                 }
             }
-            Flickable {
-                id: colorScroll
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: page.app.theme.divider
+            }
+            RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: colorBody.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
+                spacing: 20
+                CasementSurfaceList {
+                    Layout.preferredWidth: 200
+                    Layout.fillHeight: true
+                    visible: studioPopup.wideStudio
+                    theme: page.app.theme
+                    selectedTarget: page.orielColorTarget
+                    labelFor: function (key) {
+                        return page.orielTargetLabel(key)
+                    }
+                    colorFor: function (key) {
+                        return page.orielTargetColor(key)
+                    }
+                    onTargetSelected: function (key) {
+                        page.openColorEditor(key)
+                    }
                 }
-                ColumnLayout {
-                    id: colorBody
-                    width: Math.max(1, colorScroll.width - 12)
-                    spacing: 10
-                    Flow {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: implicitHeight
-                        spacing: 8
-                        Repeater {
-                            model: ["#202020", "#192D49", "#44576C", "#214C49", "#324B39", "#4D365C", "#673A48", "#A55E44", "#E9DFC8", "#C5CBD4"]
-                            delegate: Button {
-                                id: swatch
-                                required property string modelData
-                                readonly property bool chosen: page.app.orielChromeOverride(page.orielColorTarget).toUpperCase() === modelData
-                                width: 34
-                                height: 34
-                                padding: 4
-                                hoverEnabled: true
-                                Accessible.name: qsTranslate("OrielUI", "Kolor ") + modelData
-                                ToolTip.visible: hovered && !down
-                                ToolTip.text: modelData
-                                onClicked: {
-                                    colorHexEdit.dirty = false
-                                    page.orielApplyTargetColor(modelData)
-                                }
-                                background: Rectangle {
-                                    radius: 9
-                                    color: page.app.theme.card
-                                    border.width: swatch.chosen || swatch.visualFocus ? 2 : 1
-                                    border.color: swatch.chosen || swatch.visualFocus || swatch.hovered ? page.app.theme.accent : page.app.theme.border
-                                }
-                                contentItem: Rectangle {
-                                    color: swatch.modelData
-                                    radius: 6
-                                    Icon {
-                                        visible: swatch.chosen
-                                        name: "check"
-                                        width: 15
-                                        height: 15
-                                        anchors.centerIn: parent
-                                        tint: page.app.theme.readableOn(Qt.rgba(1, 1, 1, 1), parent.color)
-                                    }
-                                }
-                            }
-                        }
+                Flickable {
+                    id: studioScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: width
+                    contentHeight: studioBody.implicitHeight
+                    clip: true
+                    acceptedButtons: Qt.NoButton
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
                     }
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Wybierz własny kolor")
-                    }
-                    Item {
-                        id: frameColorPalette
-                        Layout.fillWidth: true
-                        implicitHeight: paletteLayout.implicitHeight
-                        property real hue: 0.6
-                        property real saturation: 0.5
-                        property real brightness: 0.5
-                        property string editing: ""
-                        property string savedPreview: ""
-                        readonly property color chosenColor: Qt.hsva(hue, saturation, brightness, 1)
-                        function clampChannel(n) {
-                            return Math.max(0, Math.min(1, n))
-                        }
-                        function syncFromShell() {
-                            if (editing)
-                                return
-                            const c = page.orielTargetColor()
-                            if (c.hsvHue >= 0)
-                                hue = c.hsvHue
-                            saturation = c.hsvSaturation
-                            brightness = c.hsvValue
-                        }
-                        function beginChoice(owner) {
-                            if (editing === owner)
-                                return
-                            if (editing)
-                                cancelChoice()
-                            syncFromShell()
-                            savedPreview = page.app.frameColorPreview
-                            colorHexEdit.dirty = false
-                            editing = owner
-                        }
-                        function flushPreview() {
-                            previewClock.stop()
-                            if (!editing)
-                                return
-                            const hex = page.app.theme.colorHex(chosenColor)
-                            const studioIndex = page.app.orielStudioIndex(page.orielColorTarget)
-                            if (studioIndex >= 0) {
-                                page.app.orielSetStudioColor(studioIndex, hex, true)
-                            } else if (page.orielColorTarget === "frame") {
-                                if (page.app.frameColorPreview !== hex)
-                                    page.app.frameColorPreview = hex
-                            } else {
-                                page.app.orielPreviewTarget = page.orielColorTarget
-                                page.app.orielPreviewColor = hex
-                            }
-                        }
-                        function queuePreview() {
-                            if (editing && !previewClock.running)
-                                previewClock.start()
-                        }
-                        function chooseAt(x, y) {
-                            saturation = clampChannel(x / Math.max(1, colorPlane.width))
-                            brightness = 1 - clampChannel(y / Math.max(1, colorPlane.height))
-                            queuePreview()
-                        }
-                        function finishChoice() {
-                            if (!editing)
-                                return
-                            previewClock.stop()
-                            const hex = page.app.theme.colorHex(chosenColor)
-                            page.orielApplyTargetColor(hex)
-                            editing = ""
-                            savedPreview = ""
-                            syncFromShell()
-                        }
-                        function cancelChoice() {
-                            if (!editing)
-                                return
-                            previewClock.stop()
-                            page.app.frameColorPreview = savedPreview
-                            page.app.orielStudioPreview = ""
-                            page.app.orielClearChromePreview()
-                            editing = ""
-                            savedPreview = ""
-                            syncFromShell()
-                        }
-                        Component.onCompleted: syncFromShell()
-                        Connections {
-                            target: page.app.theme
-                            function onShellChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielStudioPaletteChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielTabsColorChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielActiveTabColorChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielToolbarColorChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielAddressColorChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielHomeColorChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielAccentSeedChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onOrielTabTextSeedChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                            function onWallpaperShadeChanged() {
-                                frameColorPalette.syncFromShell()
-                            }
-                        }
-                        Timer {
-                            id: previewClock
-                            interval: 16
-                            repeat: false
-                            onTriggered: frameColorPalette.flushPreview()
-                        }
+                    GridLayout {
+                        id: studioBody
+                        width: Math.max(1, studioScroll.width - 12)
+                        columns: width >= 720 ? 2 : 1
+                        columnSpacing: 20
+                        rowSpacing: 16
                         ColumnLayout {
-                            id: paletteLayout
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            spacing: 9
-                            Rectangle {
-                                id: colorPlane
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: Math.max(180, Math.min(290, colorPopup.availableHeight * 0.38))
-                                radius: 8
-                                clip: true
-                                activeFocusOnTab: true
-                                Accessible.role: Accessible.Slider
-                                Accessible.name: qsTranslate("OrielUI", "Nasycenie i jasność wybranego koloru")
-                                Accessible.description: qsTranslate("OrielUI", "Strzałki w lewo i prawo zmieniają nasycenie, w górę i dół jasność.")
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop {
-                                        position: 0
-                                        color: "white"
-                                    }
-                                    GradientStop {
-                                        position: 1
-                                        color: Qt.hsva(frameColorPalette.hue, 1, 1, 1)
-                                    }
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: parent.radius
-                                    gradient: Gradient {
-                                        GradientStop {
-                                            position: 0
-                                            color: "#00000000"
-                                        }
-                                        GradientStop {
-                                            position: 1
-                                            color: "#FF000000"
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    x: frameColorPalette.saturation * colorPlane.width - width / 2
-                                    y: (1 - frameColorPalette.brightness) * colorPlane.height - height / 2
-                                    width: 15
-                                    height: 15
-                                    radius: 8
-                                    color: frameColorPalette.chosenColor
-                                    border.width: 2
-                                    border.color: "white"
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.margins: 2
-                                        radius: 5
-                                        color: "transparent"
-                                        border.width: 1
-                                        border.color: "#99000000"
-                                    }
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: parent.radius
-                                    color: "transparent"
-                                    border.width: colorPlane.activeFocus ? 2 : 1
-                                    border.color: colorPlane.activeFocus ? page.app.theme.accent : page.app.theme.border
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    acceptedButtons: Qt.LeftButton
-                                    preventStealing: true
-                                    cursorShape: Qt.CrossCursor
-                                    onPressed: function (mouse) {
-                                        colorPlane.forceActiveFocus()
-                                        frameColorPalette.beginChoice("plane")
-                                        frameColorPalette.chooseAt(mouse.x, mouse.y)
-                                    }
-                                    onPositionChanged: function (mouse) {
-                                        if (pressed && frameColorPalette.editing === "plane")
-                                            frameColorPalette.chooseAt(mouse.x, mouse.y)
-                                    }
-                                    onReleased: function (mouse) {
-                                        if (frameColorPalette.editing !== "plane")
-                                            return
-                                        frameColorPalette.chooseAt(mouse.x, mouse.y)
-                                        frameColorPalette.finishChoice()
-                                    }
-                                    onCanceled: if (frameColorPalette.editing === "plane")
-                                        frameColorPalette.cancelChoice()
-                                }
-                                Keys.onPressed: function (event) {
-                                    if (event.key === Qt.Key_Escape && frameColorPalette.editing) {
-                                        frameColorPalette.cancelChoice()
-                                        event.accepted = true
-                                        return
-                                    }
-                                    if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].indexOf(event.key) < 0)
-                                        return
-                                    frameColorPalette.beginChoice("keyboard")
-                                    const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.02
-                                    if (event.key === Qt.Key_Left)
-                                        frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation - step)
-                                    if (event.key === Qt.Key_Right)
-                                        frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation + step)
-                                    if (event.key === Qt.Key_Up)
-                                        frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness + step)
-                                    if (event.key === Qt.Key_Down)
-                                        frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness - step)
-                                    frameColorPalette.finishChoice()
-                                    event.accepted = true
-                                }
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            Layout.alignment: Qt.AlignTop
+                            spacing: 10
+                            SettingLabel {
+                                text: qsTranslate("OrielUI", "Podgląd na żywo")
                             }
-                            Slider {
-                                id: hueSlider
+                            Loader {
+                                id: replicaLoader
+                                objectName: "orielStudioReplicaLoader"
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 29
-                                from: 0
-                                to: 1
-                                stepSize: 0.005
-                                live: true
-                                leftPadding: 8
-                                rightPadding: 8
-                                Accessible.name: qsTranslate("OrielUI", "Odcień wybranego koloru")
-                                Binding {
-                                    target: hueSlider
-                                    property: "value"
-                                    value: frameColorPalette.hue
-                                    when: !hueSlider.pressed
-                                    restoreMode: Binding.RestoreNone
-                                }
-                                onPressedChanged: {
-                                    if (pressed)
-                                        frameColorPalette.beginChoice("hue")
-                                    else if (frameColorPalette.editing === "hue") {
-                                        frameColorPalette.hue = frameColorPalette.clampChannel(value)
-                                        frameColorPalette.finishChoice()
-                                    }
-                                }
-                                onMoved: {
-                                    if (pressed) {
-                                        frameColorPalette.beginChoice("hue")
-                                        frameColorPalette.hue = frameColorPalette.clampChannel(value)
-                                        frameColorPalette.queuePreview()
-                                    } else {
-                                        const chosenHue = value
-                                        frameColorPalette.beginChoice("keyboard")
-                                        frameColorPalette.hue = frameColorPalette.clampChannel(chosenHue)
-                                        frameColorPalette.finishChoice()
-                                    }
-                                }
-                                Keys.onEscapePressed: if (frameColorPalette.editing === "hue")
-                                    frameColorPalette.cancelChoice()
-                                background: Rectangle {
-                                    x: hueSlider.leftPadding
-                                    y: (hueSlider.height - height) / 2
-                                    width: hueSlider.availableWidth
-                                    height: 12
-                                    radius: 6
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop {
-                                            position: 0
-                                            color: "#FF0000"
+                                Layout.preferredHeight: studioBody.columns === 1 ? Math.max(170, Math.min(240, width * 0.40)) : Math.max(220, Math.min(480, width * 0.64))
+                                active: studioPopup.visible
+                                sourceComponent: Component {
+                                    CasementReplica {
+                                        theme: page.app.theme
+                                        selectedTarget: page.orielColorTarget
+                                        wallpaperSource: page.studioWallpaper
+                                        labelFor: function (key) {
+                                            return page.orielTargetLabel(key)
                                         }
-                                        GradientStop {
-                                            position: 1 / 6
-                                            color: "#FFFF00"
+                                        onEditRequested: function (key) {
+                                            page.openColorEditor(key)
                                         }
-                                        GradientStop {
-                                            position: 2 / 6
-                                            color: "#00FF00"
-                                        }
-                                        GradientStop {
-                                            position: 3 / 6
-                                            color: "#00FFFF"
-                                        }
-                                        GradientStop {
-                                            position: 4 / 6
-                                            color: "#0000FF"
-                                        }
-                                        GradientStop {
-                                            position: 5 / 6
-                                            color: "#FF00FF"
-                                        }
-                                        GradientStop {
-                                            position: 1
-                                            color: "#FF0000"
-                                        }
-                                    }
-                                }
-                                handle: Rectangle {
-                                    x: hueSlider.leftPadding + hueSlider.visualPosition * (hueSlider.availableWidth - width)
-                                    y: (hueSlider.height - height) / 2
-                                    width: 16
-                                    height: 24
-                                    radius: 7
-                                    color: Qt.hsva(frameColorPalette.hue, 1, 1, 1)
-                                    border.width: hueSlider.activeFocus ? 3 : 2
-                                    border.color: "white"
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.margins: 2
-                                        radius: 5
-                                        color: "transparent"
-                                        border.width: 1
-                                        border.color: "#88000000"
                                     }
                                 }
                             }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                Rectangle {
-                                    Layout.preferredWidth: 29
-                                    Layout.preferredHeight: 29
-                                    radius: 7
-                                    color: page.orielTargetColor()
-                                    border.color: page.app.theme.border
+                            SettingHint {
+                                text: qsTranslate("OrielUI", "Kolory i tapeta odpowiadają bieżącemu wyglądowi przeglądarki.")
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 2
+                            Layout.preferredHeight: studioBody.columns === 2 ? Math.max(400, studioScroll.height) : (page.orielColorTarget === "wallpaper" ? wallpaperBody.implicitHeight : colorBody.implicitHeight) + 100
+                            color: page.app.theme.card
+                            radius: 10
+                            border.color: page.app.theme.border
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 10
+                                Text {
+                                    text: qsTranslate("OrielUI", "Edytowany element")
+                                    color: page.app.theme.muted
+                                    font.pixelSize: 12
                                 }
-                                TextField {
-                                    id: colorHexEdit
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    property bool dirty: false
-                                    function commit() {
-                                        if (!/^#[0-9a-fA-F]{6}$/.test(text))
-                                            return
-                                        page.orielApplyTargetColor(text)
-                                        dirty = false
-                                        frameColorPalette.syncFromShell()
-                                    }
-                                    implicitHeight: 36
-                                    maximumLength: 7
-                                    selectByMouse: true
-                                    Accessible.name: qsTranslate("OrielUI", "Wybrany kolor") + " · HEX"
-                                    placeholderText: "#RRGGBB"
-                                    color: page.app.theme.ink
-                                    Binding {
-                                        target: colorHexEdit
-                                        property: "text"
-                                        value: page.app.theme.colorHex(page.orielTargetColor())
-                                        when: !colorHexEdit.dirty
-                                        restoreMode: Binding.RestoreNone
-                                    }
-                                    onTextEdited: dirty = true
-                                    onAccepted: commit()
-                                    background: Rectangle {
+                                    spacing: 10
+                                    Rectangle {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        color: page.orielTargetColor()
                                         radius: 7
-                                        color: page.app.theme.field
-                                        border.width: colorHexEdit.activeFocus ? 2 : 1
-                                        border.color: colorHexEdit.activeFocus ? page.app.theme.accent : page.app.theme.border
+                                        border.color: page.app.theme.border
+                                    }
+                                    Text {
+                                        objectName: "orielStudioInspectorHeading"
+                                        Layout.fillWidth: true
+                                        text: page.orielTargetLabel(page.orielColorTarget)
+                                        color: page.app.theme.ink
+                                        font.pixelSize: 18
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.WordWrap
                                     }
                                 }
-                                ActionButton {
-                                    text: qsTranslate("OrielUI", "Zapisz")
-                                    enabled: colorHexEdit.dirty && /^#[0-9a-fA-F]{6}$/.test(colorHexEdit.text)
-                                    onClicked: colorHexEdit.commit()
+                                Flickable {
+                                    id: colorScroll
+                                    objectName: "orielStudioColorEditor"
+                                    visible: page.orielColorTarget !== "wallpaper"
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: colorBody.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar {
+                                        policy: ScrollBar.AsNeeded
+                                    }
+                                    ColumnLayout {
+                                        id: colorBody
+                                        width: Math.max(1, colorScroll.width - 12)
+                                        spacing: 10
+                                        SettingToggle {
+                                            id: shadeToggle
+                                            objectName: "orielShadeToggle"
+                                            visible: page.orielColorTarget === "shade"
+                                            text: qsTranslate("OrielUI", "Przyciemnienie tapety")
+                                            checked: page.app.orielShadeEnabled
+                                            onToggled: page.app.orielShadeEnabled = checked
+                                        }
+                                        SettingLabel {
+                                            visible: shadeToggle.visible
+                                            text: qsTranslate("OrielUI", "Intensywność: ") + Math.round(shadeStrength.value * 100) + "%"
+                                        }
+                                        Slider {
+                                            id: shadeStrength
+                                            objectName: "orielShadeStrength"
+                                            visible: shadeToggle.visible
+                                            enabled: shadeToggle.checked
+                                            Layout.fillWidth: true
+                                            from: 0
+                                            to: 1
+                                            stepSize: 0.01
+                                            value: page.app.orielShadeOpacity
+                                            onMoved: page.app.orielShadeOpacity = value
+                                            Accessible.name: qsTranslate("OrielUI", "Intensywność: ") + qsTranslate("OrielUI", "Przyciemnienie tapety")
+                                            palette.highlight: page.app.theme.primary
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: implicitHeight
+                                            spacing: 6
+                                            Repeater {
+                                                model: ["#202020", "#192D49", "#44576C", "#214C49", "#324B39", "#4D365C", "#673A48", "#A55E44", "#E9DFC8", "#C5CBD4"]
+                                                delegate: Button {
+                                                    id: swatch
+                                                    required property string modelData
+                                                    readonly property bool chosen: page.app.orielChromeOverride(page.orielColorTarget).toUpperCase() === modelData
+                                                    width: 28
+                                                    height: 28
+                                                    padding: 4
+                                                    hoverEnabled: true
+                                                    Accessible.name: qsTranslate("OrielUI", "Kolor ") + modelData
+                                                    ToolTip.visible: hovered && !down
+                                                    ToolTip.text: modelData
+                                                    onClicked: {
+                                                        colorHexEdit.dirty = false
+                                                        page.orielApplyTargetColor(modelData)
+                                                    }
+                                                    background: Rectangle {
+                                                        radius: 9
+                                                        color: page.app.theme.card
+                                                        border.width: swatch.chosen || swatch.visualFocus ? 2 : 1
+                                                        border.color: swatch.chosen || swatch.visualFocus || swatch.hovered ? page.app.theme.accent : page.app.theme.border
+                                                    }
+                                                    contentItem: Rectangle {
+                                                        color: swatch.modelData
+                                                        radius: 6
+                                                        Icon {
+                                                            visible: swatch.chosen
+                                                            name: "check"
+                                                            width: 15
+                                                            height: 15
+                                                            anchors.centerIn: parent
+                                                            tint: page.app.theme.readableOn(Qt.rgba(1, 1, 1, 1), parent.color)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        SettingLabel {
+                                            text: qsTranslate("OrielUI", "Wybierz własny kolor")
+                                        }
+                                        Item {
+                                            id: frameColorPalette
+                                            Layout.fillWidth: true
+                                            implicitHeight: paletteLayout.implicitHeight
+                                            property real hue: 0.6
+                                            property real saturation: 0.5
+                                            property real brightness: 0.5
+                                            property string editing: ""
+                                            property string savedPreview: ""
+                                            readonly property color chosenColor: Qt.hsva(hue, saturation, brightness, 1)
+                                            function clampChannel(n) {
+                                                return Math.max(0, Math.min(1, n))
+                                            }
+                                            function syncFromShell() {
+                                                if (editing)
+                                                    return
+                                                const c = page.orielTargetColor()
+                                                if (c.hsvHue >= 0)
+                                                    hue = c.hsvHue
+                                                saturation = c.hsvSaturation
+                                                brightness = c.hsvValue
+                                            }
+                                            function beginChoice(owner) {
+                                                if (editing === owner)
+                                                    return
+                                                if (editing)
+                                                    cancelChoice()
+                                                syncFromShell()
+                                                savedPreview = page.app.frameColorPreview
+                                                colorHexEdit.dirty = false
+                                                editing = owner
+                                            }
+                                            function flushPreview() {
+                                                previewClock.stop()
+                                                if (!editing)
+                                                    return
+                                                const hex = page.app.theme.colorHex(chosenColor)
+                                                const studioIndex = page.app.orielStudioIndex(page.orielColorTarget)
+                                                if (studioIndex >= 0) {
+                                                    page.app.orielSetStudioColor(studioIndex, hex, true)
+                                                } else if (page.orielColorTarget === "frame") {
+                                                    if (page.app.frameColorPreview !== hex)
+                                                        page.app.frameColorPreview = hex
+                                                } else {
+                                                    page.app.orielPreviewTarget = page.orielColorTarget
+                                                    page.app.orielPreviewColor = hex
+                                                }
+                                            }
+                                            function queuePreview() {
+                                                if (editing && !previewClock.running)
+                                                    previewClock.start()
+                                            }
+                                            function chooseAt(x, y) {
+                                                saturation = clampChannel(x / Math.max(1, colorPlane.width))
+                                                brightness = 1 - clampChannel(y / Math.max(1, colorPlane.height))
+                                                queuePreview()
+                                            }
+                                            function finishChoice() {
+                                                if (!editing)
+                                                    return
+                                                previewClock.stop()
+                                                const hex = page.app.theme.colorHex(chosenColor)
+                                                page.orielApplyTargetColor(hex)
+                                                editing = ""
+                                                savedPreview = ""
+                                                syncFromShell()
+                                            }
+                                            function cancelChoice() {
+                                                if (!editing)
+                                                    return
+                                                previewClock.stop()
+                                                page.app.frameColorPreview = savedPreview
+                                                page.app.orielStudioPreview = ""
+                                                page.app.orielClearChromePreview()
+                                                editing = ""
+                                                savedPreview = ""
+                                                syncFromShell()
+                                            }
+                                            Component.onCompleted: syncFromShell()
+                                            Connections {
+                                                target: page.app.theme
+                                                function onShellChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielStudioPaletteChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielTabsColorChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielActiveTabColorChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielToolbarColorChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielAddressColorChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielHomeColorChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielAccentSeedChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onOrielTabTextSeedChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                                function onWallpaperShadeChanged() {
+                                                    frameColorPalette.syncFromShell()
+                                                }
+                                            }
+                                            Timer {
+                                                id: previewClock
+                                                interval: 16
+                                                repeat: false
+                                                onTriggered: frameColorPalette.flushPreview()
+                                            }
+                                            ColumnLayout {
+                                                id: paletteLayout
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                spacing: 9
+                                                Rectangle {
+                                                    id: colorPlane
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: Math.max(150, Math.min(240, colorScroll.width * 0.56, studioBody.columns === 2 ? studioScroll.height - 350 : 240))
+                                                    radius: 8
+                                                    clip: true
+                                                    activeFocusOnTab: true
+                                                    Accessible.role: Accessible.Slider
+                                                    Accessible.name: qsTranslate("OrielUI", "Nasycenie i jasność wybranego koloru")
+                                                    Accessible.description: qsTranslate("OrielUI", "Strzałki w lewo i prawo zmieniają nasycenie, w górę i dół jasność.")
+                                                    gradient: Gradient {
+                                                        orientation: Gradient.Horizontal
+                                                        GradientStop {
+                                                            position: 0
+                                                            color: "white"
+                                                        }
+                                                        GradientStop {
+                                                            position: 1
+                                                            color: Qt.hsva(frameColorPalette.hue, 1, 1, 1)
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        anchors.fill: parent
+                                                        radius: parent.radius
+                                                        gradient: Gradient {
+                                                            GradientStop {
+                                                                position: 0
+                                                                color: "#00000000"
+                                                            }
+                                                            GradientStop {
+                                                                position: 1
+                                                                color: "#FF000000"
+                                                            }
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        x: frameColorPalette.saturation * colorPlane.width - width / 2
+                                                        y: (1 - frameColorPalette.brightness) * colorPlane.height - height / 2
+                                                        width: 15
+                                                        height: 15
+                                                        radius: 8
+                                                        color: frameColorPalette.chosenColor
+                                                        border.width: 2
+                                                        border.color: "white"
+                                                        Rectangle {
+                                                            anchors.fill: parent
+                                                            anchors.margins: 2
+                                                            radius: 5
+                                                            color: "transparent"
+                                                            border.width: 1
+                                                            border.color: "#99000000"
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        anchors.fill: parent
+                                                        radius: parent.radius
+                                                        color: "transparent"
+                                                        border.width: colorPlane.activeFocus ? 2 : 1
+                                                        border.color: colorPlane.activeFocus ? page.app.theme.accent : page.app.theme.border
+                                                    }
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        acceptedButtons: Qt.LeftButton
+                                                        preventStealing: true
+                                                        cursorShape: Qt.CrossCursor
+                                                        onPressed: function (mouse) {
+                                                            colorPlane.forceActiveFocus()
+                                                            frameColorPalette.beginChoice("plane")
+                                                            frameColorPalette.chooseAt(mouse.x, mouse.y)
+                                                        }
+                                                        onPositionChanged: function (mouse) {
+                                                            if (pressed && frameColorPalette.editing === "plane")
+                                                                frameColorPalette.chooseAt(mouse.x, mouse.y)
+                                                        }
+                                                        onReleased: function (mouse) {
+                                                            if (frameColorPalette.editing !== "plane")
+                                                                return
+                                                            frameColorPalette.chooseAt(mouse.x, mouse.y)
+                                                            frameColorPalette.finishChoice()
+                                                        }
+                                                        onCanceled: if (frameColorPalette.editing === "plane")
+                                                            frameColorPalette.cancelChoice()
+                                                    }
+                                                    Keys.onPressed: function (event) {
+                                                        if (event.key === Qt.Key_Escape && frameColorPalette.editing) {
+                                                            frameColorPalette.cancelChoice()
+                                                            event.accepted = true
+                                                            return
+                                                        }
+                                                        if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].indexOf(event.key) < 0)
+                                                            return
+                                                        frameColorPalette.beginChoice("keyboard")
+                                                        const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.02
+                                                        if (event.key === Qt.Key_Left)
+                                                            frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation - step)
+                                                        if (event.key === Qt.Key_Right)
+                                                            frameColorPalette.saturation = frameColorPalette.clampChannel(frameColorPalette.saturation + step)
+                                                        if (event.key === Qt.Key_Up)
+                                                            frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness + step)
+                                                        if (event.key === Qt.Key_Down)
+                                                            frameColorPalette.brightness = frameColorPalette.clampChannel(frameColorPalette.brightness - step)
+                                                        frameColorPalette.finishChoice()
+                                                        event.accepted = true
+                                                    }
+                                                }
+                                                Slider {
+                                                    id: hueSlider
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 29
+                                                    from: 0
+                                                    to: 1
+                                                    stepSize: 0.005
+                                                    live: true
+                                                    leftPadding: 8
+                                                    rightPadding: 8
+                                                    Accessible.name: qsTranslate("OrielUI", "Odcień wybranego koloru")
+                                                    Binding {
+                                                        target: hueSlider
+                                                        property: "value"
+                                                        value: frameColorPalette.hue
+                                                        when: !hueSlider.pressed
+                                                        restoreMode: Binding.RestoreNone
+                                                    }
+                                                    onPressedChanged: {
+                                                        if (pressed)
+                                                            frameColorPalette.beginChoice("hue")
+                                                        else if (frameColorPalette.editing === "hue") {
+                                                            frameColorPalette.hue = frameColorPalette.clampChannel(value)
+                                                            frameColorPalette.finishChoice()
+                                                        }
+                                                    }
+                                                    onMoved: {
+                                                        if (pressed) {
+                                                            frameColorPalette.beginChoice("hue")
+                                                            frameColorPalette.hue = frameColorPalette.clampChannel(value)
+                                                            frameColorPalette.queuePreview()
+                                                        } else {
+                                                            const chosenHue = value
+                                                            frameColorPalette.beginChoice("keyboard")
+                                                            frameColorPalette.hue = frameColorPalette.clampChannel(chosenHue)
+                                                            frameColorPalette.finishChoice()
+                                                        }
+                                                    }
+                                                    Keys.onEscapePressed: if (frameColorPalette.editing === "hue")
+                                                        frameColorPalette.cancelChoice()
+                                                    background: Rectangle {
+                                                        x: hueSlider.leftPadding
+                                                        y: (hueSlider.height - height) / 2
+                                                        width: hueSlider.availableWidth
+                                                        height: 12
+                                                        radius: 6
+                                                        gradient: Gradient {
+                                                            orientation: Gradient.Horizontal
+                                                            GradientStop {
+                                                                position: 0
+                                                                color: "#FF0000"
+                                                            }
+                                                            GradientStop {
+                                                                position: 1 / 6
+                                                                color: "#FFFF00"
+                                                            }
+                                                            GradientStop {
+                                                                position: 2 / 6
+                                                                color: "#00FF00"
+                                                            }
+                                                            GradientStop {
+                                                                position: 3 / 6
+                                                                color: "#00FFFF"
+                                                            }
+                                                            GradientStop {
+                                                                position: 4 / 6
+                                                                color: "#0000FF"
+                                                            }
+                                                            GradientStop {
+                                                                position: 5 / 6
+                                                                color: "#FF00FF"
+                                                            }
+                                                            GradientStop {
+                                                                position: 1
+                                                                color: "#FF0000"
+                                                            }
+                                                        }
+                                                    }
+                                                    handle: Rectangle {
+                                                        x: hueSlider.leftPadding + hueSlider.visualPosition * (hueSlider.availableWidth - width)
+                                                        y: (hueSlider.height - height) / 2
+                                                        width: 16
+                                                        height: 24
+                                                        radius: 7
+                                                        color: Qt.hsva(frameColorPalette.hue, 1, 1, 1)
+                                                        border.width: hueSlider.activeFocus ? 3 : 2
+                                                        border.color: "white"
+                                                        Rectangle {
+                                                            anchors.fill: parent
+                                                            anchors.margins: 2
+                                                            radius: 5
+                                                            color: "transparent"
+                                                            border.width: 1
+                                                            border.color: "#88000000"
+                                                        }
+                                                    }
+                                                }
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 29
+                                                        Layout.preferredHeight: 29
+                                                        radius: 7
+                                                        color: page.orielTargetColor()
+                                                        border.color: page.app.theme.border
+                                                    }
+                                                    TextField {
+                                                        id: colorHexEdit
+                                                        Layout.fillWidth: true
+                                                        property bool dirty: false
+                                                        function commit() {
+                                                            if (!/^#[0-9a-fA-F]{6}$/.test(text))
+                                                                return
+                                                            page.orielApplyTargetColor(text)
+                                                            dirty = false
+                                                            frameColorPalette.syncFromShell()
+                                                        }
+                                                        implicitHeight: 36
+                                                        maximumLength: 7
+                                                        selectByMouse: true
+                                                        Accessible.name: qsTranslate("OrielUI", "Wybrany kolor") + " · HEX"
+                                                        placeholderText: "#RRGGBB"
+                                                        color: page.app.theme.ink
+                                                        Binding {
+                                                            target: colorHexEdit
+                                                            property: "text"
+                                                            value: page.app.theme.colorHex(page.orielTargetColor())
+                                                            when: !colorHexEdit.dirty
+                                                            restoreMode: Binding.RestoreNone
+                                                        }
+                                                        onTextEdited: dirty = true
+                                                        onAccepted: commit()
+                                                        background: Rectangle {
+                                                            radius: 7
+                                                            color: page.app.theme.field
+                                                            border.width: colorHexEdit.activeFocus ? 2 : 1
+                                                            border.color: colorHexEdit.activeFocus ? page.app.theme.accent : page.app.theme.border
+                                                        }
+                                                    }
+                                                    ActionButton {
+                                                        text: qsTranslate("OrielUI", "Zapisz")
+                                                        enabled: colorHexEdit.dirty && /^#[0-9a-fA-F]{6}$/.test(colorHexEdit.text)
+                                                        onClicked: colorHexEdit.commit()
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        SettingToggle {
+                                            id: localGradient
+                                            visible: page.app.theme.orielGradientLocations.indexOf(page.orielColorTarget) >= 0
+                                            enabled: !!page.app.theme.orielGradientPalette
+                                            text: qsTranslate("OrielUI", "Gradient: ") + page.orielTargetLabel(page.orielColorTarget)
+                                            checked: page.app.theme.orielGradientSelected(page.orielColorTarget)
+                                            onToggled: page.app.orielSetGradientArea(page.orielColorTarget, checked, undefined)
+                                        }
+                                        SettingLabel {
+                                            visible: localGradient.visible && localGradient.checked && localGradient.enabled
+                                            text: qsTranslate("OrielUI", "Intensywność: ") + Math.round(localStrength.value * 100) + "%"
+                                        }
+                                        Slider {
+                                            id: localStrength
+                                            visible: localGradient.visible && localGradient.checked && localGradient.enabled
+                                            enabled: localGradient.enabled
+                                            Layout.fillWidth: true
+                                            from: 0
+                                            to: 1
+                                            stepSize: 0.05
+                                            value: page.app.theme.orielAreaStrength(page.orielColorTarget)
+                                            onPressedChanged: if (!pressed && visible)
+                                                page.app.orielSetGradientArea(page.orielColorTarget, undefined, value)
+                                            onMoved: if (!pressed && visible)
+                                                page.app.orielSetGradientArea(page.orielColorTarget, undefined, value)
+                                            Accessible.name: qsTranslate("OrielUI", "Intensywność: ") + page.orielTargetLabel(page.orielColorTarget)
+                                            palette.highlight: page.app.theme.primary
+                                        }
+                                        ActionButton {
+                                            text: qsTranslate("OrielUI", "Resetuj kolor elementu")
+                                            Layout.fillWidth: true
+                                            enabled: page.app.orielChromeOverride(page.orielColorTarget) !== ""
+                                            onClicked: {
+                                                colorHexEdit.dirty = false
+                                                page.orielApplyTargetColor("")
+                                                frameColorPalette.syncFromShell()
+                                            }
+                                        }
+                                    }
+                                }
+                                Flickable {
+                                    id: wallpaperScroll
+                                    objectName: "orielStudioWallpaperEditor"
+                                    visible: page.orielColorTarget === "wallpaper"
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: wallpaperBody.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar {
+                                        policy: ScrollBar.AsNeeded
+                                    }
+                                    ColumnLayout {
+                                        id: wallpaperBody
+                                        width: Math.max(1, wallpaperScroll.width - 12)
+                                        spacing: 12
+                                        SettingCombo {
+                                            Layout.fillWidth: true
+                                            textRole: "label"
+                                            valueRole: "key"
+                                            model: [
+                                                {
+                                                    label: qsTranslate("OrielUI", "Dopasuj do motywu"),
+                                                    key: "follow"
+                                                },
+                                                {
+                                                    label: qsTranslate("OrielUI", "Casement Valley — dzień"),
+                                                    key: "day"
+                                                },
+                                                {
+                                                    label: qsTranslate("OrielUI", "Casement Valley — noc"),
+                                                    key: "night"
+                                                },
+                                                {
+                                                    label: qsTranslate("OrielUI", "Własna tapeta"),
+                                                    key: "custom"
+                                                }
+                                            ]
+                                            currentIndex: model.findIndex(function (e) {
+                                                return e.key === page.app.homeWallpaper
+                                            })
+                                            onActivated: page.app.homeWallpaper = currentValue
+                                            Accessible.name: qsTranslate("OrielUI", "Tapeta nowej karty")
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            ActionButton {
+                                                text: qsTranslate("OrielUI", "Wybierz i kadruj tapetę…")
+                                                onClicked: {
+                                                    studioPopup.close()
+                                                    appearanceEditor.choose("wallpaper")
+                                                }
+                                            }
+                                            ActionButton {
+                                                text: qsTranslate("OrielUI", "Usuń własną")
+                                                enabled: !!String(page.app.appearanceAsset(page.app.state.active_profile, "wallpaper"))
+                                                onClicked: appearanceEditor.resetAsset("wallpaper")
+                                            }
+                                        }
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: visible ? 92 : 0
+                                            visible: studioPopup.visible && page.orielColorTarget === "wallpaper" && !!String(page.app.appearanceAsset(page.app.state.active_profile, "wallpaper"))
+                                            radius: 8
+                                            color: page.app.theme.subtle
+                                            clip: true
+                                            Image {
+                                                anchors.fill: parent
+                                                anchors.margins: 1
+                                                source: studioPopup.visible && page.orielColorTarget === "wallpaper" ? page.app.appearanceAsset(page.app.state.active_profile, "wallpaper") : ""
+                                                cache: false
+                                                sourceSize: Qt.size(512, 288)
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                smooth: true
+                                            }
+                                        }
+                                        SettingHint {
+                                            text: qsTranslate("OrielUI", "Własna tapeta jest kopią lokalną przypisaną do profilu. W trybie prywatnym pozostaje domyślne tło.")
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-
-                    SettingToggle {
-                        id: shadeToggle
-                        objectName: "orielShadeToggle"
-                        visible: page.orielColorTarget === "shade"
-                        text: qsTranslate("OrielUI", "Przyciemnienie tapety")
-                        checked: page.app.orielShadeEnabled
-                        onToggled: page.app.orielShadeEnabled = checked
-                    }
-                    SettingLabel {
-                        visible: shadeToggle.visible
-                        text: qsTranslate("OrielUI", "Intensywność: ") + Math.round(shadeStrength.value * 100) + "%"
-                    }
-                    Slider {
-                        id: shadeStrength
-                        objectName: "orielShadeStrength"
-                        visible: shadeToggle.visible
-                        enabled: shadeToggle.checked
-                        Layout.fillWidth: true
-                        from: 0
-                        to: 1
-                        stepSize: 0.01
-                        value: page.app.orielShadeOpacity
-                        onMoved: page.app.orielShadeOpacity = value
-                        Accessible.name: qsTranslate("OrielUI", "Intensywność: ") + qsTranslate("OrielUI", "Przyciemnienie tapety")
-                        palette.highlight: page.app.theme.primary
-                    }
-                    SettingToggle {
-                        id: localGradient
-                        visible: page.app.theme.orielGradientLocations.indexOf(page.orielColorTarget) >= 0
-                        enabled: !!page.app.theme.orielGradientPalette
-                        text: qsTranslate("OrielUI", "Gradient: ") + page.orielTargetLabel(page.orielColorTarget)
-                        checked: page.app.theme.orielGradientSelected(page.orielColorTarget)
-                        onToggled: page.app.orielSetGradientArea(page.orielColorTarget, checked, undefined)
-                    }
-                    SettingLabel {
-                        visible: localGradient.visible && localGradient.checked
-                        text: qsTranslate("OrielUI", "Intensywność: ") + Math.round(localStrength.value * 100) + "%"
-                    }
-                    Slider {
-                        id: localStrength
-                        visible: localGradient.visible && localGradient.checked
-                        enabled: localGradient.enabled
-                        Layout.fillWidth: true
-                        from: 0
-                        to: 1
-                        stepSize: 0.05
-                        value: page.app.theme.orielAreaStrength(page.orielColorTarget)
-                        onPressedChanged: if (!pressed && visible)
-                            page.app.orielSetGradientArea(page.orielColorTarget, undefined, value)
-                        onMoved: if (!pressed && visible)
-                            page.app.orielSetGradientArea(page.orielColorTarget, undefined, value)
-                        Accessible.name: qsTranslate("OrielUI", "Intensywność: ") + page.orielTargetLabel(page.orielColorTarget)
-                        palette.highlight: page.app.theme.primary
-                    }
-                    ActionButton {
-                        text: qsTranslate("OrielUI", "Resetuj kolor elementu")
-                        Layout.fillWidth: true
-                        enabled: page.app.orielChromeOverride(page.orielColorTarget) !== ""
-                        onClicked: {
-                            colorHexEdit.dirty = false
-                            page.orielApplyTargetColor("")
-                            frameColorPalette.syncFromShell()
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Popup {
-        id: wallpaperPopup
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        z: 2
-        width: Math.max(1, Math.min(620, parent ? parent.width - 30 : 620))
-        height: Math.max(1, Math.min(480, parent ? parent.height - 30 : 480))
-        popupType: Popup.Item
-        modal: true
-        focus: true
-        padding: 18
-        closePolicy: Popup.CloseOnEscape
-        palette.window: page.app.theme.card
-        palette.windowText: page.app.theme.ink
-        palette.text: page.app.theme.ink
-        palette.base: page.app.theme.field
-        palette.highlight: page.app.theme.selectionFill
-        palette.highlightedText: page.app.theme.selectionText
-        background: Rectangle {
-            color: page.app.theme.card
-            radius: 14
-            border.color: page.app.theme.border
-            border.width: 1
-        }
-        contentItem: ColumnLayout {
-            spacing: 12
-            RowLayout {
-                Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTranslate("OrielUI", "Tapeta nowej karty")
-                    color: page.app.theme.ink
-                    font.pixelSize: 19
-                    font.weight: Font.DemiBold
-                    wrapMode: Text.Wrap
-                }
-                IconButton {
-                    motionTheme: page.app.theme
-                    glyph: "close"
-                    label: qsTranslate("QPlatformTheme", "Close")
-                    onClicked: wallpaperPopup.close()
-                }
-            }
-            Flickable {
-                id: wallpaperScroll
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: wallpaperBody.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
-                }
-                ColumnLayout {
-                    id: wallpaperBody
-                    width: Math.max(1, wallpaperScroll.width - 12)
-                    spacing: 12
-                    SettingLabel {
-                        text: qsTranslate("OrielUI", "Tapeta nowej karty")
-                    }
-                    SettingCombo {
-                        Layout.fillWidth: true
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [
-                            {
-                                label: qsTranslate("OrielUI", "Dopasuj do motywu"),
-                                key: "follow"
-                            },
-                            {
-                                label: qsTranslate("OrielUI", "Casement Valley — dzień"),
-                                key: "day"
-                            },
-                            {
-                                label: qsTranslate("OrielUI", "Casement Valley — noc"),
-                                key: "night"
-                            },
-                            {
-                                label: qsTranslate("OrielUI", "Własna tapeta"),
-                                key: "custom"
-                            }
-                        ]
-                        currentIndex: model.findIndex(function (e) {
-                            return e.key === page.app.homeWallpaper
-                        })
-                        onActivated: page.app.homeWallpaper = currentValue
-                        Accessible.name: qsTranslate("OrielUI", "Tapeta nowej karty")
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Wybierz i kadruj tapetę…")
-                            onClicked: {
-                                wallpaperPopup.close()
-                                appearanceEditor.choose("wallpaper")
-                            }
-                        }
-                        ActionButton {
-                            text: qsTranslate("OrielUI", "Usuń własną")
-                            enabled: !!String(page.app.appearanceAsset(page.app.state.active_profile, "wallpaper"))
-                            onClicked: appearanceEditor.resetAsset("wallpaper")
-                        }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: visible ? 92 : 0
-                        visible: wallpaperPopup.visible && !!String(page.app.appearanceAsset(page.app.state.active_profile, "wallpaper"))
-                        radius: 8
-                        color: page.app.theme.subtle
-                        clip: true
-                        Image {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            source: wallpaperPopup.visible ? page.app.appearanceAsset(page.app.state.active_profile, "wallpaper") : ""
-                            cache: false
-                            sourceSize: Qt.size(512, 288)
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            smooth: true
-                        }
-                    }
-                    SettingHint {
-                        text: qsTranslate("OrielUI", "Własna tapeta jest kopią lokalną przypisaną do profilu. W trybie prywatnym pozostaje domyślne tło.")
                     }
                 }
             }

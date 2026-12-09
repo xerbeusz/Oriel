@@ -3,6 +3,7 @@ import QtQuick
 import "UiText.js" as UiText
 import "SnapshotPolicy.js" as SnapshotPolicy
 import "MemoryPolicy.js" as MemoryPolicy
+import "NotificationPolicy.js" as NotificationPolicy
 import Oriel.Appearance 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -132,7 +133,9 @@ ApplicationWindow {
                 return
             selected = true
             const performance = Qt.application.arguments.indexOf("--oriel-performance-check") >= 0
-            setSource(Qt.resolvedUrl(performance ? "PerformanceSmoke.qml" : "PackageSmoke.qml"), {app: root})
+            setSource(Qt.resolvedUrl(performance ? "PerformanceSmoke.qml" : "PackageSmoke.qml"), {
+                app: root
+            })
         }
         onActiveChanged: selectDriver()
         Component.onCompleted: selectDriver()
@@ -609,6 +612,8 @@ ApplicationWindow {
     property alias tabModel: tabList
     property alias dialogs: browserDialogs
     property alias downloads: downloadManager
+    property alias notifications: notificationStore
+    readonly property bool passwordNotificationsEnabled: true
     property alias translation: translator
     property var state: ({
             tabs: [],
@@ -654,6 +659,12 @@ ApplicationWindow {
     property bool findVisible: false
     property real dragRatio: -1
     property string toastText: ""
+    readonly property string notificationHistoryKey: NotificationPolicy.historyContext(notificationContext())
+    onNotificationHistoryKeyChanged: {
+        toastText = ""
+        if (toastTimer)
+            toastTimer.stop()
+    }
     property int vaultSequence: 0
     property var vaultRequests: ({})
     readonly property var vaultStatus: {
@@ -805,10 +816,7 @@ ApplicationWindow {
         applying = true
         try {
             var patch = JSON.parse(raw)
-            if (!patch || !Number.isSafeInteger(patch.baseRevision) || patch.baseRevision < 0
-                    || !Number.isSafeInteger(patch.revision) || patch.baseRevision !== state.revision
-                    || patch.revision !== patch.baseRevision + 1 || !patch.activeProfile
-                    || patch.activeProfile !== state.active_profile) {
+            if (!patch || !Number.isSafeInteger(patch.baseRevision) || patch.baseRevision < 0 || !Number.isSafeInteger(patch.revision) || patch.baseRevision !== state.revision || patch.revision !== patch.baseRevision + 1 || !patch.activeProfile || patch.activeProfile !== state.active_profile) {
                 requestSnapshot()
                 return
             }
@@ -825,10 +833,11 @@ ApplicationWindow {
         }
     }
     function applyTabMetadata(update) {
-        if (!update || typeof update.id !== "string" || !update.id || typeof update.title !== "string"
-                || typeof update.url !== "string" || typeof update.loading !== "boolean")
+        if (!update || typeof update.id !== "string" || !update.id || typeof update.title !== "string" || typeof update.url !== "string" || typeof update.loading !== "boolean")
             return false
-        var record = state.tabs.find(function (tab) { return tab.id === update.id })
+        var record = state.tabs.find(function (tab) {
+            return tab.id === update.id
+        })
         var surface = tabViews[update.id]
         if (!record || record.profile_id !== state.active_profile || !surface)
             return false
@@ -1179,7 +1188,9 @@ ApplicationWindow {
         }
         if (!source || tabViews[source.tabId] !== source)
             return
-        var opener = state.tabs.find(function (tab) { return tab.id === source.tabId })
+        var opener = state.tabs.find(function (tab) {
+            return tab.id === source.tabId
+        })
         if (!opener || opener.profile_id !== state.active_profile)
             return
         var binding = {
@@ -1196,10 +1207,14 @@ ApplicationWindow {
             source_id: source.tabId,
             url: "about:blank"
         })
-        if (!next || next.active_profile !== binding.profile || previousTabs.some(function (tab) { return tab.id === next.active_id }))
+        if (!next || next.active_profile !== binding.profile || previousTabs.some(function (tab) {
+            return tab.id === next.active_id
+        }))
             return
         var destination = tabViews[next.active_id]
-        var child = next.tabs.find(function (tab) { return tab.id === next.active_id })
+        var child = next.tabs.find(function (tab) {
+            return tab.id === next.active_id
+        })
         if (!destination || !windowContextMatches(child, binding) || !windowContextMatches(destination.tabState, binding))
             return
         destination.ensureLoaded(true)
@@ -1217,7 +1232,9 @@ ApplicationWindow {
             delete scriptWindows[child.id]
             return
         }
-        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab && state.active_profile === binding.profile && state.tabs.some(function (tab) { return tab.id === previous }))
+        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab && state.active_profile === binding.profile && state.tabs.some(function (tab) {
+            return tab.id === previous
+        }))
             act("activate", {
                 id: previous
             })
@@ -1226,20 +1243,28 @@ ApplicationWindow {
         if (!surface)
             return false
         var binding = scriptWindows[surface.tabId]
-        var tab = state.tabs.find(function (item) { return item.id === surface.tabId })
+        var tab = state.tabs.find(function (item) {
+            return item.id === surface.tabId
+        })
         if (!binding || binding.surface !== surface || tabViews[surface.tabId] !== surface || !view || binding.view !== view || surface.webView !== view || state.active_profile !== binding.profile || !windowContextMatches(tab, binding) || !windowContextMatches(surface.tabState, binding))
             return false
         var restoreOpener = state.active_id === surface.tabId
         // Consume before dispatch: close destroys the surface and can emit
         // further Qt callbacks. No credentials or save candidates are moved.
         delete scriptWindows[surface.tabId]
-        var next = act("close", { id: surface.tabId })
+        var next = act("close", {
+            id: surface.tabId
+        })
         if (!next)
             return false
         if (restoreOpener && next.active_profile === binding.profile) {
-            var opener = next.tabs.find(function (item) { return item.id === binding.openerId })
+            var opener = next.tabs.find(function (item) {
+                return item.id === binding.openerId
+            })
             if (windowContextMatches(opener, binding) && opener.space_id === next.active_space)
-                act("activate", { id: opener.id })
+                act("activate", {
+                    id: opener.id
+                })
         }
         return true
     }
@@ -1384,8 +1409,32 @@ ApplicationWindow {
         if (activeWebView)
             activeWebView.findText(findField.text, backward ? WebEngineView.FindBackward : 0)
     }
-    function toast(text) {
+    function notificationContext() {
+        return NotificationPolicy.contextForState(state)
+    }
+    function notificationContextForView(view) {
+        if (!view)
+            return null
+        const id = Object.keys(tabViews).find(function (tabId) {
+            return tabViews[tabId].webView === view
+        })
+        const surface = id ? tabViews[id] : null
+        if (!surface || !surface.tabState)
+            return null
+        return {
+            profile: surface.tabState.profile_id || "",
+            tab: surface.tabId,
+            container: surface.tabState.container_id || "",
+            privateMode: !!surface.tabState.private
+        }
+    }
+    function toast(text, sourceContext) {
+        const currentContext = notificationContext()
+        if (!NotificationPolicy.mayShowToast(currentContext, sourceContext))
+            return
         toastText = text
+        if (NotificationPolicy.sameContext(currentContext, sourceContext))
+            notificationStore.publish(text, "info")
         toastTimer.restart()
     }
     function localFileUrl(path) {
@@ -1594,6 +1643,18 @@ ApplicationWindow {
     DownloadsModel {
         id: downloadManager
         app: root
+    }
+    NotificationStore {
+        id: notificationStore
+        contextKey: root.notificationHistoryKey
+        noticeEvent: ({
+                text: UiText.error(root.state.notice || ""),
+                contextKey: NotificationPolicy.historyContext(root.notificationContext())
+            })
+        errorEvent: ({
+                text: UiText.error(browserBackend.errorMessage || ""),
+                contextKey: NotificationPolicy.historyContext(root.notificationContext())
+            })
     }
     TranslationController {
         id: translator

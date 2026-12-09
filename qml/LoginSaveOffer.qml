@@ -64,6 +64,37 @@ Item {
     property string message: ""
     property bool saving: false
     property bool clearing: false
+    property var navigationIntent: null
+    readonly property bool notificationAvailable: !!candidate && ["locked", "identity", "new", "update"].indexOf(classification) >= 0 && matches()
+    readonly property string notificationToken: notificationAvailable ? serial + ":" + candidate.submitted : ""
+    readonly property string notificationOrigin: notificationAvailable ? candidate.origin : ""
+    readonly property string notificationTop: notificationAvailable ? candidate.top : ""
+    readonly property string notificationUsername: notificationAvailable ? candidate.username : ""
+    readonly property string notificationKind: notificationAvailable ? classification : ""
+    readonly property string notificationMessage: notificationAvailable ? message : ""
+    readonly property bool notificationBusy: busy || saving
+
+    function notificationActionAllowed(expectedToken) {
+        return typeof expectedToken === "string" && !!expectedToken && notificationAvailable && expectedToken === notificationToken && matches() && !busy && !saving
+    }
+    function openSavePrompt(expectedToken) {
+        if (!notificationActionAllowed(expectedToken))
+            return false
+        prompt.open()
+        return true
+    }
+    function dismissSaveNotification(expectedToken) {
+        if (!notificationActionAllowed(expectedToken))
+            return false
+        clear()
+        return true
+    }
+    function saveFromNotification(expectedToken) {
+        if (!notificationActionAllowed(expectedToken) || !vaultUnlocked || (classification !== "new" && classification !== "update"))
+            return false
+        save()
+        return true
+    }
 
     // The main-frame channel preserves submissions across document teardown.
     // A same-origin child may reach it only through the isolated top agent.
@@ -74,6 +105,9 @@ Item {
         WebChannel.id: "orielLoginCandidate"
         function submitFrameCandidate(ticket: string, documentId: string, origin: string, username: string, password: string, submitted: double): void {
             offer.receiveBridge(ticket, documentId, origin, username, password, submitted)
+        }
+        function cancelFrameCandidate(ticket: string, documentId: string, origin: string, submitted: double): void {
+            offer.receiveNavigationIntent(ticket, documentId, origin, submitted)
         }
         function submitFrameUsername(ticket: string, documentId: string, origin: string, username: string, submitted: double): void {
             var known = offer.documents[documentId]
@@ -120,7 +154,34 @@ Item {
             username: username,
             password: password,
             submitted: submitted
-        }, child === true)
+        }, child === true, child !== true)
+    }
+    function receiveNavigationIntent(ticket, documentId, origin, submitted) {
+        var age = Date.now() - submitted
+        if (!captureEnabled || !contextAllowed || !Number.isFinite(submitted) || age < 0 || age > 10000)
+            return
+        var known = documents[documentId]
+        var live = known && known.main && ticket === scopeToken && known.token === ticket && known.origin === origin && known.top === origin
+        // A trusted link gesture may reach native IPC after its navigation.
+        // It can still revoke only the exact accepted source submission.
+        var source = candidateContextMatches() && candidate.main && candidate.sourceToken === ticket && candidate.documentId === documentId && candidate.origin === origin && candidate.top === origin
+        if (!live && !source) {
+            trace("navigation-intent-rejected")
+            return
+        }
+        if (candidate && submitted < candidate.submitted)
+            return
+        navigationIntent = {
+            token: ticket,
+            documentId: documentId,
+            origin: origin,
+            submitted: submitted
+        }
+        forgetUsername()
+        if (candidate) {
+            trace("trusted-navigation-cancelled")
+            clear()
+        }
     }
     function rememberRelayDocument(item) {
         if (!captureEnabled || item.main || item.origin !== topOrigin || item.top !== topOrigin)
@@ -321,6 +382,7 @@ Item {
         scopeToken = ""
         topOrigin = ""
         pendingRedirectOrigin = ""
+        navigationIntent = null
         retireDocuments()
         wipeCandidate()
         formNavigation = false
@@ -495,6 +557,8 @@ Item {
                     offer.receiveUsername(item, result.usernameStep)
                 if (result.usernameStep)
                     result.usernameStep.username = ""
+                if (result.navigationIntent)
+                    offer.receiveNavigationIntent(token, item.documentId, item.origin, result.navigationIntent.submitted)
                 if (result.candidate && offer.captureEnabled)
                     offer.receive(item, result.candidate)
                 if (result.candidate) {
@@ -576,15 +640,21 @@ Item {
             }
         }
     }
-    function receive(item, value, teardownAuthorized) {
+    function receive(item, value, teardownAuthorized, bridgeBound) {
         var age = Date.now() - value.submitted
         if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && teardownAuthorized !== true && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
             trace("candidate-rejected")
             return
         }
+        if (navigationIntent && navigationIntent.token === item.token && navigationIntent.documentId === item.documentId && navigationIntent.origin === item.origin && value.submitted <= navigationIntent.submitted) {
+            trace("candidate-after-navigation")
+            return
+        }
         // The channel and scan may report the same trusted action. Deduplicate
         // using the renderer timestamp; a later retry replaces a failed attempt.
         if (candidate && (busy || saving || prompt.visible || candidate.origin !== item.origin || value.submitted <= candidate.submitted)) {
+            if (bridgeBound === true && item.main && candidate.documentId === item.documentId && candidate.sourceToken === item.token && candidate.origin === item.origin && candidate.submitted === value.submitted)
+                candidate.bridgeBound = true
             trace("candidate-duplicate-or-busy")
             return
         }
@@ -597,6 +667,8 @@ Item {
             top: topOrigin,
             completionTop: topOrigin,
             documentId: item.documentId,
+            sourceToken: item.token,
+            bridgeBound: bridgeBound === true && item.main,
             main: item.main,
             username: value.username,
             password: value.password,
@@ -639,6 +711,17 @@ Item {
         trace("redirect-committed")
         return true
     }
+    function scriptedCompletionAllowed(request) {
+        // Qt reports location.assign()/replace() as LinkClickedNavigation too,
+        // including userInitiated=true after an async login. The isolated
+        // channel independently cancels real trusted link/Enter gestures.
+        var type = request.navigationType
+        if ((type !== WebEngineNavigationRequest.LinkClickedNavigation && type !== WebEngineNavigationRequest.OtherNavigation) || pendingRedirectOrigin || !candidateContextMatches() || !candidate.main || !candidate.bridgeBound || candidate.sourceToken !== scopeToken || candidate.origin !== topOrigin)
+            return false
+        var age = Date.now() - candidate.submitted
+        var source = documents[candidate.documentId]
+        return age >= 0 && age <= 10000 && !!source && source.main && source.token === scopeToken && source.origin === candidate.origin && source.top === topOrigin && source.state !== "error" && !(navigationIntent && navigationIntent.token === scopeToken && navigationIntent.documentId === candidate.documentId && navigationIntent.submitted >= candidate.submitted)
+    }
     function beforeNavigation(request) {
         if (!request.isMainFrame)
             return
@@ -646,11 +729,12 @@ Item {
         if (manualFillRequest)
             finishManualFill(false, false)
         var next = app.originForUrl(request.url.toString())
-        if (!scopeToken || !contextAllowed || prompt.visible) {
+        if (!scopeToken || !contextAllowed || prompt.visible || (app.passwordNotificationsEnabled === true && notificationAvailable)) {
             clear()
             return
         }
         var type = request.navigationType
+        var scriptedCompletion = scriptedCompletionAllowed(request)
         if (pendingRedirectOrigin || next !== topOrigin) {
             // Federation can complete through a redirect or a native form.
             // Qt's hasFormData means IsFormSubmission, including GET; it does
@@ -658,9 +742,9 @@ Item {
             // credential is retained with its original origin and expiry.
             // No protocol tokens are inspected or credentials sent onward.
             var formSubmission = request.hasFormData === true && (type === WebEngineNavigationRequest.FormSubmittedNavigation || type === WebEngineNavigationRequest.OtherNavigation)
-            var completion = type === WebEngineNavigationRequest.RedirectNavigation || formSubmission
+            var completion = type === WebEngineNavigationRequest.RedirectNavigation || formSubmission || scriptedCompletion
             var current = currentOrigin()
-            if (!completion || !next.startsWith("https://") || !candidateContextMatches() || !candidate.main || candidate.origin !== candidate.top || candidate.completionTop !== topOrigin || !formNavigation || busy || saving || (current !== topOrigin && current !== pendingRedirectOrigin && current !== next)) {
+            if (!completion || !next.startsWith("https://") || !candidateContextMatches() || !candidate.main || candidate.origin !== candidate.top || candidate.completionTop !== topOrigin || (!formNavigation && !scriptedCompletion) || busy || saving || (current !== topOrigin && current !== pendingRedirectOrigin && current !== next)) {
                 clear()
                 return
             }
@@ -668,6 +752,7 @@ Item {
                 ++serial
                 retireDocuments()
             }
+            formNavigation = true
             pendingRedirectOrigin = next
             successfulLoad = false
             positiveSince = 0
@@ -677,7 +762,7 @@ Item {
         }
         // Retain a same-origin form submission during native navigation, but
         // never mistake ordinary link/back/reload/typed navigation for login.
-        if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true || ((formNavigation || handoffMain) && type === WebEngineNavigationRequest.RedirectNavigation) || (((candidate && Date.now() - candidate.submitted < 10000) || (usernameStageMatches() && Date.now() - usernameStage.submitted < 10000)) && type === WebEngineNavigationRequest.OtherNavigation)) {
+        if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true || scriptedCompletion || ((formNavigation || handoffMain) && type === WebEngineNavigationRequest.RedirectNavigation) || (((candidate && Date.now() - candidate.submitted < 10000) || (usernameStageMatches() && Date.now() - usernameStage.submitted < 10000)) && type === WebEngineNavigationRequest.OtherNavigation)) {
             rememberHandoff(type === WebEngineNavigationRequest.RedirectNavigation)
             // An unconfirmed OtherNavigation is promoted only by an accepted
             // trusted submission, never by a navigation event alone.
@@ -749,7 +834,7 @@ Item {
             clear()
             return
         }
-        if (busy || prompt.visible || view.loading || Date.now() - candidate.submitted < 1000)
+        if (busy || prompt.visible || (app.passwordNotificationsEnabled === true && notificationAvailable) || view.loading || Date.now() - candidate.submitted < 1000)
             return
         if (formNavigation && !successfulLoad)
             return
@@ -816,7 +901,7 @@ Item {
         if (!vaultUnlocked) {
             classification = "locked"
             trace("vault-locked")
-            if (!prompt.visible)
+            if (app.passwordNotificationsEnabled !== true && !prompt.visible)
                 prompt.open()
             return
         }
@@ -825,7 +910,7 @@ Item {
             // Resolve it in native UI before inspecting or writing the vault.
             classification = "identity"
             trace("identity-required")
-            if (!prompt.visible)
+            if (app.passwordNotificationsEnabled !== true && !prompt.visible)
                 prompt.open()
             return
         }
@@ -845,7 +930,7 @@ Item {
                 offer.trace("vault-inspect-rejected")
                 if (!offer.vaultUnlocked) {
                     offer.classification = "locked"
-                    if (!prompt.visible)
+                    if (offer.app.passwordNotificationsEnabled !== true && !prompt.visible)
                         prompt.open()
                     return
                 }
@@ -866,7 +951,7 @@ Item {
             offer.classification = result.kind
             offer.revision = result.revision
             offer.trace("prompt-open")
-            if (!prompt.visible)
+            if (offer.app.passwordNotificationsEnabled !== true && !prompt.visible)
                 prompt.open()
         })
     }

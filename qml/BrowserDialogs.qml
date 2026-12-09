@@ -256,7 +256,7 @@ Item {
         onAccepted: {
             var path = dialogs.app.localPath(selectedFile)
             if (dialogs.pdfView && path)
-                dialogs.pdfView.printToPdf(path)
+                dialogs.pdfView.orielPrintToPdf(path)
             dialogs.pdfView = null
         }
         onRejected: dialogs.pdfView = null

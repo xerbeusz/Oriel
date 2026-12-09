@@ -32,6 +32,7 @@ function setup() {
         app: { state: { active_profile: 'profile' }, toast() {} },
         currentOrigin: () => origin, frameOrigin: () => origin,
         handoffMain: null, handoffUntil: 0,
+        navigationIntent: null,
         expiry: { restart() {} }, chooser: { visible: false }, choice: null,
         forgetUsername() {}, trace() {}, qsTranslate: (_, text) => text,
         calls: [], cleared: false
