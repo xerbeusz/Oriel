@@ -36,6 +36,7 @@ ApplicationWindow {
     property alias external: external
     Oriel.Theme { id: palette; motionEnabled: false }
     WebEngineProfile { id: ephemeral; offTheRecord: true }
+    QtObject { id: stockExtensions; readonly property bool available: false }
     Window { id: external; objectName: "otherWindow"; transientParent: null; width: 200; height: 100; visible: true }
     QtObject {
         id: fixture
@@ -49,7 +50,7 @@ ApplicationWindow {
         property var activeWebView: activeSurface.webView
         property var presentedPaneIds: harness.panes ? ["a", "b"] : [selectedId]
         property var tabViews: ({a: a, b: b})
-        property var extensionProfile: null
+        property var extensionProfile: ({extensions: stockExtensions})
         property bool active: harness.active
         property real uiScale: 1
         property real width: harness.width
@@ -181,6 +182,15 @@ class FocusTests(unittest.TestCase):
         point = item.mapToScene(point or QPointF(item.width() / 2, item.height() / 2)).toPoint()
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point)
         self.app.processEvents()
+
+    def test_stock_engine_browses_without_extension_entry(self):
+        self.wait(lambda: self.js("surfaceA.webView.title") == "Local page")
+        self.assertFalse(self.window.findChild(QObject, "orielExtensionsButton").property("visible"))
+        self.assertFalse(self.window.findChild(QObject, "orielExtensionsMenu").property("visible"))
+        self.assertFalse(self.window.findChild(QObject, "orielMindcapInstall").property("visible"))
+        self.js("toolbar.focusAddress()")
+        QTest.keyClick(self.window, Qt.Key_X)
+        self.assertEqual(self.field.property("text"), "x")
 
     def test_hidden_navigation_keeps_tab_and_address_focus(self):
         self.js("selectedId = 'b'; toolbar.focusAddress()")

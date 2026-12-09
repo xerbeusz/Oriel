@@ -24,6 +24,8 @@ import zipfile
 REPOSITORY = "xerbeusz/Oriel"
 BASE_TREES = (
     "c47c1979294386211c4c8d4b549a20a15b69a7fd",  # Installed inline Studio and UI feedback update (095dcddf).
+    "c75773215fac20f90c00c60837e5c16bcacabf87",  # Delivered bounded process sampling update (6798f8b0).
+    "b7c3357727a6c61536a1c07c53d14a224f044f06",  # Delivered in-place update command (923c9660).
     "98d20e9b6a1eac93321bcd2012f038cbad3ac3ec",  # Installed notification and settings update.
     "cb3e0503f263dc202d4868b16e50c40e78af019a",  # Installed authentication and performance update.
     "9180f2091f6d5eaec5713893ea41fbec47ed9304",  # Delivered authentication update.

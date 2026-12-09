@@ -1,5 +1,10 @@
 # Oriel extension engine
 
+**Archived experiment — stopped at the project owner's request on 2026-12-09.**
+Normal setup, build and update commands use prebuilt Qt WebEngine and do not
+run these build scripts. The patches remain as development history; they have
+not passed a complete native engine build and are not an available feature.
+
 These are downstream patches to the exact Qt WebEngine and Chromium commits in
 `source.json`. They keep Oriel's existing Qt Quick/Rust architecture and connect
 Chromium's extension runtime to the browser's real tabs and profiles.
@@ -51,9 +56,9 @@ public key is written into the installed manifest so the extension ID does not
 depend on a temporary filesystem path. A second duplicate check after loading
 also covers unsigned ZIPs that claim an existing manifest key.
 
-## Build and verification
+## Archived build and verification
 
-The ordinary macOS setup/build scripts select an intact verified SDK or run:
+The experimental build command was:
 
 ```bash
 python3 scripts/build-webengine.py \
@@ -73,7 +78,7 @@ policies, **not measured requirements or a promise that a 50 GB disk reserve
 will suffice**. Parallelism is limited inside Chromium's Ninja as well as the
 outer CMake build. Interrupted work is preserved and can be resumed. The first
 build can take hours; subsequent app updates can reuse the verified engine.
-`ORIEL_ENGINE_WORK_DIR` selects a different work disk for the normal Mac scripts.
+The normal Mac scripts no longer use `ORIEL_ENGINE_WORK_DIR`.
 
 `scripts/test_extension_engine.py` builds and runs the C++ fixture against the
 selected SDK. It requires all five native cases and four success markers;
@@ -94,7 +99,7 @@ recipe pins the two source commits, both patch hashes, host architecture and
 build options. Cache selection validates this identity, the native test proof
 and installed file hashes. `unverified.json` cannot select an engine for an app
 build. The public Linux workflow in `.github/workflows/extension-engine.yml`
-is a build attempt with a six-hour limit; a queued or running job is not a PASS.
+now records the cancellation without compiling an engine.
 
 ## Upstream references
 

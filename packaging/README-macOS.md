@@ -3,10 +3,10 @@
 ## Wymagania
 
 - macOS 14.4 lub nowszy i natywny Terminal bez Rosetty. Głównym celem jest Apple Silicon. Działanie na macOS 14.4 i na Macach z procesorem Intel wymaga potwierdzenia na tych urządzeniach.
-- Pełny Xcode 16 lub nowszy z macOS 15 SDK lub nowszym oraz działającym kompilatorem Metal. Sam pakiet Command Line Tools nie wystarcza do budowania silnika. Brakujący Metal Toolchain można doinstalować w Xcode → Settings → Components.
+- Apple Command Line Tools z kompilatorem i macOS SDK, instalowane poleceniem `xcode-select --install`.
 - Rust zainstalowany przez rustup. Plik `rust-toolchain.toml` wybiera Rust 1.100.1.
 - Python 3.11 lub nowszy dostępny jako `python3`.
-- Node.js 20 lub nowszy dostępny jako `node`, wymagany do budowania silnika i obowiązkowych regresji uwierzytelniania. Instalator jest na [nodejs.org](https://nodejs.org/). Preflight silnika sprawdza wersję przed pobieraniem jego źródeł.
+- Node.js 18 lub nowszy dostępny jako `node` do obowiązkowych regresji uwierzytelniania. Instalator jest na [nodejs.org](https://nodejs.org/). Skrypt sprawdza ten warunek przed pobieraniem SDK i kompilacją.
 - Internet podczas pierwszego przygotowania i kompilacji, aby pobrać narzędzia, SDK i zależności Cargo. Test kompilacji korzysta także z publicznych plików opisanych poniżej.
 
 ## Pierwsza kompilacja
@@ -17,15 +17,13 @@ W katalogu głównym rozpakowanych źródeł lub repozytorium uruchom:
 bash scripts/setup-macos.sh --build
 ```
 
-Skrypt przygotowuje bazowe Qt 6.12.1 i buduje Qt WebEngine 6.140.0 z poprawkami Oriela w osobnej kopii SDK. Kolejne kompilacje ponownie używają tego SDK po sprawdzeniu wyników jego natywnych testów i sum plików. Pierwsze budowanie silnika może trwać wiele godzin. Wymaga 40 GiB wolnego miejsca na start i zatrzymuje się przy rezerwie 8 GiB; to polityka ochrony miejsca, a nie gwarancja zmieszczenia buildu przy 50 GB wolnego dysku. Opcjonalne `ORIEL_ENGINE_WORK_DIR` wskazuje absolutną ścieżkę katalogu roboczego na większym dysku. Szczegóły opisuje [instrukcja silnika](../engine/README.md).
-
-Kolejną kompilację aplikacji uruchomisz poleceniem:
+Skrypt używa kompletnego zainstalowanego Qt 6.12.x albo pobiera gotowe Qt 6.12.1 i Qt WebEngine 6.140.0 do `.build-tools/Qt`. Kompiluje aplikację Oriel, korzystając z gotowych bibliotek silnika. Kolejne kompilacje z gotowym SDK uruchomisz poleceniem:
 
 ```sh
 bash scripts/build-macos.sh
 ```
 
-Możesz wskazać `qmake` bazowego Qt 6.12.1 przez `QMAKE`. Aplikacja jest budowana i wdrażana przy użyciu zweryfikowanej kopii SDK z poprawkami silnika. Jeżeli wybierasz konkretny interpreter przez `ORIEL_PYTHON`, przygotowanie i kompilacja użyją tego interpretera. Program linkujący nadal uruchamia `python3` z `PATH`.
+Możesz podać ścieżkę do `qmake` ze swojego SDK przez `QMAKE`. Do wdrożenia aplikacji skrypt używa narzędzi z tego samego SDK. Jeżeli wybierasz konkretny interpreter przez `ORIEL_PYTHON`, przygotowanie i kompilacja użyją tego interpretera. Program linkujący nadal uruchamia `python3` z `PATH`.
 
 Otwórz dokładną ścieżkę podaną po `PASS — standalone candidate:`. Zwykła lokalna kompilacja zapisuje sprawdzoną aplikację w unikalnym katalogu pod `~/Applications/Oriel Builds/`. ZIP aplikacji i rekord kompilacji mają ten sam identyfikator:
 

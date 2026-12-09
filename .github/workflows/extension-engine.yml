@@ -1,8 +1,7 @@
-name: Extension engine
+name: Extension engine (stopped)
 
 on:
   workflow_dispatch:
-  # A first run can be published here before this workflow exists on main.
   push:
     branches: [verify/extension-engine]
 
@@ -11,89 +10,13 @@ permissions:
 
 concurrency:
   group: extension-engine
-  # A newer patch must not wait behind a full build of an obsolete engine.
   cancel-in-progress: true
 
 jobs:
-  linux:
-    # Standard public-repository runners are free; never select a larger/Mac runner.
+  stopped:
     if: github.event.repository.private == false
     runs-on: ubuntu-22.04
-    timeout-minutes: 360
+    timeout-minutes: 1
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Measure capacity and release unused hosted-runner SDKs
-        run: |
-          test "$GITHUB_ACTIONS" = true
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$RUNNER_OS" = Linux
-          df -h "$RUNNER_TEMP"
-          free -h
-          # Retain headroom for dependencies. These are only preinstalled SDKs
-          # in this disposable VM; never delete the checkout or Python tool cache.
-          if ! python3 -c 'import os, shutil; raise SystemExit(0 if shutil.disk_usage(os.environ["RUNNER_TEMP"]).free >= 48 * 2**30 else 1)'; then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-              /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
-          fi
-          df -h "$RUNNER_TEMP"
-          python3 -c 'import os, shutil; p=os.environ["RUNNER_TEMP"]; n=shutil.disk_usage(p).free; print(f"Available before dependencies: {n / 2**30:.1f} GiB"); assert n >= 40 * 2**30, "Less than the 40 GiB starting policy; final build size remains unknown"'
-      - name: Install native build dependencies and the pinned base SDK
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-11 g++-11 ninja-build bison flex gperf pkg-config \
-            libdbus-1-dev libnss3-dev libfontconfig1-dev libx11-dev \
-            libx11-xcb-dev libxcomposite-dev libxcursor-dev libxdamage-dev \
-            libxext-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev \
-            libxss-dev libxtst-dev libxshmfence-dev libxcb1-dev libxcb-cursor-dev \
-            libxcb-dri3-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev \
-            libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev \
-            libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libasound2-dev libpulse-dev libcups2-dev libegl1-mesa-dev libgbm-dev \
-            libdrm-dev libgl-dev libglib2.0-dev libudev-dev libpci-dev \
-            libssl-dev libzstd-dev libxkbfile-dev fonts-dejavu-core
-          python3 -m venv "$RUNNER_TEMP/engine-tools"
-          "$RUNNER_TEMP/engine-tools/bin/pip" install \
-            'aqtinstall==3.3.0' 'py7zr==1.1.4' 'html5lib==1.1' 'cmake==3.31.6'
-          "$RUNNER_TEMP/engine-tools/bin/python" -m aqt install-qt \
-            linux desktop 6.12.1 linux_gcc_64 -O "$RUNNER_TEMP/Qt" \
-            -m qtwebchannel qtpositioning qtshadertools qtserialport
-          echo "$RUNNER_TEMP/engine-tools/bin" >> "$GITHUB_PATH"
-          df -h "$RUNNER_TEMP"
-          free -h
-      - name: Verify the build supervisor without downloading Chromium
-        run: python3 -m unittest discover -s scripts -p 'test_engine_build.py' -v
-      - name: Build patched WebEngine and run the real native extension gate
-        run: |
-          python3 scripts/build-webengine.py \
-            --qt-root "$RUNNER_TEMP/Qt/6.12.1/gcc_64" \
-            --work-dir "$RUNNER_TEMP/oriel-engine" --jobs 2
-      - name: Preserve only the verified engine
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: oriel-extension-engine-linux-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/oriel-engine/artifacts/*/engine.tar.gz
-            ${{ runner.temp }}/oriel-engine/artifacts/*/engine-manifest.json
-            ${{ runner.temp }}/oriel-engine/oriel-engine-sdk/*/ready.json
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-      - name: Preserve build and gate diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: extension-engine-diagnostics-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/oriel-engine/build.log
-            ${{ runner.temp }}/oriel-engine/oriel-engine-sdk/*/unverified.json
-            ${{ runner.temp }}/oriel-engine/verification/*/*.log
-            ${{ runner.temp }}/oriel-engine/verification/*/verification.json
-          if-no-files-found: warn
-          retention-days: 1
+      - name: Record cancellation
+        run: echo "Custom engine work was stopped at the project owner's request. Updates use prebuilt Qt WebEngine."

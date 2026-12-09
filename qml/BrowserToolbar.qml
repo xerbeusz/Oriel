@@ -545,6 +545,7 @@ Rectangle {
         IconButton {
             id: extensionsButton
             objectName: "orielExtensionsButton"
+            visible: extensionsMenu.supported
             motionTheme: toolbar.app.theme
             orielUseChromeColors: true
             orielIdleTint: toolbar.app.theme.orielToolbarInk
