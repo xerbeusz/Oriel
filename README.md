@@ -30,7 +30,7 @@ I'm starting with Apple Silicon Macs. The first Apple Silicon build on GitHub Ac
 
 ### Build it yourself
 
-You'll need the Apple command-line developer tools, Rust (via rustup), Python 3.11+ and Node.js 18+ for the mandatory authentication regression tests.
+You'll need full Xcode 16+ with the macOS 15 SDK or newer and a working Metal toolchain, Rust (via rustup), Python 3.11+ and Node.js 20+. The separate Apple Command Line Tools package is not sufficient to build the engine.
 
 From the root of the checkout or extracted source archive:
 
@@ -38,13 +38,15 @@ From the root of the checkout or extracted source archive:
 bash scripts/setup-macos.sh --build
 ```
 
-Once the Qt SDK is installed, you can build again with:
+For subsequent builds, run:
 
 ```sh
 bash scripts/build-macos.sh
 ```
 
-The setup script uses Qt 6.12.1 and Qt WebEngine 6.140.0, or a compatible installed SDK. The build prints the path to the verified local app and writes its ZIP and build record to `dist/`. It doesn't replace an installed copy of Oriel.
+The setup script uses base Qt 6.12.1 and builds Qt WebEngine 6.140.0 with Oriel's patches in a separate SDK copy. Later builds reuse that SDK after checking its native verification record and file hashes. The first engine build can take hours. It requires 40 GiB free to start and stops at an 8 GiB reserve; these are build policies, not a guarantee that 50 GB of free space will suffice. You can set `ORIEL_ENGINE_WORK_DIR` to an absolute directory on a larger disk. See the [engine build guide](engine/README.md).
+
+The build prints the path to the verified local app and writes its ZIP and build record to `dist/`. It doesn't replace an installed copy of Oriel.
 
 See the [Polish macOS build guide](packaging/README-macOS.md) for the full instructions.
 
