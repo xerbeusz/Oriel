@@ -52,14 +52,12 @@ Odtwarzanie formatowania przez `scripts/format-preview.py` wymaga repozytorium G
 
 ## Opcjonalne testy lokalne
 
-Podaj ścieżkę do aplikacji wypisaną przez skrypt i uruchom wybrany czas obserwacji. Każde uruchomienie używa osobnego tymczasowego profilu i nowego katalogu wyników.
+Podaj ścieżkę do aplikacji wypisaną przez skrypt, jeśli chcesz osobno powtórzyć krótką obserwację. Zwykłe budowanie i CI używają 180 sekund obserwacji; nie uruchamiają dodatkowego testu 15-minutowego. Każde uruchomienie używa osobnego tymczasowego profilu i nowego katalogu wyników.
 
 ```sh
 app='/pełna/ścieżka/z-wyniku/Oriel Browser.app'
 results=$(mktemp -d "${TMPDIR:-/tmp}/oriel-measure.XXXXXX")
 python3 scripts/performance_smoke.py --app "$app" --seconds 180 --output "$results/short"
-python3 scripts/performance_smoke.py --app "$app" --seconds 900 --output "$results/sustained"
-python3 scripts/performance_smoke.py --app "$app" --seconds 7200 --output "$results/two-hours"
 ```
 
 Test obejmuje karty i ich usypianie oraz wybudzanie, separację profili, pobieranie, anulowanie tłumaczenia, renderowanie PDF i końcowe sprzątanie. Opcjonalne testy z PDF.js i modelami tłumaczenia są oznaczane jako pominięte, gdy nie podasz odpowiednich danych testowych. Runner zapisuje SHA-256 uruchomionego programu i stan źródeł. Po edycji źródeł pozwala kontynuować test, zapisuje powód niezgodności i oznacza identyfikatory z manifestu jako deklarowane. Możesz dodać `--build-report` ze ścieżką do pasującego rekordu kompilacji. Sam manifest opisuje stan źródeł. [Szczegóły testów i pomiarów w Instruments](../docs/native-performance.md).

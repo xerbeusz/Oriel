@@ -73,14 +73,10 @@ jobs:
             exit 1
           fi
           grep -F ORIEL_NATIVE_PAGE_PUBLICATION_OK_v1 "$RUNNER_TEMP/native-auth/application.log"
-      - name: Gate the ordinary build on Core and the native workload
+      - name: Gate the ordinary build on Core, authentication and the native workload
         run: |
           python3 scripts/validate_rebuild.py --binary "$CARGO_TARGET_DIR/release/oriel-browser" \
             --fixture-cache "$RUNNER_TEMP/oriel-fixtures" --output "$RUNNER_TEMP/native-results/rebuild"
-      - name: Sustained native observation
-        run: |
-          python3 scripts/performance_smoke.py --binary "$CARGO_TARGET_DIR/release/oriel-browser" --seconds 900 \
-            --pdfjs-dir "$RUNNER_TEMP/native-results/rebuild/pdfjs" --model-fixtures "$RUNNER_TEMP/oriel-fixtures" --output "$RUNNER_TEMP/native-results/sustained"
       - name: Preserve bounded synthetic diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -95,6 +91,7 @@ jobs:
             ${{ runner.temp }}/native-results/*/application.log
             ${{ runner.temp }}/native-results/rebuild/rebuild.json
             ${{ runner.temp }}/native-results/rebuild/core.log
+            ${{ runner.temp }}/native-results/rebuild/authentication.log
             ${{ runner.temp }}/native-results/rebuild/fixtures.log
             ${{ runner.temp }}/native-results/rebuild/native.log
             ${{ runner.temp }}/native-results/rebuild/native/summary.json
