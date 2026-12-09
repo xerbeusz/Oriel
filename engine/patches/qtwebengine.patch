@@ -1,0 +1,2102 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 37e1cd4bdc286908d219233e2dee642deab091c7..0a9a3f05531662e41bcaef27e04f8bfe016b3431 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -282,6 +282,8 @@ foreach(arch ${archs})
+                 common/extensions/extensions_api_provider_qt.cpp common/extensions/extensions_api_provider_qt.h
+                 common/extensions/extensions_client_qt.cpp common/extensions/extensions_client_qt.h
+                 extensions/api/display_info_provider_qt.cpp extensions/api/display_info_provider_qt.h
++                extensions/api/browser_api_qt.cpp extensions/api/browser_api_qt.h
++                extensions/api/action_api_qt.cpp extensions/api/action_api_qt.h
+                 extensions/api/runtime_api_delegate_qt.cpp extensions/api/runtime_api_delegate_qt.h
+                 extensions/component_extension_resource_manager_qt.cpp extensions/component_extension_resource_manager_qt.h
+                 extensions/extension_host_delegate_qt.cpp extensions/extension_host_delegate_qt.h
+diff --git a/src/core/api/CMakeLists.txt b/src/core/api/CMakeLists.txt
+index ed57aa1c8e209fcfbca504bc731b471b31709985..25f70890744d060238759e60885bab1c2f5f1f80 100644
+--- a/src/core/api/CMakeLists.txt
++++ b/src/core/api/CMakeLists.txt
+@@ -20,6 +20,7 @@ qt_internal_add_module(WebEngineCore
+         qwebenginedownloadrequest.cpp qwebenginedownloadrequest.h qwebenginedownloadrequest_p.h
+         qwebengineextensioninfo.cpp qwebengineextensioninfo.h qwebengineextensioninfo_p.h
+         qwebengineextensionmanager.cpp qwebengineextensionmanager.h
++        qwebengineextensionbrowserdelegate.h
+         qwebenginefilesystemaccessrequest.cpp qwebenginefilesystemaccessrequest.h
+         qwebenginefindtextresult.cpp qwebenginefindtextresult.h
+         qwebengineframe.cpp qwebengineframe.h
+diff --git a/src/core/api/qwebengineextensionbrowserdelegate.h b/src/core/api/qwebengineextensionbrowserdelegate.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..03fd9b07f8d6622b95dffca7e166b804dfc3fdc3
+--- /dev/null
++++ b/src/core/api/qwebengineextensionbrowserdelegate.h
+@@ -0,0 +1,38 @@
++// Copyright (C) 2026 The Qt Company Ltd.
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QWEBENGINEEXTENSIONBROWSERDELEGATE_H
++#define QWEBENGINEEXTENSIONBROWSERDELEGATE_H
++
++#include <QtWebEngineCore/qtwebenginecoreglobal.h>
++#if QT_CONFIG(webengine_extensions)
++
++#include <QtCore/qobject.h>
++#include <QtCore/qvariant.h>
++
++QT_BEGIN_NAMESPACE
++
++// One delegate represents one profile, including its unloaded browser tabs.
++// Calls are synchronous on the UI thread. Records use the Chrome tabs/windows
++// field names; IDs are positive, stable for the lifetime of a tab/window and
++// never reused within a session. Missing records return an empty map. Mutation
++// failures set error. Views that are not browser tabs return -1 from tabIdForView.
++class Q_WEBENGINECORE_EXPORT QWebEngineExtensionBrowserDelegate : public QObject
++{
++public:
++    using QObject::QObject;
++    virtual QVariantList tabs() const = 0;
++    virtual QVariantMap tab(int id) const = 0;
++    virtual QVariantMap createTab(const QVariantMap &properties, QString *error) = 0;
++    virtual bool updateTab(int id, const QVariantMap &properties, QString *error) = 0;
++    virtual bool removeTab(int id, QString *error) = 0;
++    virtual QVariantList windows() const = 0;
++    virtual int currentWindowId() const = 0;
++    virtual int tabIdForView(const QObject *view) const = 0;
++    virtual bool isActionOnToolbar(const QString &extensionId) const
++    { Q_UNUSED(extensionId); return false; }
++};
++
++QT_END_NAMESPACE
++#endif // QT_CONFIG(webengine_extensions)
++#endif
+diff --git a/src/core/api/qwebengineextensionmanager.cpp b/src/core/api/qwebengineextensionmanager.cpp
+index 610a0a0e404d85deba6b4a004d40f85fec46e936..d4548f45d0c953331dcf727791865a6966a3c4e2 100644
+--- a/src/core/api/qwebengineextensionmanager.cpp
++++ b/src/core/api/qwebengineextensionmanager.cpp
+@@ -91,6 +91,11 @@ void QWebEngineExtensionManager::installExtension(const QString &path)
+     d_ptr->installExtension(path);
+ }
+ 
++void QWebEngineExtensionManager::installFromStore(const QString &path, const QString &expectedId)
++{
++    d_ptr->installFromStore(path, expectedId);
++}
++
+ /*!
+     Unloads the \a extension
+ 
+@@ -139,6 +144,46 @@ void QWebEngineExtensionManager::setExtensionEnabled(const QWebEngineExtensionIn
+         d_ptr->setExtensionEnabled(extension.d_ptr->id(), enabled);
+ }
+ 
++void QWebEngineExtensionManager::setBrowserDelegate(QWebEngineExtensionBrowserDelegate *delegate)
++{
++    d_ptr->setBrowserDelegate(delegate);
++}
++
++void QWebEngineExtensionManager::notifyTabCreated(int tabId)
++{
++    d_ptr->notifyTabCreated(tabId);
++}
++
++void QWebEngineExtensionManager::notifyTabUpdated(int tabId, const QVariantMap &changes)
++{
++    d_ptr->notifyTabUpdated(tabId, changes);
++}
++
++void QWebEngineExtensionManager::notifyTabActivated(int tabId)
++{
++    d_ptr->notifyTabActivated(tabId);
++}
++
++void QWebEngineExtensionManager::notifyWindowFocusChanged(int windowId)
++{
++    d_ptr->notifyWindowFocusChanged(windowId);
++}
++
++void QWebEngineExtensionManager::notifyTabRemoved(int tabId, bool isWindowClosing)
++{
++    d_ptr->notifyTabRemoved(tabId, isWindowClosing);
++}
++
++bool QWebEngineExtensionManager::triggerAction(const QWebEngineExtensionInfo &extension, int tabId)
++{
++    return extension.d_ptr && d_ptr->triggerAction(extension.d_ptr->id(), tabId);
++}
++
++QVariantMap QWebEngineExtensionManager::actionState(const QWebEngineExtensionInfo &extension, int tabId) const
++{
++    return extension.d_ptr ? d_ptr->actionState(extension.d_ptr->id(), tabId) : QVariantMap{};
++}
++
+ /*!
+     \fn void QWebEngineExtensionManager::loadFinished(const QWebEngineExtensionInfo &extension)
+     \fn void QWebEngineExtensionManager::installFinished(const QWebEngineExtensionInfo &extension)
+diff --git a/src/core/api/qwebengineextensionmanager.h b/src/core/api/qwebengineextensionmanager.h
+index da2d9f201ff29f4be9f0989866e0bb6110c2cb54..3400f34023c7405e6472aeb8ab66ad0f8fd32a8f 100644
+--- a/src/core/api/qwebengineextensionmanager.h
++++ b/src/core/api/qwebengineextensionmanager.h
+@@ -12,6 +12,7 @@
+ #include <QtCore/qlist.h>
+ #include <QtCore/qstring.h>
+ #include <QtCore/qobject.h>
++#include <QtCore/qvariant.h>
+ #include <QtWebEngineCore/qwebengineextensioninfo.h>
+ 
+ namespace QtWebEngineCore {
+@@ -20,19 +21,31 @@ class ProfileAdapter;
+ }
+ 
+ QT_BEGIN_NAMESPACE
++class QWebEngineExtensionBrowserDelegate;
+ 
+ class Q_WEBENGINECORE_EXPORT QWebEngineExtensionManager : public QObject
+ {
+     Q_OBJECT
+     Q_PROPERTY(QString installPath READ installPath FINAL)
+     Q_PROPERTY(QList<QWebEngineExtensionInfo> extensions READ extensions FINAL)
++    Q_PROPERTY(int browserApiVersion READ browserApiVersion CONSTANT FINAL)
+ public:
+     ~QWebEngineExtensionManager() override;
+     Q_INVOKABLE void loadExtension(const QString &path);
+     Q_INVOKABLE void installExtension(const QString &path);
++    Q_INVOKABLE void installFromStore(const QString &path, const QString &expectedId);
+     Q_INVOKABLE void unloadExtension(const QWebEngineExtensionInfo &extension);
+     Q_INVOKABLE void uninstallExtension(const QWebEngineExtensionInfo &extension);
+     Q_INVOKABLE void setExtensionEnabled(const QWebEngineExtensionInfo &extension, bool enabled);
++    int browserApiVersion() const { return 1; }
++    void setBrowserDelegate(QWebEngineExtensionBrowserDelegate *delegate);
++    void notifyTabCreated(int tabId);
++    void notifyTabUpdated(int tabId, const QVariantMap &changes);
++    void notifyTabActivated(int tabId);
++    void notifyWindowFocusChanged(int windowId);
++    void notifyTabRemoved(int tabId, bool isWindowClosing = false);
++    Q_INVOKABLE bool triggerAction(const QWebEngineExtensionInfo &extension, int tabId);
++    Q_INVOKABLE QVariantMap actionState(const QWebEngineExtensionInfo &extension, int tabId) const;
+ 
+     QString installPath() const;
+     QList<QWebEngineExtensionInfo> extensions() const;
+@@ -42,6 +55,8 @@ Q_SIGNALS:
+     void installFinished(const QWebEngineExtensionInfo &extension);
+     void unloadFinished(const QWebEngineExtensionInfo &extension);
+     void uninstallFinished(const QWebEngineExtensionInfo &extension);
++    void actionChanged(const QString &extensionId, int tabId);
++    void actionPopupRequested(const QString &extensionId, int tabId, const QUrl &popupUrl);
+ 
+ protected:
+     bool event(QEvent *e) override;
+diff --git a/src/core/extensions/api/action_api_qt.cpp b/src/core/extensions/api/action_api_qt.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e6fabb6f78065d593ced08c3acb4d2c22c62e84
+--- /dev/null
++++ b/src/core/extensions/api/action_api_qt.cpp
+@@ -0,0 +1,637 @@
++// Copyright (C) 2026 The Qt Company Ltd.
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "action_api_qt.h"
++#include "browser_api_qt.h"
++
++#include "api/qwebengineextensionbrowserdelegate.h"
++#include "extensions/extension_manager.h"
++#include "profile_qt.h"
++#include "type_conversion.h"
++
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/supports_user_data.h"
++#include "base/types/pass_key.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/browser/web_contents_user_data.h"
++#include "content/public/common/color_parser.h"
++#include "extensions/browser/api/declarative_net_request/constants.h"
++#include "extensions/browser/api/declarative_net_request/prefs_helper.h"
++#include "extensions/browser/api/declarative_net_request/utils.h"
++#include "extensions/browser/event_router.h"
++#include "extensions/browser/extension_action.h"
++#include "extensions/browser/extension_action_manager.h"
++#include "extensions/browser/extension_function.h"
++#include "extensions/browser/extension_function_registry.h"
++#include "extensions/browser/extension_icon_image.h"
++#include "extensions/browser/extension_prefs.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/browser/extension_registry_observer.h"
++#include "extensions/browser/icon_util.h"
++#include "extensions/browser/network_permissions_updater.h"
++#include "extensions/browser/process_map.h"
++#include "extensions/browser/renderer_startup_helper.h"
++#include "extensions/browser/script_injection_tracker.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/mojom/api_permission_id.mojom.h"
++#include "extensions/common/permissions/permission_set.h"
++#include "extensions/common/permissions/permissions_data.h"
++#include "extensions/common/url_pattern_set.h"
++#include "ui/gfx/image/image_skia.h"
++#include "url/origin.h"
++
++#include <QColor>
++#include <algorithm>
++#include <map>
++#include <optional>
++#include <utility>
++#include <vector>
++
++namespace {
++using namespace extensions;
++
++QtWebEngineCore::ExtensionManager *managerFor(content::BrowserContext *context)
++{
++    return context && !context->IsOffTheRecord()
++            ? static_cast<QtWebEngineCore::ProfileQt *>(context)->extensionManager() : nullptr;
++}
++
++const Extension *enabledExtension(content::BrowserContext *context, const std::string &id)
++{
++    return managerFor(context)
++            ? ExtensionRegistry::Get(context)->enabled_extensions().GetByID(id) : nullptr;
++}
++
++// IconImage already owns decoding and image storage. Observe its asynchronous
++// result once, so the first toolbar read does not leave a blank icon forever.
++class ActionIconObserverQt final : public base::SupportsUserData::Data,
++                                   public IconImage::Observer,
++                                   public ExtensionRegistryObserver
++{
++public:
++    explicit ActionIconObserverQt(content::BrowserContext *context) : m_context(context)
++    {
++        m_registry.Observe(ExtensionRegistry::Get(context));
++    }
++    ~ActionIconObserverQt() override { clear(); }
++
++    static void observe(content::BrowserContext *context, IconImage *icon, const ExtensionId &id)
++    {
++        static const char key = 0;
++        auto *observer = static_cast<ActionIconObserverQt *>(context->GetUserData(&key));
++        if (!observer) {
++            auto owned = std::make_unique<ActionIconObserverQt>(context);
++            observer = owned.get();
++            context->SetUserData(&key, std::move(owned));
++        }
++        if (observer->m_icons.contains(icon))
++            return;
++        observer->m_icons.emplace(icon, id);
++        icon->AddObserver(observer);
++    }
++
++private:
++    void clear()
++    {
++        for (const auto &entry : m_icons)
++            entry.first->RemoveObserver(this);
++        m_icons.clear();
++    }
++    void OnExtensionIconImageChanged(IconImage *icon) override
++    {
++        if (const auto it = m_icons.find(icon); it != m_icons.end())
++            managerFor(m_context)->notifyActionChanged(it->second, ExtensionAction::kDefaultTabId);
++    }
++    void OnExtensionIconImageDestroyed(IconImage *icon) override { m_icons.erase(icon); }
++    void OnShutdown(ExtensionRegistry *) override
++    {
++        clear();
++        m_registry.Reset();
++    }
++
++    const raw_ptr<content::BrowserContext> m_context;
++    std::map<IconImage *, ExtensionId> m_icons;
++    base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver> m_registry{this};
++};
++
++bool isActiveActionTab(content::BrowserContext *context, int tabId)
++{
++    auto *delegate = QtWebEngineCore::extensionBrowserDelegate(context);
++    const auto tab = QtWebEngineCore::extensionTab(context, tabId);
++    if (!delegate || tab.isEmpty() || !tab.value("active").toBool()
++        || tab.value("windowId").toInt() != delegate->currentWindowId())
++        return false;
++    for (const auto &item : delegate->windows()) {
++        const auto window = item.toMap();
++        if (window.value("id").toInt() == delegate->currentWindowId())
++            return window.value("focused").toBool() && !window.value("incognito").toBool();
++    }
++    return false;
++}
++
++void dispatchAction(content::BrowserContext *context,
++                    const scoped_refptr<const Extension> &extension, int tabId)
++{
++    // A grant's network callback can outlive a navigation, unload or UI change.
++    if (enabledExtension(context, extension->id()) != extension.get()
++        || !isActiveActionTab(context, tabId))
++        return;
++    auto *action = ExtensionActionManager::Get(context)->GetExtensionAction(*extension);
++    if (!action || !action->GetIsVisible(tabId))
++        return;
++    if (action->HasPopup(tabId)) {
++        managerFor(context)->requestActionPopup(extension->id(), tabId,
++                                                QtWebEngineCore::toQt(action->GetPopupUrl(tabId)));
++        return;
++    }
++    base::Value::List args;
++    args.Append(QtWebEngineCore::extensionTabValue(
++            QtWebEngineCore::extensionTab(context, tabId), extension.get()));
++    auto event = std::make_unique<Event>(events::ACTION_ON_CLICKED, "action.onClicked",
++                                         std::move(args), context);
++    event->user_gesture = EventRouter::UserGestureState::kEnabled;
++    EventRouter::Get(context)->DispatchEventToExtension(extension->id(), std::move(event));
++}
++
++void notifyGrantRenderers(content::WebContents *contents, const Extension &extension,
++                          const URLPatternSet &hosts, int tabId)
++{
++    auto *context = contents->GetBrowserContext();
++    auto *tabProcess = contents->GetPrimaryMainFrame()->GetProcess();
++    auto *processMap = ProcessMap::Get(context);
++    auto *startup = RendererStartupHelperFactory::GetForBrowserContext(context);
++    for (auto it = content::RenderProcessHost::AllHostsIterator(); !it.IsAtEnd(); it.Advance()) {
++        auto *process = it.GetCurrentValue();
++        if (process->GetBrowserContext() != context || !process->IsInitializedAndNotDead())
++            continue;
++        const bool extensionProcess = processMap->Contains(extension.id(), process->GetDeprecatedID());
++        if (extensionProcess || process == tabProcess) {
++            if (auto *renderer = startup->GetRenderer(process))
++                renderer->UpdateTabSpecificPermissions(extension.id(), hosts.Clone(), tabId,
++                                                       extensionProcess);
++        }
++    }
++}
++
++bool parseColor(const base::Value &value, SkColor *color)
++{
++    if (value.is_string())
++        return content::ParseCssColorString(value.GetString(), color);
++    if (!value.is_list() || value.GetList().size() != 4)
++        return false;
++    for (const auto &channel : value.GetList()) {
++        if (!channel.is_int() || channel.GetInt() < 0 || channel.GetInt() > 255)
++            return false;
++    }
++    const auto &channels = value.GetList();
++    *color = SkColorSetARGB(channels[3].GetInt(), channels[0].GetInt(),
++                           channels[1].GetInt(), channels[2].GetInt());
++    return true;
++}
++
++base::Value::List colorValue(SkColor color)
++{
++    return base::Value::List().Append(static_cast<int>(SkColorGetR(color)))
++            .Append(static_cast<int>(SkColorGetG(color)))
++            .Append(static_cast<int>(SkColorGetB(color)))
++            .Append(static_cast<int>(SkColorGetA(color)));
++}
++
++QColor qtColor(SkColor color)
++{
++    return QColor(SkColorGetR(color), SkColorGetG(color), SkColorGetB(color), SkColorGetA(color));
++}
++} // namespace
++
++namespace extensions {
++
++// PermissionsData remains the sole grant store. This small, tab-owned observer
++// makes revocation independent of whether the embedding UI sends notifications.
++// Qt's Chromium omits Chrome's granter. Implement that same native grant owner
++// here, including its ScriptInjectionTracker notification before renderer IPC.
++class ActiveTabPermissionGranter final : public content::WebContentsObserver,
++                                        public content::WebContentsUserData<ActiveTabPermissionGranter>,
++                                        public ExtensionRegistryObserver
++{
++public:
++    ~ActiveTabPermissionGranter() override = default;
++
++    void trigger(scoped_refptr<const Extension> extension)
++    {
++        auto *context = web_contents()->GetBrowserContext();
++        const auto *permissions = extension->permissions_data();
++        const auto &url = web_contents()->GetLastCommittedURL();
++        URLPattern origin(URLPattern::SCHEME_HTTP | URLPattern::SCHEME_HTTPS);
++        origin.SetScheme(url.scheme());
++        origin.SetHost(url.host());
++        // AddOrigin(GURL) leaves a wildcard when a URL omits its default port.
++        // activeTab must remain an exact origin grant, including ports 80/443.
++        origin.SetPort(base::NumberToString(url.EffectiveIntPort()));
++        origin.SetPath("/*");
++        URLPatternSet hosts;
++        hosts.AddPattern(origin);
++        if (!permissions->HasTabPermissionsForSecurityOrigin(m_tabId, url)) {
++            APIPermissionSet apis;
++            apis.insert(mojom::APIPermissionID::kTab);
++            PermissionSet grant(std::move(apis), ManifestPermissionSet(), hosts.Clone(), hosts.Clone());
++            permissions->UpdateTabSpecificPermissions(m_tabId, grant);
++            // Order the grant before extension IPC and any subsequent revoke.
++            ScriptInjectionTracker::WillGrantActiveTab(base::PassKey<ActiveTabPermissionGranter>(),
++                    *extension, *web_contents()->GetPrimaryMainFrame()->GetProcess());
++            notifyGrantRenderers(web_contents(), *extension, hosts, m_tabId);
++        }
++        // Even a second click waits for the network service. This avoids a
++        // parallel pending-grant cache and cannot bypass an in-flight update.
++        NetworkPermissionsUpdater::UpdateExtension(*context, *extension,
++                NetworkPermissionsUpdater::ContextSet::kCurrentContextOnly,
++                base::BindOnce(&ActiveTabPermissionGranter::onGranted, m_weakFactory.GetWeakPtr(),
++                               extension, url::Origin::Create(url)));
++    }
++
++private:
++    friend class content::WebContentsUserData<ActiveTabPermissionGranter>;
++    ActiveTabPermissionGranter(content::WebContents *contents, int tabId)
++        : content::WebContentsObserver(contents)
++        , content::WebContentsUserData<ActiveTabPermissionGranter>(*contents)
++        , m_tabId(tabId)
++    {
++        m_registry.Observe(ExtensionRegistry::Get(contents->GetBrowserContext()));
++    }
++
++    void onGranted(scoped_refptr<const Extension> extension, const url::Origin &origin)
++    {
++        if (origin != url::Origin::Create(web_contents()->GetLastCommittedURL())
++            || !extension->permissions_data()->HasTabPermissionsForSecurityOrigin(
++                    m_tabId, web_contents()->GetLastCommittedURL())
++            || QtWebEngineCore::extensionTabWebContents(web_contents()->GetBrowserContext(), m_tabId)
++                    != web_contents())
++            return;
++        dispatchAction(web_contents()->GetBrowserContext(), extension, m_tabId);
++    }
++
++    void DidFinishNavigation(content::NavigationHandle *navigation) override
++    {
++        if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted()
++            || navigation->IsSameDocument())
++            return;
++        if (!navigation->IsSameOrigin())
++            m_weakFactory.InvalidateWeakPtrs();
++        QtWebEngineCore::revokeExtensionTabGrants(web_contents()->GetBrowserContext(), m_tabId,
++                                                 web_contents()->GetLastCommittedURL());
++    }
++
++    void WebContentsDestroyed() override
++    {
++        m_weakFactory.InvalidateWeakPtrs();
++        if (m_registry.IsObserving())
++            QtWebEngineCore::revokeExtensionTabGrants(web_contents()->GetBrowserContext(), m_tabId, GURL());
++    }
++
++    void OnExtensionUnloaded(content::BrowserContext *, const Extension *extension,
++                              UnloadedExtensionReason) override
++    {
++        m_weakFactory.InvalidateWeakPtrs();
++        extension->permissions_data()->ClearTabSpecificPermissions(m_tabId);
++        // The extension unload path clears its renderer and network state.
++    }
++
++    void OnShutdown(ExtensionRegistry *) override
++    {
++        m_weakFactory.InvalidateWeakPtrs();
++        m_registry.Reset();
++    }
++
++    const int m_tabId;
++    base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver> m_registry{this};
++    base::WeakPtrFactory<ActiveTabPermissionGranter> m_weakFactory{this};
++    WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(ActiveTabPermissionGranter);
++} // namespace extensions
++
++namespace QtWebEngineCore {
++
++void revokeExtensionTabGrants(content::BrowserContext *context, int tabId, const GURL &newUrl)
++{
++    if (!managerFor(context) || tabId <= 0)
++        return;
++    std::vector<extensions::ExtensionId> revoked;
++    for (const auto &extension : extensions::ExtensionRegistry::Get(context)->enabled_extensions()) {
++        if (!newUrl.is_valid()) {
++            if (auto *action = extensions::ExtensionActionManager::Get(context)
++                                       ->GetExtensionAction(*extension))
++                action->ClearAllValuesForTab(tabId);
++        }
++        const auto *permissions = extension->permissions_data();
++        if (!permissions->tab_specific_permissions().contains(tabId)
++            || (newUrl.SchemeIsHTTPOrHTTPS()
++                && permissions->HasTabPermissionsForSecurityOrigin(tabId, newUrl)))
++            continue;
++        permissions->ClearTabSpecificPermissions(tabId);
++        revoked.push_back(extension->id());
++        extensions::NetworkPermissionsUpdater::UpdateExtension(*context, *extension,
++                extensions::NetworkPermissionsUpdater::ContextSet::kCurrentContextOnly, base::DoNothing());
++    }
++    if (revoked.empty())
++        return;
++    auto *processMap = extensions::ProcessMap::Get(context);
++    auto *startup = extensions::RendererStartupHelperFactory::GetForBrowserContext(context);
++    // Spare renderers can carry old tab grants too; clear every renderer in this
++    // exact profile, updating origin allowlists only in extension processes.
++    for (auto it = content::RenderProcessHost::AllHostsIterator(); !it.IsAtEnd(); it.Advance()) {
++        auto *process = it.GetCurrentValue();
++        if (process->GetBrowserContext() != context || !process->IsInitializedAndNotDead())
++            continue;
++        const bool extensionProcess = std::any_of(revoked.begin(), revoked.end(), [&](const auto &id) {
++            return processMap->Contains(id, process->GetDeprecatedID());
++        });
++        if (auto *renderer = startup->GetRenderer(process))
++            renderer->ClearTabSpecificPermissions(revoked, tabId, extensionProcess);
++    }
++}
++
++bool triggerExtensionAction(content::BrowserContext *context, const std::string &extensionId, int tabId)
++{
++    const auto *extension = enabledExtension(context, extensionId);
++    if (!extension || !isActiveActionTab(context, tabId))
++        return false;
++    auto *action = extensions::ExtensionActionManager::Get(context)->GetExtensionAction(*extension);
++    auto *contents = extensionTabWebContents(context, tabId);
++    if (!action || !action->GetIsVisible(tabId) || !contents)
++        return false;
++    const auto &url = contents->GetLastCommittedURL();
++    const auto *permissions = extension->permissions_data();
++    const bool pageVisible = contents->CompletedFirstVisuallyNonEmptyPaint()
++            || contents->IsDocumentOnLoadCompletedInPrimaryMainFrame() || !contents->IsLoading();
++    const bool canGrant = pageVisible && url.SchemeIsHTTPOrHTTPS()
++            && permissions->HasAPIPermission(extensions::mojom::APIPermissionID::kActiveTab)
++            && !permissions->IsRestrictedUrl(url, nullptr) && !permissions->IsPolicyBlockedHost(url)
++            && !permissions->IsUrlBlockedByUser(url);
++    if (canGrant) {
++        extensions::ActiveTabPermissionGranter::CreateForWebContents(contents, tabId);
++        extensions::ActiveTabPermissionGranter::FromWebContents(contents)
++                ->trigger(base::WrapRefCounted(extension));
++    } else {
++        dispatchAction(context, base::WrapRefCounted(extension), tabId);
++    }
++    return true;
++}
++
++QVariantMap extensionActionState(content::BrowserContext *context, const std::string &extensionId, int tabId)
++{
++    const auto *extension = enabledExtension(context, extensionId);
++    if (!extension || extensionTab(context, tabId).isEmpty())
++        return {};
++    auto *action = extensions::ExtensionActionManager::Get(context)->GetExtensionAction(*extension);
++    if (!action)
++        return {};
++    auto icon = action->GetExplicitlySetIcon(tabId);
++    if (icon.IsEmpty()) {
++        if (auto *defaultIcon = action->default_icon_image())
++            ActionIconObserverQt::observe(context, defaultIcon, extensionId);
++        icon = action->default_icon_image() ? action->GetDefaultIconImage()
++                                            : action->GetPlaceholderIconImage();
++    }
++    return { { "title", QString::fromStdString(action->GetTitle(tabId)) },
++             { "badgeText", QString::fromStdString(action->GetDisplayBadgeText(tabId)) },
++             { "badgeBackgroundColor", qtColor(action->GetBadgeBackgroundColor(tabId)) },
++             { "badgeTextColor", qtColor(action->GetBadgeTextColor(tabId)) },
++             { "enabled", action->GetIsVisible(tabId) },
++             { "popupUrl", toQt(action->GetPopupUrl(tabId)) },
++             { "iconUrl", toQt(extensions::GetIconUrlFromImage(icon)) } };
++}
++} // namespace QtWebEngineCore
++
++namespace extensions {
++namespace {
++enum class ActionOperation {
++    SetIcon, SetTitle, GetTitle, SetPopup, GetPopup, SetBadgeText, GetBadgeText,
++    SetBadgeBackgroundColor, GetBadgeBackgroundColor, SetBadgeTextColor, GetBadgeTextColor,
++    Enable, Disable, IsEnabled, GetUserSettings, OpenPopup
++};
++
++// The API has one argument convention and one state owner. Share validation and
++// dispatch here rather than adding a second model or sixteen state wrappers.
++class ActionFunctionQt : public ExtensionFunction
++{
++public:
++    explicit ActionFunctionQt(ActionOperation operation) : m_operation(operation) { }
++
++protected:
++    ~ActionFunctionQt() override = default;
++    ResponseAction Run() override
++    {
++        auto *context = browser_context();
++        if (!extension() || enabledExtension(context, extension_id()) != extension())
++            return RespondNow(Error("The extension is not enabled in this profile."));
++        auto *action = ExtensionActionManager::Get(context)->GetExtensionAction(*extension());
++        if (!action)
++            return RespondNow(Error("This extension has no action specified."));
++
++        const base::Value::Dict *details = nullptr;
++        std::optional<int> requestedTab;
++        if (!args().empty() && !args()[0].is_none()) {
++            if (args()[0].is_int()) {
++                requestedTab = args()[0].GetInt();
++            } else {
++                EXTENSION_FUNCTION_VALIDATE(args()[0].is_dict());
++                details = &args()[0].GetDict();
++                if (const auto *tab = details->Find("tabId"); tab && !tab->is_none()) {
++                    EXTENSION_FUNCTION_VALIDATE(tab->is_int());
++                    requestedTab = tab->GetInt();
++                }
++            }
++        }
++        const int tabId = requestedTab.value_or(ExtensionAction::kDefaultTabId);
++        if (requestedTab && QtWebEngineCore::extensionTab(context, tabId).isEmpty())
++            return RespondNow(Error("No tab with the specified id in this profile."));
++        bool changed = false;
++        switch (m_operation) {
++        case ActionOperation::SetIcon: {
++            EXTENSION_FUNCTION_VALIDATE(details);
++            const auto *data = details->FindDict("imageData");
++            EXTENSION_FUNCTION_VALIDATE(data);
++            gfx::ImageSkia icon;
++            if (ParseIconFromCanvasDictionary(*data, &icon) != IconParseResult::kSuccess || icon.isNull())
++                return RespondNow(Error("Invalid action icon image data."));
++            action->SetIcon(tabId, gfx::Image(icon));
++            changed = true;
++            break;
++        }
++        case ActionOperation::SetTitle: {
++            EXTENSION_FUNCTION_VALIDATE(details);
++            const auto *title = details->FindString("title");
++            EXTENSION_FUNCTION_VALIDATE(title);
++            changed = !action->HasTitle(tabId) || action->GetTitle(tabId) != *title;
++            if (changed)
++                action->SetTitle(tabId, *title);
++            break;
++        }
++        case ActionOperation::GetTitle:
++            return RespondNow(WithArguments(action->GetTitle(tabId)));
++        case ActionOperation::SetPopup: {
++            EXTENSION_FUNCTION_VALIDATE(details);
++            const auto *path = details->FindString("popup");
++            EXTENSION_FUNCTION_VALIDATE(path);
++            GURL popup;
++            if (!path->empty()) {
++                popup = extension()->ResolveExtensionURL(*path);
++                if (!popup.is_valid()
++                    || url::Origin::Create(popup) != url::Origin::Create(extension()->url()))
++                    return RespondNow(Error("The popup must be a resource of this extension."));
++            }
++            changed = !action->HasPopupUrl(tabId) || action->GetPopupUrl(tabId) != popup;
++            if (changed)
++                action->SetPopupUrl(tabId, popup);
++            break;
++        }
++        case ActionOperation::GetPopup:
++            return RespondNow(WithArguments(action->GetPopupUrl(tabId).spec()));
++        case ActionOperation::SetBadgeText: {
++            EXTENSION_FUNCTION_VALIDATE(details);
++            const auto *text = details->FindString("text");
++            if (text) {
++                changed = !action->HasBadgeText(tabId) || action->GetExplicitlySetBadgeText(tabId) != *text;
++                if (changed)
++                    action->SetBadgeText(tabId, *text);
++            } else {
++                changed = action->HasBadgeText(tabId);
++                if (changed)
++                    action->ClearBadgeText(tabId);
++            }
++            break;
++        }
++        case ActionOperation::GetBadgeText: {
++            declarative_net_request::PrefsHelper prefs(*ExtensionPrefs::Get(context));
++            if (prefs.GetUseActionCountAsBadgeText(extension_id()) && !action->HasBadgeText(tabId)
++                && !declarative_net_request::HasDNRFeedbackPermission(extension(), tabId))
++                return RespondNow(WithArguments(declarative_net_request::kActionCountPlaceholderBadgeText));
++            return RespondNow(WithArguments(action->GetDisplayBadgeText(tabId)));
++        }
++        case ActionOperation::SetBadgeBackgroundColor:
++        case ActionOperation::SetBadgeTextColor: {
++            EXTENSION_FUNCTION_VALIDATE(details);
++            const auto *value = details->Find("color");
++            EXTENSION_FUNCTION_VALIDATE(value);
++            SkColor color;
++            const bool text = m_operation == ActionOperation::SetBadgeTextColor;
++            if (!parseColor(*value, &color) || (text && !SkColorGetA(color)))
++                return RespondNow(Error("Invalid action badge color."));
++            changed = text ? !action->HasBadgeTextColor(tabId) || action->GetBadgeTextColor(tabId) != color
++                           : !action->HasBadgeBackgroundColor(tabId)
++                                     || action->GetBadgeBackgroundColor(tabId) != color;
++            if (changed) {
++                if (text)
++                    action->SetBadgeTextColor(tabId, color);
++                else
++                    action->SetBadgeBackgroundColor(tabId, color);
++            }
++            break;
++        }
++        case ActionOperation::GetBadgeBackgroundColor:
++            return RespondNow(WithArguments(colorValue(action->GetBadgeBackgroundColor(tabId))));
++        case ActionOperation::GetBadgeTextColor:
++            return RespondNow(WithArguments(colorValue(action->GetBadgeTextColor(tabId))));
++        case ActionOperation::Enable:
++        case ActionOperation::Disable: {
++            const bool visible = m_operation == ActionOperation::Enable;
++            changed = action->SetIsVisible(tabId, visible);
++            break;
++        }
++        case ActionOperation::IsEnabled:
++            return RespondNow(WithArguments(action->GetIsVisibleIgnoringDeclarative(tabId)));
++        case ActionOperation::GetUserSettings: {
++            auto *delegate = QtWebEngineCore::extensionBrowserDelegate(context);
++            if (!delegate)
++                return RespondNow(Error("The browser does not provide extension action UI."));
++            base::Value::Dict settings;
++            settings.Set("isOnToolbar", delegate->isActionOnToolbar(QString::fromStdString(extension_id())));
++            return RespondNow(WithArguments(std::move(settings)));
++        }
++        case ActionOperation::OpenPopup: {
++            const int activeId = QtWebEngineCore::resolveExtensionTabId(context, std::nullopt);
++            if (!isActiveActionTab(context, activeId))
++                return RespondNow(Error("No active browser window is available for the popup."));
++            if (details) {
++                if (const auto *window = details->Find("windowId"); window && !window->is_none()) {
++                    EXTENSION_FUNCTION_VALIDATE(window->is_int());
++                    const auto tab = QtWebEngineCore::extensionTab(context, activeId);
++                    if (window->GetInt() != -2 && window->GetInt() != tab.value("windowId").toInt())
++                        return RespondNow(Error("The popup window must be active in this profile."));
++                }
++            }
++            if (!action->GetIsVisibleIgnoringDeclarative(activeId) || !action->HasPopup(activeId))
++                return RespondNow(Error("The action is disabled or has no popup."));
++            // Programmatic popup opening is never an activeTab grant.
++            managerFor(context)->requestActionPopup(extension_id(), activeId,
++                                                    QtWebEngineCore::toQt(action->GetPopupUrl(activeId)));
++            return RespondNow(NoArguments());
++        }
++        }
++        if (changed)
++            managerFor(context)->notifyActionChanged(extension_id(), tabId);
++        return RespondNow(NoArguments());
++    }
++
++private:
++    const ActionOperation m_operation;
++};
++
++#define QT_ACTION_FUNCTION(Class, Method, Histogram) \
++    class Class##FunctionQt final : public ActionFunctionQt { \
++    public: \
++        Class##FunctionQt() : ActionFunctionQt(ActionOperation::Class) { } \
++        DECLARE_EXTENSION_FUNCTION("action." Method, Histogram) \
++    private: \
++        ~Class##FunctionQt() override = default; \
++    };
++
++QT_ACTION_FUNCTION(SetIcon, "setIcon", ACTION_SETICON)
++QT_ACTION_FUNCTION(SetTitle, "setTitle", ACTION_SETTITLE)
++QT_ACTION_FUNCTION(GetTitle, "getTitle", ACTION_GETTITLE)
++QT_ACTION_FUNCTION(SetPopup, "setPopup", ACTION_SETPOPUP)
++QT_ACTION_FUNCTION(GetPopup, "getPopup", ACTION_GETPOPUP)
++QT_ACTION_FUNCTION(SetBadgeText, "setBadgeText", ACTION_SETBADGETEXT)
++QT_ACTION_FUNCTION(GetBadgeText, "getBadgeText", ACTION_GETBADGETEXT)
++QT_ACTION_FUNCTION(SetBadgeBackgroundColor, "setBadgeBackgroundColor", ACTION_SETBADGEBACKGROUNDCOLOR)
++QT_ACTION_FUNCTION(GetBadgeBackgroundColor, "getBadgeBackgroundColor", ACTION_GETBADGEBACKGROUNDCOLOR)
++QT_ACTION_FUNCTION(SetBadgeTextColor, "setBadgeTextColor", ACTION_SETBADGETEXTCOLOR)
++QT_ACTION_FUNCTION(GetBadgeTextColor, "getBadgeTextColor", ACTION_GETBADGETEXTCOLOR)
++QT_ACTION_FUNCTION(Enable, "enable", ACTION_ENABLE)
++QT_ACTION_FUNCTION(Disable, "disable", ACTION_DISABLE)
++QT_ACTION_FUNCTION(IsEnabled, "isEnabled", ACTION_ISENABLED)
++QT_ACTION_FUNCTION(GetUserSettings, "getUserSettings", ACTION_GETUSERSETTINGS)
++QT_ACTION_FUNCTION(OpenPopup, "openPopup", ACTION_OPENPOPUP)
++#undef QT_ACTION_FUNCTION
++} // namespace
++
++void registerActionFunctionsQt(ExtensionFunctionRegistry *registry)
++{
++    registry->RegisterFunction<SetIconFunctionQt>();
++    registry->RegisterFunction<SetTitleFunctionQt>();
++    registry->RegisterFunction<GetTitleFunctionQt>();
++    registry->RegisterFunction<SetPopupFunctionQt>();
++    registry->RegisterFunction<GetPopupFunctionQt>();
++    registry->RegisterFunction<SetBadgeTextFunctionQt>();
++    registry->RegisterFunction<GetBadgeTextFunctionQt>();
++    registry->RegisterFunction<SetBadgeBackgroundColorFunctionQt>();
++    registry->RegisterFunction<GetBadgeBackgroundColorFunctionQt>();
++    registry->RegisterFunction<SetBadgeTextColorFunctionQt>();
++    registry->RegisterFunction<GetBadgeTextColorFunctionQt>();
++    registry->RegisterFunction<EnableFunctionQt>();
++    registry->RegisterFunction<DisableFunctionQt>();
++    registry->RegisterFunction<IsEnabledFunctionQt>();
++    registry->RegisterFunction<GetUserSettingsFunctionQt>();
++    registry->RegisterFunction<OpenPopupFunctionQt>();
++}
++} // namespace extensions
+diff --git a/src/core/extensions/api/action_api_qt.h b/src/core/extensions/api/action_api_qt.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..80a9f7d5e42a2ac7338a5d3431aa8043ca17d361
+--- /dev/null
++++ b/src/core/extensions/api/action_api_qt.h
+@@ -0,0 +1,28 @@
++// Copyright (C) 2026 The Qt Company Ltd.
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef ACTION_API_QT_H
++#define ACTION_API_QT_H
++
++#include <QtCore/QVariantMap>
++#include <string>
++
++class ExtensionFunctionRegistry;
++class GURL;
++namespace content { class BrowserContext; }
++
++namespace extensions {
++void registerActionFunctionsQt(ExtensionFunctionRegistry *registry);
++}
++
++namespace QtWebEngineCore {
++// Call only for a trusted browser-UI click, never for a page/extension request.
++bool triggerExtensionAction(content::BrowserContext *context,
++                            const std::string &extensionId, int tabId);
++QVariantMap extensionActionState(content::BrowserContext *context,
++                                const std::string &extensionId, int tabId);
++// An invalid URL denotes a closed tab and also clears its action overrides.
++void revokeExtensionTabGrants(content::BrowserContext *context, int tabId, const GURL &newUrl);
++}
++
++#endif
+diff --git a/src/core/extensions/api/browser_api_qt.cpp b/src/core/extensions/api/browser_api_qt.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bef6d59afe3c61066b9b5e892fefb602db350a2
+--- /dev/null
++++ b/src/core/extensions/api/browser_api_qt.cpp
+@@ -0,0 +1,585 @@
++// Copyright (C) 2026 The Qt Company Ltd.
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "browser_api_qt.h"
++
++#include "api/qwebengineextensionbrowserdelegate.h"
++#include "extensions/extension_manager.h"
++#include "profile_adapter.h"
++#include "profile_qt.h"
++#include "type_conversion.h"
++#include "web_contents_adapter.h"
++#include "web_contents_adapter_client.h"
++
++#include "base/strings/pattern.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/web_contents.h"
++#include "extensions/browser/event_router.h"
++#include "extensions/browser/extension_function.h"
++#include "extensions/browser/extension_function_registry.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/browser/extension_util.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/mojom/api_permission_id.mojom.h"
++#include "extensions/common/permissions/permissions_data.h"
++#include "extensions/common/url_pattern_set.h"
++#include "qtwebengine/common/extensions/api/tabs.h"
++#include "qtwebengine/common/extensions/api/windows.h"
++#include <algorithm>
++
++namespace QtWebEngineCore {
++namespace {
++constexpr char kUnavailable[] = "The browser does not provide extension tab access.";
++constexpr char kMissingTab[] = "No tab with the specified id in this profile.";
++
++ProfileAdapter *profileAdapter(content::BrowserContext *context)
++{
++    return context && !context->IsOffTheRecord()
++            ? static_cast<ProfileQt *>(context)->profileAdapter() : nullptr;
++}
++
++QVariantMap extensionWindow(content::BrowserContext *context, int id)
++{
++    auto *delegate = extensionBrowserDelegate(context);
++    if (delegate && id > 0) {
++        for (const auto &item : delegate->windows()) {
++            auto window = item.toMap();
++            if (window.value("id").toInt() == id && !window.value("incognito").toBool())
++                return window;
++        }
++    }
++    return {};
++}
++
++QVariantMap propertiesToQt(const base::Value::Dict &properties)
++{
++    QVariantMap result;
++    for (const auto item : properties) {
++        const auto key = QString::fromStdString(item.first);
++        if (item.second.is_bool())
++            result.insert(key, item.second.GetBool());
++        else if (item.second.is_int())
++            result.insert(key, item.second.GetInt());
++        else if (item.second.is_string())
++            result.insert(key, QString::fromStdString(item.second.GetString()));
++    }
++    return result;
++}
++
++// Navigation never inherits the page's URL or privileges. Relative addresses
++// belong to the calling extension, and other extensions' private pages remain
++// inaccessible through this API.
++bool prepareNavigation(content::BrowserContext *context, QVariantMap &properties,
++                       const extensions::Extension *extension,
++                       int tabId, QString *error)
++{
++    if (!properties.contains("url"))
++        return true;
++    const auto text = properties.value("url").toString().toStdString();
++    GURL url(text);
++    if (!url.is_valid())
++        url = extension->GetResourceURL(text);
++    const bool ownResource = url.SchemeIs("chrome-extension") && url.host() == extension->id();
++    const bool allowedFile = url.SchemeIsFile()
++            && extensions::util::AllowFileAccess(extension->id(), context)
++            && extension->permissions_data()->GetPageAccess(url, tabId, nullptr)
++                    == extensions::PermissionsData::PageAccess::kAllowed;
++    if (!url.is_valid() || !(url.SchemeIsHTTPOrHTTPS() || ownResource || allowedFile
++                            || url.spec() == "about:blank")) {
++        *error = QStringLiteral("This URL cannot be opened by the extension.");
++        return false;
++    }
++    properties.insert("url", QString::fromStdString(url.spec()));
++    return true;
++}
++
++bool validateOpener(content::BrowserContext *context, const QVariantMap &properties, int windowId)
++{
++    if (!properties.contains("openerTabId"))
++        return true;
++    const auto opener = extensionTab(context, properties.value("openerTabId").toInt());
++    return !opener.isEmpty() && opener.value("windowId").toInt() == windowId;
++}
++
++bool matchesQuery(const QVariantMap &tab, const base::Value::Dict &query,
++                  const extensions::URLPatternSet &urls, bool hasUrlFilter,
++                  const extensions::Extension *extension, int currentWindow,
++                  const QVariantMap &window)
++{
++    for (const char *name : { "active", "pinned", "audible", "highlighted", "frozen",
++                             "discarded", "autoDiscardable" }) {
++        const bool fallback = qstrcmp(name, "highlighted") == 0 && tab.value("active").toBool();
++        if (const auto wanted = query.FindBool(name);
++            wanted && tab.value(QLatin1String(name), fallback).toBool() != *wanted)
++            return false;
++    }
++    if (const auto wanted = query.FindBool("muted"); wanted
++        && tab.value("mutedInfo").toMap().value("muted").toBool() != *wanted)
++        return false;
++    const int windowId = tab.value("windowId").toInt();
++    for (const char *name : { "currentWindow", "lastFocusedWindow" }) {
++        if (const auto wanted = query.FindBool(name); wanted && (windowId == currentWindow) != *wanted)
++            return false;
++    }
++    if (const auto wanted = query.FindInt("windowId"); wanted
++        && windowId != (*wanted == -2 ? currentWindow : *wanted))
++        return false;
++    for (const char *name : { "index", "groupId", "splitViewId" }) {
++        if (const auto wanted = query.FindInt(name); wanted
++            && tab.value(QLatin1String(name), -1).toInt() != *wanted)
++            return false;
++    }
++    if (const auto *wanted = query.FindString("windowType"); wanted
++        && window.value("type", "normal").toString().toStdString() != *wanted)
++        return false;
++    if (const auto *wanted = query.FindString("status"); wanted
++        && tab.value("status", "complete").toString().toStdString() != *wanted)
++        return false;
++    const GURL url(tab.value("url").toString().toStdString());
++    // Chrome ignores sensitive query filters when the caller cannot read those
++    // properties. Filtering an otherwise scrubbed result would disclose them.
++    if (extensionCanReadTab(extension, tab.value("id").toInt(), url)) {
++        if (hasUrlFilter && !urls.MatchesURL(url))
++            return false;
++        if (const auto *title = query.FindString("title"); title
++            && !base::MatchPattern(tab.value("title").toString().toStdString(), *title))
++            return false;
++    }
++    return true;
++}
++} // namespace
++
++QWebEngineExtensionBrowserDelegate *extensionBrowserDelegate(content::BrowserContext *context)
++{
++    return profileAdapter(context)
++            ? static_cast<ProfileQt *>(context)->extensionManager()->browserDelegate() : nullptr;
++}
++
++QVariantMap extensionTab(content::BrowserContext *context, int id)
++{
++    auto *delegate = extensionBrowserDelegate(context);
++    if (!delegate || id <= 0)
++        return {};
++    auto tab = delegate->tab(id);
++    if (tab.value("id").toInt() != id || tab.value("windowId").toInt() <= 0
++        || tab.value("incognito").toBool())
++        return {};
++    return tab;
++}
++
++int resolveExtensionTabId(content::BrowserContext *context, std::optional<int> id)
++{
++    if (id)
++        return extensionTab(context, *id).isEmpty() ? -1 : *id;
++    auto *delegate = extensionBrowserDelegate(context);
++    if (delegate) {
++        const int window = delegate->currentWindowId();
++        for (const auto &item : delegate->tabs()) {
++            const auto tab = item.toMap();
++            if (tab.value("active").toBool() && tab.value("windowId").toInt() == window
++                && !tab.value("incognito").toBool())
++                return tab.value("id", -1).toInt();
++        }
++    }
++    return -1;
++}
++
++int extensionTabIdForWebContents(content::WebContents *contents)
++{
++    if (!contents)
++        return -1;
++    auto *context = contents->GetBrowserContext();
++    auto *delegate = extensionBrowserDelegate(context);
++    if (!delegate)
++        return -1;
++    for (auto *client : profileAdapter(context)->webContentsAdapterClients()) {
++        auto *adapter = client->webContentsAdapter();
++        if (adapter && adapter->webContents() == contents) {
++            const int id = delegate->tabIdForView(client->holdingQObject());
++            return extensionTab(context, id).isEmpty() ? -1 : id;
++        }
++    }
++    return -1;
++}
++
++content::WebContents *extensionTabWebContents(content::BrowserContext *context, int id)
++{
++    auto *delegate = extensionBrowserDelegate(context);
++    if (!delegate || extensionTab(context, id).isEmpty())
++        return nullptr;
++    for (auto *client : profileAdapter(context)->webContentsAdapterClients()) {
++        if (delegate->tabIdForView(client->holdingQObject()) != id)
++            continue;
++        auto *adapter = client->webContentsAdapter();
++        auto *contents = adapter ? adapter->webContents() : nullptr;
++        if (contents && contents->GetBrowserContext() == context)
++            return contents;
++    }
++    return nullptr;
++}
++
++bool extensionCanReadTab(const extensions::Extension *extension, int id, const GURL &url)
++{
++    if (!extension)
++        return false;
++    const auto *permissions = extension->permissions_data();
++    return permissions->HasAPIPermission(extensions::mojom::APIPermissionID::kTab)
++            || permissions->HasHostPermission(url)
++            || permissions->HasTabPermissionsForSecurityOrigin(id, url);
++}
++
++base::Value::Dict extensionTabValue(const QVariantMap &tab, const extensions::Extension *extension)
++{
++    base::Value::Dict value;
++    for (const char *name : { "id", "index", "windowId" })
++        value.Set(name, tab.value(QLatin1String(name)).toInt());
++    for (const char *name : { "groupId", "splitViewId" })
++        value.Set(name, tab.value(QLatin1String(name), -1).toInt());
++    for (const char *name : { "active", "pinned", "incognito", "audible", "discarded", "frozen",
++                             "autoDiscardable" })
++        value.Set(name, tab.value(QLatin1String(name)).toBool());
++    const bool active = tab.value("active").toBool();
++    value.Set("selected", active);
++    value.Set("highlighted", tab.value("highlighted", active).toBool());
++    value.Set("status", tab.value("status", "complete").toString().toStdString());
++    value.Set("mutedInfo", base::Value::Dict().Set("muted", tab.value("mutedInfo").toMap()
++                                                          .value("muted").toBool()));
++    const GURL url(tab.value("url").toString().toStdString());
++    // No extension is supplied only for native message sender metadata, matching
++    // ChromeMessagingDelegate::MaybeGetTabInfo's unscreened sender semantics.
++    if (!extension || extensionCanReadTab(extension, tab.value("id").toInt(), url)) {
++        for (const char *name : { "url", "title", "favIconUrl" }) {
++            if (tab.contains(QLatin1String(name)))
++                value.Set(name, tab.value(QLatin1String(name)).toString().toStdString());
++        }
++    }
++    if (tab.contains("openerTabId"))
++        value.Set("openerTabId", tab.value("openerTabId").toInt());
++    return value;
++}
++
++namespace {
++class TabsGetFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("tabs.get", TABS_GET)
++protected:
++    ResponseAction Run() override
++    {
++        auto params = extensions::api::tabs::Get::Params::Create(args());
++        EXTENSION_FUNCTION_VALIDATE(params);
++        auto tab = extensionTab(browser_context(), params->tab_id);
++        return tab.isEmpty() ? RespondNow(Error(kMissingTab))
++                            : RespondNow(WithArguments(extensionTabValue(tab, extension())));
++    }
++};
++
++class TabsGetCurrentFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("tabs.getCurrent", TABS_GETCURRENT)
++protected:
++    ResponseAction Run() override
++    {
++        EXTENSION_FUNCTION_VALIDATE(args().empty());
++        const auto tab = extensionTab(browser_context(), extensionTabIdForWebContents(GetSenderWebContents()));
++        return tab.isEmpty() ? RespondNow(NoArguments())
++                            : RespondNow(WithArguments(extensionTabValue(tab, extension())));
++    }
++};
++
++class TabsQueryFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("tabs.query", TABS_QUERY)
++protected:
++    ResponseAction Run() override
++    {
++        auto params = extensions::api::tabs::Query::Params::Create(args());
++        EXTENSION_FUNCTION_VALIDATE(params);
++        auto *delegate = extensionBrowserDelegate(browser_context());
++        if (!delegate)
++            return RespondNow(Error(kUnavailable));
++        const auto &query = args()[0].GetDict();
++        extensions::URLPatternSet urls;
++        const auto *filter = query.Find("url");
++        if (filter) {
++            auto patterns = filter->is_string() ? base::Value::List().Append(filter->GetString())
++                                               : filter->GetList().Clone();
++            std::string error;
++            if (!urls.Populate(patterns, extensions::URLPattern::SCHEME_ALL, true, &error))
++                return RespondNow(Error(error));
++        }
++        base::Value::List result;
++        const int currentWindow = delegate->currentWindowId();
++        for (const auto &item : delegate->tabs()) {
++            const auto tab = item.toMap();
++            if (tab.value("id").toInt() <= 0 || tab.value("incognito").toBool())
++                continue;
++            const auto window = extensionWindow(browser_context(), tab.value("windowId").toInt());
++            if (!window.isEmpty() && matchesQuery(tab, query, urls, !!filter, extension(), currentWindow, window))
++                result.Append(extensionTabValue(tab, extension()));
++        }
++        return RespondNow(WithArguments(std::move(result)));
++    }
++};
++
++class TabsCreateFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("tabs.create", TABS_CREATE)
++protected:
++    ResponseAction Run() override
++    {
++        auto params = extensions::api::tabs::Create::Params::Create(args());
++        EXTENSION_FUNCTION_VALIDATE(params && extension());
++        auto *delegate = extensionBrowserDelegate(browser_context());
++        if (!delegate)
++            return RespondNow(Error(kUnavailable));
++        auto properties = propertiesToQt(args()[0].GetDict());
++        int windowId = properties.value("windowId", -2).toInt();
++        if (windowId == -2)
++            windowId = delegate->currentWindowId();
++        if (extensionWindow(browser_context(), windowId).isEmpty()
++            || !validateOpener(browser_context(), properties, windowId))
++            return RespondNow(Error("No matching window or opener in this profile."));
++        properties.insert("windowId", windowId);
++        QString error;
++        if (!prepareNavigation(browser_context(), properties, extension(), -1, &error))
++            return RespondNow(Error(error.toStdString()));
++        auto created = delegate->createTab(properties, &error);
++        if (!error.isEmpty())
++            return RespondNow(Error(error.toStdString()));
++        auto tab = extensionTab(browser_context(), created.value("id", -1).toInt());
++        if (tab.isEmpty() || tab.value("windowId").toInt() != windowId)
++            return RespondNow(Error("The browser did not create a tab in this profile."));
++        return RespondNow(WithArguments(extensionTabValue(tab, extension())));
++    }
++};
++
++class TabsUpdateFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("tabs.update", TABS_UPDATE)
++protected:
++    ResponseAction Run() override
++    {
++        auto params = extensions::api::tabs::Update::Params::Create(args());
++        EXTENSION_FUNCTION_VALIDATE(params && extension());
++        const int id = resolveExtensionTabId(browser_context(), params->tab_id);
++        auto tab = extensionTab(browser_context(), id);
++        if (tab.isEmpty())
++            return RespondNow(Error(kMissingTab));
++        auto properties = propertiesToQt(args().back().GetDict());
++        if (properties.isEmpty())
++            return RespondNow(WithArguments(extensionTabValue(tab, extension())));
++        if (!validateOpener(browser_context(), properties, tab.value("windowId").toInt()))
++            return RespondNow(Error("No matching opener in this profile."));
++        QString error;
++        if (!prepareNavigation(browser_context(), properties, extension(), id, &error))
++            return RespondNow(Error(error.toStdString()));
++        auto *delegate = extensionBrowserDelegate(browser_context());
++        if (!delegate || !delegate->updateTab(id, properties, &error) || !error.isEmpty())
++            return RespondNow(Error(error.isEmpty() ? "The browser rejected the tab update."
++                                                   : error.toStdString()));
++        tab = extensionTab(browser_context(), id);
++        return tab.isEmpty() ? RespondNow(Error(kMissingTab))
++                            : RespondNow(WithArguments(extensionTabValue(tab, extension())));
++    }
++};
++
++class TabsRemoveFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("tabs.remove", TABS_REMOVE)
++protected:
++    ResponseAction Run() override
++    {
++        auto params = extensions::api::tabs::Remove::Params::Create(args());
++        EXTENSION_FUNCTION_VALIDATE(params);
++        auto *delegate = extensionBrowserDelegate(browser_context());
++        if (!delegate)
++            return RespondNow(Error(kUnavailable));
++        const auto ids = args()[0].is_int() ? base::Value::List().Append(args()[0].GetInt())
++                                          : args()[0].GetList().Clone();
++        // Validate the full request before the first mutation. A supplied ID
++        // must never resolve to a tab in another profile or container.
++        for (const auto &value : ids) {
++            if (extensionTab(browser_context(), value.GetInt()).isEmpty())
++                return RespondNow(Error(kMissingTab));
++        }
++        for (const auto &value : ids) {
++            QString error;
++            if (!delegate->removeTab(value.GetInt(), &error) || !error.isEmpty())
++                return RespondNow(Error(error.isEmpty() ? "The browser rejected the tab close."
++                                                       : error.toStdString()));
++        }
++        return RespondNow(NoArguments());
++    }
++};
++
++class WindowsGetAllFunctionQt : public ExtensionFunction
++{
++public:
++    DECLARE_EXTENSION_FUNCTION("windows.getAll", WINDOWS_GETALL)
++protected:
++    ResponseAction Run() override
++    {
++        auto params = extensions::api::windows::GetAll::Params::Create(args());
++        EXTENSION_FUNCTION_VALIDATE(params);
++        auto *delegate = extensionBrowserDelegate(browser_context());
++        if (!delegate)
++            return RespondNow(Error(kUnavailable));
++        const base::Value::Dict *query = args().empty() ? nullptr : args()[0].GetIfDict();
++        const auto *types = query ? query->FindList("windowTypes") : nullptr;
++        const bool populate = query && query->FindBool("populate").value_or(false);
++        base::Value::List result;
++        for (const auto &item : delegate->windows()) {
++            const auto window = item.toMap();
++            const int id = window.value("id").toInt();
++            const auto type = window.value("type", "normal").toString().toStdString();
++            if (id <= 0 || window.value("incognito").toBool())
++                continue;
++            if (types && !std::ranges::any_of(*types, [&type](const base::Value &value) {
++                    return value.is_string() && value.GetString() == type;
++                }))
++                continue;
++            base::Value::Dict value;
++            value.Set("id", id);
++            value.Set("type", type);
++            value.Set("state", window.value("state", "normal").toString().toStdString());
++            for (const char *name : { "focused", "incognito", "alwaysOnTop" })
++                value.Set(name, window.value(QLatin1String(name)).toBool());
++            for (const char *name : { "left", "top", "width", "height" }) {
++                if (window.contains(QLatin1String(name)))
++                    value.Set(name, window.value(QLatin1String(name)).toInt());
++            }
++            if (populate) {
++                base::Value::List tabs;
++                for (const auto &entry : delegate->tabs()) {
++                    auto tab = entry.toMap();
++                    if (tab.value("id").toInt() > 0 && tab.value("windowId").toInt() == id
++                        && !tab.value("incognito").toBool())
++                        tabs.Append(extensionTabValue(tab, extension()));
++                }
++                value.Set("tabs", std::move(tabs));
++            }
++            result.Append(std::move(value));
++        }
++        return RespondNow(WithArguments(std::move(result)));
++    }
++};
++} // namespace
++
++void registerBrowserApiFunctions(ExtensionFunctionRegistry *registry)
++{
++    registry->RegisterFunction<TabsGetFunctionQt>();
++    registry->RegisterFunction<TabsGetCurrentFunctionQt>();
++    registry->RegisterFunction<TabsQueryFunctionQt>();
++    registry->RegisterFunction<TabsCreateFunctionQt>();
++    registry->RegisterFunction<TabsUpdateFunctionQt>();
++    registry->RegisterFunction<TabsRemoveFunctionQt>();
++    registry->RegisterFunction<WindowsGetAllFunctionQt>();
++}
++
++void notifyExtensionTabCreated(content::BrowserContext *context, int id)
++{
++    auto *router = extensions::EventRouter::Get(context);
++    if (!extensionBrowserDelegate(context) || !router || !router->HasEventListener("tabs.onCreated"))
++        return;
++    const auto tab = extensionTab(context, id);
++    if (tab.isEmpty())
++        return;
++    for (const auto &extension : extensions::ExtensionRegistry::Get(context)->enabled_extensions()) {
++        if (router->ExtensionHasEventListener(extension->id(), "tabs.onCreated")) {
++            router->DispatchEventToExtension(extension->id(), std::make_unique<extensions::Event>(
++                    extensions::events::TABS_ON_CREATED, "tabs.onCreated",
++                    base::Value::List().Append(extensionTabValue(tab, extension.get())), context));
++        }
++    }
++}
++
++void notifyExtensionTabRemoved(content::BrowserContext *context, int id, bool isWindowClosing)
++{
++    auto *router = extensions::EventRouter::Get(context);
++    if (!extensionBrowserDelegate(context) || !router || !router->HasEventListener("tabs.onRemoved"))
++        return;
++    // The host calls this before removing its canonical record. No stale tab
++    // cache is needed to retain the window ID for the asynchronous event.
++    const auto tab = extensionTab(context, id);
++    if (tab.isEmpty())
++        return;
++    base::Value::List args;
++    args.Append(id);
++    args.Append(base::Value::Dict().Set("windowId", tab.value("windowId").toInt())
++                                  .Set("isWindowClosing", isWindowClosing));
++    router->BroadcastEvent(std::make_unique<extensions::Event>(extensions::events::TABS_ON_REMOVED,
++                                                              "tabs.onRemoved", std::move(args), context));
++}
++
++void notifyExtensionTabUpdated(content::BrowserContext *context, int id, const QVariantMap &changes)
++{
++    auto *router = extensions::EventRouter::Get(context);
++    if (changes.isEmpty() || !extensionBrowserDelegate(context) || !router
++        || !router->HasEventListener("tabs.onUpdated"))
++        return;
++    const auto tab = extensionTab(context, id);
++    if (tab.isEmpty())
++        return;
++    const auto *registry = extensions::ExtensionRegistry::Get(context);
++    for (const auto &extension : registry->enabled_extensions()) {
++        if (!router->ExtensionHasEventListener(extension->id(), "tabs.onUpdated"))
++            continue;
++        auto visibleTab = extensionTabValue(tab, extension.get());
++        base::Value::Dict info;
++        // Only copy changed fields that survived the same permission scrub as
++        // the Tab result. Never forward a host-provided arbitrary payload.
++        for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
++            const auto name = it.key().toStdString();
++            if (name != "status" && name != "url" && name != "title" && name != "favIconUrl"
++                && name != "pinned" && name != "audible" && name != "mutedInfo"
++                && name != "autoDiscardable" && name != "discarded" && name != "frozen"
++                && name != "groupId" && name != "splitViewId")
++                continue;
++            if (const auto *value = visibleTab.Find(name))
++                info.Set(name, value->Clone());
++        }
++        if (info.empty())
++            continue;
++        base::Value::List args;
++        args.Append(id);
++        args.Append(std::move(info));
++        args.Append(std::move(visibleTab));
++        router->DispatchEventToExtension(extension->id(), std::make_unique<extensions::Event>(
++                extensions::events::TABS_ON_UPDATED, "tabs.onUpdated", std::move(args), context));
++    }
++}
++
++void notifyExtensionTabActivated(content::BrowserContext *context, int id)
++{
++    auto *router = extensions::EventRouter::Get(context);
++    if (!extensionBrowserDelegate(context) || !router || !router->HasEventListener("tabs.onActivated"))
++        return;
++    const auto tab = extensionTab(context, id);
++    if (tab.isEmpty() || !tab.value("active").toBool())
++        return;
++    base::Value::List args;
++    args.Append(base::Value::Dict().Set("tabId", id).Set("windowId", tab.value("windowId").toInt()));
++    router->BroadcastEvent(std::make_unique<extensions::Event>(extensions::events::TABS_ON_ACTIVATED,
++                                                              "tabs.onActivated", std::move(args), context));
++}
++
++void notifyExtensionWindowFocusChanged(content::BrowserContext *context, int windowId)
++{
++    auto *router = extensions::EventRouter::Get(context);
++    if (!extensionBrowserDelegate(context) || !router || !router->HasEventListener("windows.onFocusChanged"))
++        return;
++    if (windowId != -1) {
++        const auto window = extensionWindow(context, windowId);
++        if (window.isEmpty() || !window.value("focused").toBool())
++            return;
++    }
++    router->BroadcastEvent(std::make_unique<extensions::Event>(extensions::events::WINDOWS_ON_FOCUS_CHANGED,
++            "windows.onFocusChanged", base::Value::List().Append(windowId), context));
++}
++} // namespace QtWebEngineCore
+diff --git a/src/core/extensions/api/browser_api_qt.h b/src/core/extensions/api/browser_api_qt.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..02d0d945cbecc6ea1af220f5a40f2c3f131dc1a4
+--- /dev/null
++++ b/src/core/extensions/api/browser_api_qt.h
+@@ -0,0 +1,36 @@
++// Copyright (C) 2026 The Qt Company Ltd.
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef BROWSER_API_QT_H
++#define BROWSER_API_QT_H
++
++#include <QtCore/QVariant>
++#include "base/values.h"
++#include <optional>
++
++QT_BEGIN_NAMESPACE
++class QWebEngineExtensionBrowserDelegate;
++QT_END_NAMESPACE
++class ExtensionFunctionRegistry;
++class GURL;
++namespace content { class BrowserContext; class WebContents; }
++namespace extensions { class Extension; }
++
++namespace QtWebEngineCore {
++QWebEngineExtensionBrowserDelegate *extensionBrowserDelegate(content::BrowserContext *context);
++QVariantMap extensionTab(content::BrowserContext *context, int id);
++int resolveExtensionTabId(content::BrowserContext *context, std::optional<int> id);
++int extensionTabIdForWebContents(content::WebContents *contents);
++content::WebContents *extensionTabWebContents(content::BrowserContext *context, int id);
++bool extensionCanReadTab(const extensions::Extension *extension, int id, const GURL &url);
++base::Value::Dict extensionTabValue(const QVariantMap &tab,
++                                  const extensions::Extension *extension = nullptr);
++void registerBrowserApiFunctions(ExtensionFunctionRegistry *registry);
++void notifyExtensionTabCreated(content::BrowserContext *context, int id);
++void notifyExtensionTabRemoved(content::BrowserContext *context, int id, bool isWindowClosing);
++void notifyExtensionTabUpdated(content::BrowserContext *context, int id,
++                               const QVariantMap &changes);
++void notifyExtensionTabActivated(content::BrowserContext *context, int id);
++void notifyExtensionWindowFocusChanged(content::BrowserContext *context, int windowId);
++}
++#endif
+diff --git a/src/core/extensions/extension_installer.cpp b/src/core/extensions/extension_installer.cpp
+index 9d2559ef93d5fad7f578cc2e9578057aec8eea36..a4d3a7db1c9647dd521aca462bd1dfb9d3eab950 100644
+--- a/src/core/extensions/extension_installer.cpp
++++ b/src/core/extensions/extension_installer.cpp
+@@ -8,6 +8,9 @@
+ #include "type_conversion.h"
+ 
+ #include "base/files/file_util.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "components/crx_file/crx_verifier.h"
+ #include "content/public/browser/browser_context.h"
+ #include "extensions/browser/extension_file_task_runner.h"
+ #include "extensions/browser/zipfile_installer.h"
+@@ -64,15 +67,62 @@ bool cleanupBrokenInstallOnFileThread(const base::FilePath &dirToDelete,
+     return true;
+ }
+ 
+-ExtensionInstaller::ExtensionFormat getExtensionFormatOnFileThread(const base::FilePath &path)
++ExtensionInstaller::Package inspectPackageOnFileThread(const base::FilePath &path,
++                                                       const std::string &expectedId)
+ {
+-    if (!base::PathExists(path))
+-        return ExtensionInstaller::ExtensionFormat::Invalid;
++    ExtensionInstaller::Package package;
++    if (!expectedId.empty()
++        && (expectedId.size() != 32 || expectedId.find_first_not_of("abcdefghijklmnop") != std::string::npos)) {
++        package.error = "Invalid Chrome Web Store extension ID";
++        return package;
++    }
++    if (path.MatchesExtension(FILE_PATH_LITERAL(".crx"))) {
++        package.staging = std::make_unique<base::ScopedTempDir>();
++        if (!package.staging->CreateUniqueTempDir()
++            || !base::CopyFile(path, package.staging->GetPath().AppendASCII("package.crx"))) {
++            package.error = "Cannot stage the extension package";
++            return package;
++        }
++        const auto format = expectedId.empty() ? crx_file::VerifierFormat::CRX3
++                                              : crx_file::VerifierFormat::CRX3_WITH_PUBLISHER_PROOF;
++        if (crx_file::Verify(package.staging->GetPath().AppendASCII("package.crx"), format, {}, {},
++                             &package.publicKey, &package.id, nullptr)
++                != crx_file::VerifierResult::OK_FULL) {
++            package.error = "The extension package failed signature verification";
++        } else if (!expectedId.empty() && package.id != expectedId) {
++            package.error = "The signed extension ID does not match the requested store item";
++        } else {
++            package.format = ExtensionInstaller::ExtensionFormat::Crx;
++        }
++        return package;
++    }
++    if (!expectedId.empty()) {
++        package.error = "Chrome Web Store installation requires a signed CRX3 package";
++        return package;
++    }
+     if (path.MatchesExtension(FILE_PATH_LITERAL(".zip")))
+-        return ExtensionInstaller::ExtensionFormat::Zip;
+-    if (base::DirectoryExists(path))
+-        return ExtensionInstaller::ExtensionFormat::Unpacked;
+-    return ExtensionInstaller::ExtensionFormat::Invalid;
++        package.format = ExtensionInstaller::ExtensionFormat::Zip;
++    else if (base::DirectoryExists(path))
++        package.format = ExtensionInstaller::ExtensionFormat::Unpacked;
++    return package;
++}
++
++std::string preserveSignedIdentityOnFileThread(const base::FilePath &directory,
++                                               const std::string &publicKey)
++{
++    const auto path = directory.AppendASCII("manifest.json");
++    std::string contents;
++    if (!base::ReadFileToStringWithMaxSize(path, &contents, 1024 * 1024))
++        return "Cannot read the installed extension manifest";
++    auto manifest = base::JSONReader::ReadDict(contents, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
++    if (!manifest)
++        return "Invalid extension manifest";
++    // The verified publisher key, rather than a temporary filesystem path,
++    // determines the ID used by storage, extension URLs and OAuth redirects.
++    manifest->Set("key", publicKey);
++    if (!base::JSONWriter::Write(*manifest, &contents) || !base::WriteFile(path, contents))
++        return "Cannot preserve the signed extension identity";
++    return {};
+ }
+ } // namespace
+ 
+@@ -81,7 +131,8 @@ ExtensionInstaller::ExtensionInstaller(content::BrowserContext *context, Extensi
+ {
+ }
+ 
+-void ExtensionInstaller::installExtension(const base::FilePath &path)
++void ExtensionInstaller::installExtension(const base::FilePath &path,
++                                          const std::string &expectedId)
+ {
+     if (m_browserContext->IsOffTheRecord()) {
+         m_manager->onExtensionInstallError(toQt(path), "Cannot install in off-the-record mode");
+@@ -89,15 +140,35 @@ void ExtensionInstaller::installExtension(const base::FilePath &path)
+     }
+ 
+     GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
+-            FROM_HERE, base::BindOnce(&getExtensionFormatOnFileThread, path),
++            FROM_HERE, base::BindOnce(&inspectPackageOnFileThread, path, expectedId),
+             base::BindOnce(&ExtensionInstaller::installExtensionInternal,
+                            m_weakFactory.GetWeakPtr(), path));
+ }
+ 
+ void ExtensionInstaller::installExtensionInternal(const base::FilePath &path,
+-                                                  ExtensionFormat format)
++                                                  Package package)
+ {
+-    switch (format) {
++    if (!package.error.empty()) {
++        if (package.staging)
++            GetExtensionFileTaskRunner()->DeleteSoon(FROM_HERE, std::move(package.staging));
++        m_manager->onExtensionInstallError(toQt(path), package.error);
++        return;
++    }
++    switch (package.format) {
++    case ExtensionFormat::Crx: {
++        if (m_manager->isExtensionLoaded(package.id)) {
++            GetExtensionFileTaskRunner()->DeleteSoon(FROM_HERE, std::move(package.staging));
++            m_manager->onExtensionInstallError(toQt(path), "This extension is already installed");
++            return;
++        }
++        const auto verifiedSource = package.staging->GetPath().AppendASCII("package.crx");
++        ZipFileInstaller::Create(
++                GetExtensionFileTaskRunner(),
++                base::BindOnce(&ExtensionInstaller::crxInstallDone, m_weakFactory.GetWeakPtr(),
++                               std::move(package.staging), package.publicKey, path))
++                ->InstallZipFileToUnpackedExtensionsDir(verifiedSource, installDirectory());
++        break;
++    }
+     case ExtensionFormat::Zip:
+         ZipFileInstaller::Create(
+                 GetExtensionFileTaskRunner(),
+@@ -116,6 +187,26 @@ void ExtensionInstaller::installExtensionInternal(const base::FilePath &path,
+     }
+ }
+ 
++void ExtensionInstaller::crxInstallDone(std::unique_ptr<base::ScopedTempDir> staging,
++                                       const std::string &publicKey,
++                                       const base::FilePath &source,
++                                       const base::FilePath &verifiedSource,
++                                       const base::FilePath &installDir,
++                                       const std::string &error)
++{
++    Q_UNUSED(verifiedSource);
++    GetExtensionFileTaskRunner()->DeleteSoon(FROM_HERE, std::move(staging));
++    if (!error.empty()) {
++        installDone(source, installDir, error);
++        return;
++    }
++    GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
++            FROM_HERE,
++            base::BindOnce(&preserveSignedIdentityOnFileThread, installDir, publicKey),
++            base::BindOnce(&ExtensionInstaller::installDone, m_weakFactory.GetWeakPtr(),
++                           source, installDir));
++}
++
+ void ExtensionInstaller::installDone(const base::FilePath &source, const base::FilePath &installDir,
+                                      const std::string &error)
+ {
+diff --git a/src/core/extensions/extension_installer.h b/src/core/extensions/extension_installer.h
+index 60ea03297e5c629f1bb1a084a4d632fe31c81456..0d52bcd50bb73799d22cbcb2494b4472ac988b23 100644
+--- a/src/core/extensions/extension_installer.h
++++ b/src/core/extensions/extension_installer.h
+@@ -7,9 +7,13 @@
+ 
+ #include "extension_loader.h"
+ 
++#include <memory>
++#include <string>
++
+ #include "api/qwebengineextensioninfo.h"
+ 
+ #include "base/files/file_path.h"
++#include "base/files/scoped_temp_dir.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -32,16 +36,28 @@ public:
+     enum class ExtensionFormat {
+         Invalid,
+         Zip,
++        Crx,
+         Unpacked,
+     };
+ 
+-    void installExtension(const base::FilePath &path);
++    struct Package {
++        ExtensionFormat format = ExtensionFormat::Invalid;
++        std::string publicKey;
++        std::string id;
++        std::string error;
++        std::unique_ptr<base::ScopedTempDir> staging;
++    };
++
++    void installExtension(const base::FilePath &path, const std::string &expectedId = {});
+     void uninstallExtension(scoped_refptr<const extensions::Extension> extension);
+ 
+     base::FilePath installDirectory() const;
+ 
+ private:
+-    void installExtensionInternal(const base::FilePath &path, ExtensionFormat format);
++    void installExtensionInternal(const base::FilePath &path, Package package);
++    void crxInstallDone(std::unique_ptr<base::ScopedTempDir> staging, const std::string &publicKey,
++                        const base::FilePath &source, const base::FilePath &verifiedSource,
++                        const base::FilePath &installDir, const std::string &error);
+     void installDone(const base::FilePath &source, const base::FilePath &installDir,
+                      const std::string &error);
+     void loadFinished(const base::FilePath &source,
+diff --git a/src/core/extensions/extension_manager.cpp b/src/core/extensions/extension_manager.cpp
+index b7ce987edeab941fe518fef22d11cb9923f5d434..6c786ad0b8699fca5879764c986807c60abee41c 100644
+--- a/src/core/extensions/extension_manager.cpp
++++ b/src/core/extensions/extension_manager.cpp
+@@ -6,12 +6,15 @@
+ 
+ #include <QDirListing>
+ #include <QUrl>
++#include <algorithm>
+ 
+ #include "api/qwebengineextensioninfo.h"
+ #include "api/qwebengineextensioninfo_p.h"
+ #include "api/qwebengineextensionmanager.h"
+ #include "extension_loader.h"
+ #include "extension_installer.h"
++#include "api/browser_api_qt.h"
++#include "api/action_api_qt.h"
+ #include "type_conversion.h"
+ 
+ #include "base/functional/callback.h"
+@@ -63,6 +66,69 @@ ExtensionManager::ExtensionManager(content::BrowserContext *context)
+ 
+ ExtensionManager::~ExtensionManager() { }
+ 
++void ExtensionManager::setBrowserDelegate(QWebEngineExtensionBrowserDelegate *delegate)
++{
++    if (!m_context->IsOffTheRecord())
++        m_browserDelegate = delegate;
++}
++
++void ExtensionManager::notifyTabCreated(int tabId)
++{
++    notifyExtensionTabCreated(m_context, tabId);
++}
++
++void ExtensionManager::notifyTabUpdated(int tabId, const QVariantMap &changes)
++{
++    if (changes.contains("url")) {
++        const auto tab = extensionTab(m_context, tabId);
++        revokeExtensionTabGrants(m_context, tabId, GURL(tab.value("url").toString().toStdString()));
++    }
++    notifyExtensionTabUpdated(m_context, tabId, changes);
++}
++
++void ExtensionManager::notifyTabActivated(int tabId)
++{
++    notifyExtensionTabActivated(m_context, tabId);
++}
++
++void ExtensionManager::notifyWindowFocusChanged(int windowId)
++{
++    notifyExtensionWindowFocusChanged(m_context, windowId);
++}
++
++void ExtensionManager::notifyTabRemoved(int tabId, bool isWindowClosing)
++{
++    revokeExtensionTabGrants(m_context, tabId, GURL());
++    notifyExtensionTabRemoved(m_context, tabId, isWindowClosing);
++}
++
++bool ExtensionManager::triggerAction(const std::string &extensionId, int tabId)
++{
++    return isExtensionEnabled(extensionId) && triggerExtensionAction(m_context, extensionId, tabId);
++}
++
++QVariantMap ExtensionManager::actionState(const std::string &extensionId, int tabId)
++{
++    return isExtensionEnabled(extensionId) ? extensionActionState(m_context, extensionId, tabId)
++                                           : QVariantMap{};
++}
++
++void ExtensionManager::notifyActionChanged(const std::string &extensionId, int tabId)
++{
++    if (isExtensionEnabled(extensionId)) {
++        Q_Q(QWebEngineExtensionManager);
++        Q_EMIT q->actionChanged(QString::fromStdString(extensionId), tabId);
++    }
++}
++
++void ExtensionManager::requestActionPopup(const std::string &extensionId, int tabId, const QUrl &popupUrl)
++{
++    if (isExtensionEnabled(extensionId) && !extensionTab(m_context, tabId).isEmpty()) {
++        Q_Q(QWebEngineExtensionManager);
++        Q_EMIT q->actionPopupRequested(QString::fromStdString(extensionId), tabId, popupUrl);
++    }
++}
++
+ void ExtensionManager::loadExtension(const QString &path)
+ {
+     m_loader->loadExtension(toFilePath(path));
+@@ -73,6 +139,17 @@ void ExtensionManager::installExtension(const QString &path)
+     m_installer->installExtension(toFilePath(path));
+ }
+ 
++void ExtensionManager::installFromStore(const QString &path, const QString &expectedId)
++{
++    if (expectedId.size() != 32 || std::any_of(expectedId.cbegin(), expectedId.cend(), [](QChar c) {
++            return c < u'a' || c > u'p';
++        })) {
++        onExtensionInstallError(path, "Invalid Chrome Web Store extension id");
++        return;
++    }
++    m_installer->installExtension(toFilePath(path), expectedId.toStdString());
++}
++
+ void ExtensionManager::setExtensionEnabled(const std::string &id, bool enabled)
+ {
+     if (enabled)
+@@ -96,6 +173,10 @@ void ExtensionManager::unloadExtension(const std::string &id)
+ void ExtensionManager::uninstallExtension(const std::string &id)
+ {
+     scoped_refptr<const Extension> extension = m_loader->getExtensionById(id);
++    if (!extension) {
++        onExtensionUninstallError(id, "This extension is no longer loaded");
++        return;
++    }
+     if (extension->path().DirName() == m_installer->installDirectory()) {
+         m_installer->uninstallExtension(extension);
+     } else {
+@@ -123,7 +204,7 @@ bool ExtensionManager::isExtensionLoaded(const std::string &id) const
+ bool ExtensionManager::isExtensionInstalled(const std::string &id) const
+ {
+     scoped_refptr<const Extension> extension = m_loader->getExtensionById(id);
+-    return QFileInfo(toQt(extension->path())).dir() == QDir(installDirectory());
++    return extension && QFileInfo(toQt(extension->path())).dir() == QDir(installDirectory());
+ }
+ 
+ QUrl ExtensionManager::actionPopupUrl(const std::string &id) const
+@@ -177,6 +258,12 @@ void ExtensionManager::onExtensionInstalled(const Extension *extension)
+ void ExtensionManager::onExtensionUninstalled(const std::string &id)
+ {
+     scoped_refptr<const Extension> extension = m_loader->getExtensionById(id);
++    if (!extension) {
++        Q_Q(QWebEngineExtensionManager);
++        Q_EMIT q->uninstallFinished(QWebEngineExtensionInfo(
++                new QWebEngineExtensionInfoPrivate({ .id = id }, this)));
++        return;
++    }
+     m_loader->unloadExtension(extension->id());
+ 
+     Q_Q(QWebEngineExtensionManager);
+@@ -195,8 +282,9 @@ void ExtensionManager::onExtensionUninstallError(const std::string &id, const st
+ {
+     scoped_refptr<const Extension> extension = m_loader->getExtensionById(id);
+     Q_Q(QWebEngineExtensionManager);
+-    Q_EMIT q->installFinished(
+-            QWebEngineExtensionInfo(createWebEngineExtensionData(this, extension, error)));
++    auto *data = extension ? createWebEngineExtensionData(this, extension, error)
++                           : new QWebEngineExtensionInfoPrivate({ .id = id, .error = toQt(error) }, this);
++    Q_EMIT q->uninstallFinished(QWebEngineExtensionInfo(data));
+ }
+ 
+ } // namespace QtWebEngineCore
+diff --git a/src/core/extensions/extension_manager.h b/src/core/extensions/extension_manager.h
+index a0e620fd28ad069478f7119d11116f20af1e833b..b11824159d8da537dcb359b938c03efae64f9738 100644
+--- a/src/core/extensions/extension_manager.h
++++ b/src/core/extensions/extension_manager.h
+@@ -10,10 +10,12 @@
+ #if QT_CONFIG(webengine_extensions)
+ #include "api/qwebengineextensioninfo.h"
+ #include "api/qwebengineextensioninfo_p.h"
++#include "api/qwebengineextensionbrowserdelegate.h"
+ 
+ #include <QList>
+ #include <QString>
+ #include <QObject>
++#include <QPointer>
+ #include <QtWebEngineCore/private/qtwebenginecoreglobal_p.h>
+ 
+ #include <memory>
+@@ -46,6 +48,7 @@ public:
+ 
+     void loadExtension(const QString &path);
+     void installExtension(const QString &path);
++    void installFromStore(const QString &path, const QString &expectedId);
+     void setExtensionEnabled(const std::string &id, bool enabled);
+     void unloadExtension(const std::string &id);
+     void uninstallExtension(const std::string &id);
+@@ -57,6 +60,17 @@ public:
+     QUrl actionPopupUrl(const std::string &id) const;
+     QString installDirectory() const;
+     QList<QWebEngineExtensionInfo> extensions();
++    void setBrowserDelegate(QWebEngineExtensionBrowserDelegate *delegate);
++    QWebEngineExtensionBrowserDelegate *browserDelegate() const { return m_browserDelegate; }
++    void notifyTabCreated(int tabId);
++    void notifyTabUpdated(int tabId, const QVariantMap &changes);
++    void notifyTabActivated(int tabId);
++    void notifyWindowFocusChanged(int windowId);
++    void notifyTabRemoved(int tabId, bool isWindowClosing = false);
++    bool triggerAction(const std::string &extensionId, int tabId);
++    QVariantMap actionState(const std::string &extensionId, int tabId);
++    void notifyActionChanged(const std::string &extensionId, int tabId);
++    void requestActionPopup(const std::string &extensionId, int tabId, const QUrl &popupUrl);
+ 
+     void onExtensionLoaded(const extensions::Extension *);
+     void onExtensionInstalled(const extensions::Extension *);
+@@ -69,6 +83,7 @@ private:
+     std::unique_ptr<ExtensionLoader> m_loader;
+     std::unique_ptr<ExtensionInstaller> m_installer;
+     content::BrowserContext *m_context;
++    QPointer<QWebEngineExtensionBrowserDelegate> m_browserDelegate;
+ };
+ } // namespace QtWebEngineCore
+ 
+diff --git a/src/core/extensions/extensions_api_client_qt.cpp b/src/core/extensions/extensions_api_client_qt.cpp
+index 01b392a1424975f5d3b681feef55d2612e58b7df..df9dde6b0058d386c51be7568270e43cc195411b 100644
+--- a/src/core/extensions/extensions_api_client_qt.cpp
++++ b/src/core/extensions/extensions_api_client_qt.cpp
+@@ -17,10 +17,19 @@
+ #include "mime_handler_view_guest_delegate_qt.h"
+ 
+ #include <memory>
+-
++#include <utility>
++
++#include "components/value_store/value_store_factory.h"
++#include "content/public/browser/browser_thread.h"
++#include "extensions/browser/api/storage/backend_task_runner.h"
++#include "extensions/browser/api/storage/settings_storage_quota_enforcer.h"
++#include "extensions/browser/api/storage/value_store_cache.h"
++#include "extensions/browser/api/storage/value_store_util.h"
+ #include "extensions/browser/guest_view/app_view/app_view_guest_delegate.h"
+ #include "extensions/browser/guest_view/extensions_guest_view_manager_delegate.h"
+ #include "extensions/browser/guest_view/mime_handler_view/mime_handler_view_guest_delegate.h"
++#include "extensions/common/api/storage.h"
++#include "extensions/common/extension.h"
+ #include "pdf/buildflags.h"
+ #include "printing/buildflags/buildflags.h"
+ 
+@@ -29,11 +38,76 @@
+ #endif
+ 
+ namespace extensions {
++namespace {
++
++// Qt has no account-sync service. Keep the standard sync namespace persistent
++// on this device, separate from local, with Chromium's sync quotas. The regular
++// StorageFrontend owns this cache and dispatches onChanged after successful
++// writes; no second event path or cross-device synchronization is introduced.
++class DeviceSyncValueStoreCacheQt final : public ValueStoreCache
++{
++public:
++    explicit DeviceSyncValueStoreCacheQt(
++            scoped_refptr<value_store::ValueStoreFactory> factory)
++        : m_factory(std::move(factory))
++    {
++        DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++    }
++
++    ~DeviceSyncValueStoreCacheQt() override { DCHECK(IsOnBackendSequence()); }
++
++    void RunWithValueStoreForExtension(StorageCallback callback,
++                                      scoped_refptr<const Extension> extension) override
++    {
++        DCHECK(IsOnBackendSequence());
++        auto it = m_stores.find(extension->id());
++        if (it == m_stores.end()) {
++            const SettingsStorageQuotaEnforcer::Limits limits = {
++                static_cast<size_t>(api::storage::sync::QUOTA_BYTES),
++                static_cast<size_t>(api::storage::sync::QUOTA_BYTES_PER_ITEM),
++                static_cast<size_t>(api::storage::sync::MAX_ITEMS)
++            };
++            auto store = value_store_util::CreateSettingsStore(
++                    settings_namespace::SYNC,
++                    extension->is_app() ? value_store_util::ModelType::APP
++                                        : value_store_util::ModelType::EXTENSION,
++                    extension->id(), m_factory);
++            it = m_stores.emplace(extension->id(),
++                    std::make_unique<SettingsStorageQuotaEnforcer>(limits, std::move(store))).first;
++        }
++        std::move(callback).Run(it->second.get());
++    }
++
++    void DeleteStorageSoon(const ExtensionId &id) override
++    {
++        DCHECK(IsOnBackendSequence());
++        m_stores.erase(id);
++        for (auto type : { value_store_util::ModelType::APP,
++                           value_store_util::ModelType::EXTENSION })
++            value_store_util::DeleteValueStore(settings_namespace::SYNC, type, id, m_factory);
++    }
++
++private:
++    const scoped_refptr<value_store::ValueStoreFactory> m_factory;
++    std::map<ExtensionId, std::unique_ptr<value_store::ValueStore>> m_stores;
++};
++
++} // namespace
+ 
+ ExtensionsAPIClientQt::ExtensionsAPIClientQt()
+ {
+ }
+ 
++void ExtensionsAPIClientQt::AddAdditionalValueStoreCaches(
++        content::BrowserContext *,
++        const scoped_refptr<value_store::ValueStoreFactory> &factory,
++        SettingsChangedCallback,
++        std::map<settings_namespace::Namespace,
++                 raw_ptr<ValueStoreCache, CtnExperimental>> *caches)
++{
++    caches->emplace(settings_namespace::SYNC, new DeviceSyncValueStoreCacheQt(factory));
++}
++
+ std::unique_ptr<AppViewGuestDelegate> ExtensionsAPIClientQt::CreateAppViewGuestDelegate() const
+ {
+     // TODO(extensions): Implement to support Apps.
+diff --git a/src/core/extensions/extensions_api_client_qt.h b/src/core/extensions/extensions_api_client_qt.h
+index ed3d2ea38aec4c5da1c16924cf4d2bb92c04264e..a26647638b8e5176e4fd226dc38b048b6d32df09 100644
+--- a/src/core/extensions/extensions_api_client_qt.h
++++ b/src/core/extensions/extensions_api_client_qt.h
+@@ -24,6 +24,12 @@ public:
+     ExtensionsAPIClientQt();
+ 
+     // ExtensionsAPIClient implementation.
++    void AddAdditionalValueStoreCaches(
++            content::BrowserContext *context,
++            const scoped_refptr<value_store::ValueStoreFactory> &factory,
++            SettingsChangedCallback observer,
++            std::map<settings_namespace::Namespace,
++                     raw_ptr<ValueStoreCache, CtnExperimental>> *caches) override;
+     std::unique_ptr<AppViewGuestDelegate> CreateAppViewGuestDelegate() const override;
+     FileSystemDelegate *GetFileSystemDelegate() override;
+     std::unique_ptr<guest_view::GuestViewManagerDelegate>
+diff --git a/src/core/extensions/extensions_browser_client_qt.cpp b/src/core/extensions/extensions_browser_client_qt.cpp
+index ad62c920b9e6dfc335f460e56a3dbed4e4136d92..4012f2871f48471587358f137aa64783bb9b861c 100644
+--- a/src/core/extensions/extensions_browser_client_qt.cpp
++++ b/src/core/extensions/extensions_browser_client_qt.cpp
+@@ -42,6 +42,8 @@
+ #include "ui/base/resource/resource_bundle.h"
+ 
+ #include "api/runtime_api_delegate_qt.h"
++#include "api/browser_api_qt.h"
++#include "api/action_api_qt.h"
+ #include "component_extension_resource_manager_qt.h"
+ #include "extension_system_factory_qt.h"
+ #include "extension_web_contents_observer_qt.h"
+@@ -241,6 +243,8 @@ public:
+     {
+         // Generated APIs from QtWebEngine.
+         api::QtWebEngineGeneratedFunctionRegistry::RegisterAll(registry);
++        QtWebEngineCore::registerBrowserApiFunctions(registry);
++        registerActionFunctionsQt(registry);
+     }
+ };
+ 
+diff --git a/src/core/extensions/messaging_delegate_qt.cpp b/src/core/extensions/messaging_delegate_qt.cpp
+index 222a27cd59ba3876fca56b57d2771ad9b1a5b09f..359085eacea9e6f2bdf09930fe2a8acba914a241 100644
+--- a/src/core/extensions/messaging_delegate_qt.cpp
++++ b/src/core/extensions/messaging_delegate_qt.cpp
+@@ -4,7 +4,8 @@
+ 
+ #include "messaging_delegate_qt.h"
+ 
+-#include <QtGlobal>
++#include "api/browser_api_qt.h"
++#include "content/public/browser/web_contents.h"
+ 
+ namespace extensions {
+ 
+@@ -14,8 +15,11 @@ MessagingDelegateQt::MessagingDelegateQt()
+ 
+ std::optional<base::Value::Dict> MessagingDelegateQt::MaybeGetTabInfo(content::WebContents *web_contents)
+ {
+-    Q_UNUSED(web_contents);
+-    return std::nullopt;
++    const int id = QtWebEngineCore::extensionTabIdForWebContents(web_contents);
++    if (id < 0)
++        return std::nullopt;
++    return QtWebEngineCore::extensionTabValue(
++            QtWebEngineCore::extensionTab(web_contents->GetBrowserContext(), id));
+ }
+ 
+ } // namespace extensions
+diff --git a/src/core/profile_adapter.h b/src/core/profile_adapter.h
+index 9f30287285fcf14a49ea45eaa541dd0df2925b46..98bf705be96d729ae26e1ff0d01242c7a2444d45 100644
+--- a/src/core/profile_adapter.h
++++ b/src/core/profile_adapter.h
+@@ -164,6 +164,8 @@ public:
+ 
+     void addWebContentsAdapterClient(WebContentsAdapterClient *client);
+     void removeWebContentsAdapterClient(WebContentsAdapterClient *client);
++    const QList<WebContentsAdapterClient *> &webContentsAdapterClients() const
++    { return m_webContentsAdapterClients; }
+     void releaseAllWebContentsAdapterClients();
+ 
+     HttpCacheType httpCacheType() const;
+diff --git a/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp b/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp
+index 2ca1348ad38f43b78c3cd43131dfefd85f1de348..321e5b4f82ed3cdb21c2ac29aea9dde326cc535a 100644
+--- a/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp
++++ b/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp
+@@ -11,6 +11,7 @@ namespace extensions {
+ 
+ void ExtensionsRendererAPIProviderQt::PopulateSourceMap(ResourceBundleSourceMap *source_map) const
+ {
++    source_map->RegisterSource("action", IDR_ACTION_CUSTOM_BINDINGS_JS);
+     source_map->RegisterSource("webrtcDesktopCapturePrivate",
+                                IDR_WEBRTC_DESKTOP_CAPTURE_PRIVATE_CUSTOM_BINDINGS_JS);
+ }

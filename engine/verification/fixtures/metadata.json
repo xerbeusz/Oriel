@@ -1,0 +1,23 @@
+{
+  "expectedId": "okkekfkolbldaigkhklpmaphbkpdfiih",
+  "wrongExpectedId": "bfflfkfbeoemphjfifeadpaiofamkhhi",
+  "publicKeyDerBase64": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo7QB02Pt16Od8x1iCaVsQcBK0XcdcjsJ78Dt8FkTHycyaro6HHinA5RbKqXTZhdDoei8ITLa0dfKNPgbtLGFQ/hWjQCbQPtiR/FcHqwmx+SaGzy7oW8c/pudEvAxjq0S3sq8ohUHF/DAM5fioahNomySlqwBeODxAYTtumxBJUAUqbRkMcn+BUQ6PqJmHthT+6fa+23PcLGNZJ16ZOi3HrM4Jexdon63DJk5a2zSKcN453rzjQkIcPHBq4CtkQsESKRIdiu2nsTFPKWFKmRMhQig30dvVo+RDcP97jWgb7aGPYasjtYv626VYMJ0rjwxqqFEW5mZhXZnUX7zP0BaDwIDAQAB",
+  "hasGooglePublisherProof": false,
+  "verifierExpectations": {
+    "valid.crx": "CRX3: OK_FULL; CRX3_WITH_PUBLISHER_PROOF: ERROR_REQUIRED_PROOF_MISSING",
+    "tampered.crx": "CRX3: ERROR_SIGNATURE_VERIFICATION_FAILED",
+    "wrong-id.crx": "CRX3: ERROR_REQUIRED_PROOF_MISSING"
+  },
+  "sha256": {
+    "valid.crx": "a72025afcd2a972b7092a4abefe39d483f1ef9b833537521f3cb228813ed4349",
+    "tampered.crx": "c0f5171ee4f7785a916db0327828d84ce41ac06995c3ab443f2b358e207f3f13",
+    "wrong-id.crx": "92a85bb45a8a8fcb9f908ef11161404e44bd44fea10285e43d462e4a6c7173c0",
+    "plain.zip": "380994647d8ac5f685c62caa6b95bbeb2837ed57c66744ae8382bec4ecae9a16"
+  },
+  "bytes": {
+    "valid.crx": 1028,
+    "tampered.crx": 1028,
+    "wrong-id.crx": 1028,
+    "plain.zip": 435
+  }
+}
