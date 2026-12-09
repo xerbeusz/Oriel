@@ -1,0 +1,9 @@
+QT += quick quickcontrols2
+CONFIG += c++17 release
+TARGET = OrielWebKitProbe
+TEMPLATE = app
+QMAKE_MACOSX_DEPLOYMENT_TARGET = 14.4
+QMAKE_TARGET_BUNDLE_PREFIX = io.oriel.experiments
+HEADERS += probe.h
+SOURCES += main.mm
+LIBS += -framework AppKit -framework WebKit
