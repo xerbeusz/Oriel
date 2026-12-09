@@ -11,6 +11,7 @@ fi
 # qmake is used only for SDK discovery; build this small probe directly.
 qt_root="$("$QMAKE" -query QT_INSTALL_PREFIX)"
 qt_lib="$("$QMAKE" -query QT_INSTALL_LIBS)"
+qt_headers="$("$QMAKE" -query QT_INSTALL_HEADERS)"
 moc="$qt_root/libexec/moc"
 [[ -x "$moc" ]] || moc="$qt_root/bin/moc"
 [[ -x "$moc" ]] || { echo "Qt moc not found in $qt_root" >&2; exit 2; }
@@ -34,7 +35,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 PLIST
-includes=(-F"$qt_lib" -I"$source_dir")
+includes=(-F"$qt_lib" -I"$qt_headers" -I"$source_dir")
 frameworks=()
 for module in Core Gui Qml Quick QuickControls2; do
     framework="Qt${module}"
