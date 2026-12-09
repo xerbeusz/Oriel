@@ -24,15 +24,18 @@ pub(super) fn canonical_page_url(value: &str) -> Result<String, String> {
     let url = Url::parse(value).map_err(|_| "Nieprawidłowy adres strony.")?;
     let extension = url.scheme() == "chrome-extension"
         && url.port().is_none()
-        && url.host_str().is_some_and(|id| {
-            id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c))
-        });
+        && url
+            .host_str()
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c)));
     if !(matches!(url.scheme(), "http" | "https") || extension)
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err("Dozwolone są adresy HTTP/HTTPS i zainstalowanych rozszerzeń, bez danych logowania.".into());
+        return Err(
+            "Dozwolone są adresy HTTP/HTTPS i zainstalowanych rozszerzeń, bez danych logowania."
+                .into(),
+        );
     }
     Ok(url.into())
 }

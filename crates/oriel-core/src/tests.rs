@@ -87,7 +87,10 @@ fn extension_pages_require_a_canonical_extension_id_and_never_enter_web_history(
         "chrome-extension:///settings.html",
         "chrome://settings/",
     ] {
-        assert!(normalize_input(value, "duckduckgo").is_err(), "accepted {value}");
+        assert!(
+            normalize_input(value, "duckduckgo").is_err(),
+            "accepted {value}"
+        );
     }
     let directory = TestDirectory::new();
     let mut core = directory.core();
@@ -95,6 +98,7 @@ fn extension_pages_require_a_canonical_extension_id_and_never_enter_web_history(
     assert_eq!(core.snapshot()["active_id"], id);
     assert!(history(&core).as_array().unwrap().is_empty());
     core.flush().unwrap();
+    drop(core);
     assert_eq!(directory.core().snapshot()["active_id"], id);
 }
 

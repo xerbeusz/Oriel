@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: extension-engine
-  cancel-in-progress: false
+  # A newer patch must not wait behind a full build of an obsolete engine.
+  cancel-in-progress: true
 
 jobs:
   linux:
