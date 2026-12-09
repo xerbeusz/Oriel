@@ -12,10 +12,14 @@ Przygotowanie Qt dla Oriel Browser na Macu
   bash scripts/setup-macos.sh          przygotuj lub znajdź Qt
   bash scripts/setup-macos.sh --build  przygotuj Qt i zbuduj aplikację
 
-Skrypt najpierw szuka kompletnego Qt 6.12.x. Jeśli go nie znajdzie,
-pobiera Qt 6.12.1 i Qt WebEngine 6.140.0 do .build-tools w projekcie.
-Wymaga macOS 14.4+, Python 3.11+ i narzędzi Apple. Nie wymaga sudo.
-Do kompilacji potrzebne są również Rust i Node.js 18+, zgodnie z README projektu.
+Skrypt używa zweryfikowanego silnika rozszerzeń z lokalnego cache.
+Gdy go brakuje, pobiera bazowe Qt 6.12.1 i buduje Qt WebEngine 6.140.0
+z poprawkami Oriela w osobnej kopii SDK. Nie zastępuje systemowego Qt.
+Wymaga macOS 14.4+, Python 3.11+, Xcode 16+ i Node.js 20+. Nie wymaga sudo.
+Pierwsza kompilacja silnika może trwać wiele godzin. Start wymaga 40 GiB
+wolnego miejsca; 8 GiB pozostaje rezerwą. To nie jest gwarancja zmieszczenia buildu.
+ORIEL_ENGINE_WORK_DIR może wskazać katalog roboczy na większym dysku.
+Do kompilacji aplikacji potrzebny jest również Rust, zgodnie z README projektu.
 HELP
         exit 0
         ;;
@@ -91,8 +95,14 @@ if [[ "$oriel_build_after_setup" == 1 ]]; then
     done
 fi
 
+oriel_tools="$oriel_root/.build-tools"
+oriel_engine_work="${ORIEL_ENGINE_WORK_DIR:-$oriel_tools/extension-engine}"
+oriel_engine_sdk=""
 oriel_qmake=""
-if oriel_qmake="$("$oriel_python" scripts/find-qt-macos.py --project-root "$oriel_root" --quiet)"; then
+if oriel_engine_sdk="$("$oriel_python" scripts/build-webengine.py --work-dir "$oriel_engine_work" --select-only 2>/dev/null)"; then
+    oriel_qmake="$(QMAKE="$oriel_engine_sdk/bin/qmake" "$oriel_python" scripts/find-qt-macos.py --project-root "$oriel_root")"
+    echo "Znaleziono zweryfikowany silnik rozszerzeń: $oriel_engine_sdk"
+elif oriel_qmake="$("$oriel_python" scripts/find-qt-macos.py --project-root "$oriel_root" --quiet)"; then
     echo "Znaleziono kompletne Qt: $oriel_qmake"
 else
     oriel_find_status=$?
@@ -101,7 +111,6 @@ else
         exit "$oriel_find_status"
     fi
 
-    oriel_tools="$oriel_root/.build-tools"
     oriel_installer="$oriel_tools/qt-installer"
     oriel_sdk="$oriel_tools/Qt/6.12.1/macos"
     if [[ -x "$oriel_installer/bin/python" ]] && ! "$oriel_installer/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
@@ -154,28 +163,30 @@ PY
             -O "$oriel_tools/Qt" --noarchives -m qtserialport
     fi
 
-    oriel_stage="instalacja Qt WebEngine 6.140.0"
-    # Keep a complete, matching WebEngine installation.
-    if [[ -f "$oriel_sdk/oriel-webengine-install.json"
-        && -f "$oriel_sdk/lib/QtWebEngineCore.framework/QtWebEngineCore"
-        && -f "$oriel_sdk/lib/QtWebEngineQuick.framework/QtWebEngineQuick"
-        && -f "$oriel_sdk/lib/cmake/Qt6WebEngineQuick/Qt6WebEngineQuickConfig.cmake"
-        && -f "$oriel_sdk/qml/QtWebEngine/qmldir" ]] \
-        && "$oriel_python" - "$oriel_sdk/oriel-webengine-install.json" <<'ORIEL_WEBENGINE_CHECK'
-import json,sys
-with open(sys.argv[1]) as file:
-    data = json.load(file)
-raise SystemExit(0 if data.get('qt_version') == '6.12.1' and data.get('webengine_version') == '6.140.0' else 1)
-ORIEL_WEBENGINE_CHECK
-    then
-        echo "Qt WebEngine jest już zainstalowany."
-    else
-        "$oriel_installer_python" scripts/install-webengine.py \
-            --qt-root "$oriel_sdk" --qt-version 6.12.1 --webengine-version 6.140.0 \
-            --cache-dir "$oriel_tools/downloads/webengine"
+    oriel_qmake="$oriel_sdk/bin/qmake"
+fi
+
+if [[ -z "$oriel_engine_sdk" ]]; then
+    oriel_stage="przygotowanie narzędzi kompilacji silnika"
+    oriel_engine_tools="$oriel_tools/engine-tools"
+    if [[ ! -x "$oriel_engine_tools/bin/python" ]]; then
+        "$oriel_python" -m venv "$oriel_engine_tools"
     fi
-    oriel_stage="weryfikacja zainstalowanego Qt"
-    oriel_qmake="$(QMAKE="$oriel_sdk/bin/qmake" "$oriel_python" scripts/find-qt-macos.py --project-root "$oriel_root")"
+    if ! "$oriel_engine_tools/bin/python" - <<'PY' >/dev/null 2>&1
+from importlib.metadata import version
+assert version('html5lib') == '1.1'
+assert version('cmake') == '3.31.6'
+assert version('ninja') == '1.13.0'
+PY
+    then
+        "$oriel_engine_tools/bin/python" -m pip install 'html5lib==1.1' 'cmake==3.31.6' 'ninja==1.13.0'
+    fi
+    export PATH="$oriel_engine_tools/bin:$PATH"
+    oriel_stage="kompilacja i natywne testy silnika rozszerzeń"
+    "$oriel_engine_tools/bin/python" scripts/build-webengine.py \
+        --qt-root "$("$oriel_qmake" -query QT_INSTALL_PREFIX)" --work-dir "$oriel_engine_work" --jobs 2
+    oriel_engine_sdk="$("$oriel_python" scripts/build-webengine.py --work-dir "$oriel_engine_work" --select-only)"
+    oriel_qmake="$(QMAKE="$oriel_engine_sdk/bin/qmake" "$oriel_python" scripts/find-qt-macos.py --project-root "$oriel_root")"
 fi
 
 echo "Qt jest gotowe. Ścieżka qmake: $oriel_qmake"

@@ -37,6 +37,20 @@ Item {
         }
     }
 
+    Component {
+        id: trustedOwnerComponent
+        QtObject {
+            required property var profile
+            required property string orielProfileKey
+            readonly property bool orielPrivate: false
+            readonly property bool extensionEvents: false
+            readonly property var extensions: null
+            property string downloadPath: ""
+            onDownloadPathChanged: if (profile)
+                profile.downloadPath = downloadPath
+        }
+    }
+
     Connections {
         target: smoke.app.activeWebView
         function onLoadingChanged(info) {
@@ -418,9 +432,18 @@ Item {
             smoke.trustedProfile = smoke.trustedPrototype.instance()
             verify(!!smoke.trustedProfile, "trusted-profile-unavailable")
             PrivacyShield.attach(smoke.trustedProfile)
+            var key = smoke.app.profileKey(smoke.app.activeTab)
+            var owner = trustedOwnerComponent.createObject(smoke.app, {
+                profile: smoke.trustedProfile,
+                orielProfileKey: key,
+                downloadPath: smoke.app.state.settings.download_directory || ""
+            })
+            verify(!!owner, "trusted-profile-owner-unavailable")
             var profiles = Object.assign({}, smoke.app.profiles)
-            profiles[smoke.app.profileKey(smoke.app.activeTab)] = smoke.trustedProfile
+            profiles[key] = owner
             smoke.app.profiles = profiles
+            smoke.app.extensionProfile = owner
+            verify(smoke.app.profileFor(smoke.app.activeTab) === smoke.trustedProfile, "trusted-profile-owner-binding")
             smoke.app.offerPasswordsEnabled = true
             smoke.app.autoFillEnabled = false
             verify(!!smoke.app.act("settings", {

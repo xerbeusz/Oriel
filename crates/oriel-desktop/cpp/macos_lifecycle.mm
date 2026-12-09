@@ -8,6 +8,7 @@
 #include <QWindow>
 #include <QPointer>
 #include <QPixmapCache>
+#include <QQuickWindow>
 #include <QQmlEngine>
 #include <QtQml/qqml.h>
 #include <QVariant>
@@ -72,6 +73,17 @@
 
 @end
 
+// The native material is a background, never an input or accessibility target.
+@interface OrielFrameGlassView : NSVisualEffectView
+@end
+
+@implementation OrielFrameGlassView
+- (NSView *)hitTest:(NSPoint)point {
+    (void)point;
+    return nil;
+}
+@end
+
 namespace oriel::platform {
 
 QStringList macos_preferred_localizations() {
@@ -122,6 +134,25 @@ class MacLifecycleMonitor final : public QObject {
             QObject::connect(window, &QWindow::visibilityChanged, this,
                              [window](QWindow::Visibility) { hideUnifiedWindowTitle(window); });
         }
+        if (auto *window = qobject_cast<QQuickWindow *>(root)) {
+            glassWindow_ = window;
+            QObject::connect(window, &QWindow::visibilityChanged, this,
+                             [this](QWindow::Visibility) { syncFrameGlass(); });
+            QObject::connect(window, &QQuickWindow::colorChanged, this,
+                             [this](const QColor &) { syncFrameGlass(); });
+            const QPointer<MacLifecycleMonitor> guarded(this);
+            @autoreleasepool {
+                transparencyObserver_ = [[[[NSWorkspace sharedWorkspace] notificationCenter]
+                    addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                                object:nil
+                                 queue:[NSOperationQueue mainQueue]
+                            usingBlock:^(NSNotification *) {
+                              if (guarded)
+                                  guarded->syncFrameGlass();
+                            }] retain];
+            }
+            syncFrameGlass();
+        }
     }
 
     ~MacLifecycleMonitor() override {
@@ -130,6 +161,12 @@ class MacLifecycleMonitor final : public QObject {
             dispatch_release(memoryPressure_);
         }
         @autoreleasepool {
+            if (transparencyObserver_) {
+                [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:transparencyObserver_];
+                [transparencyObserver_ release];
+            }
+            [glass_ removeFromSuperview];
+            [glass_ release];
             [observer_ invalidate];
             [observer_ release];
             observer_ = nil;
@@ -137,6 +174,57 @@ class MacLifecycleMonitor final : public QObject {
     }
 
   private:
+    void syncFrameGlass() {
+        auto *window = glassWindow_.data();
+        if (!window)
+            return;
+        @autoreleasepool {
+            const bool nativeVisible = window->isVisible() &&
+                QGuiApplication::platformName() == QStringLiteral("cocoa") &&
+                window->flags().testFlag(Qt::ExpandedClientAreaHint);
+            NSView *view = nativeVisible ? reinterpret_cast<NSView *>(window->winId()) : nil;
+            NSView *host = [view superview];
+            NSWindow *nativeWindow = [view window];
+            bool available = host && nativeWindow &&
+                ![[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceTransparency];
+            if (available) {
+                if (!glass_) {
+                    glass_ = [[OrielFrameGlassView alloc] initWithFrame:[view frame]];
+                    if (!glass_)
+                        return;
+                    [glass_ setMaterial:NSVisualEffectMaterialUnderWindowBackground];
+                    [glass_ setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
+                    [glass_ setState:NSVisualEffectStateFollowsWindowActiveState];
+                    [glass_ setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+                    [glass_ setAccessibilityElement:NO];
+                }
+                // A sibling below the Qt view keeps the material behind Qt's
+                // rendered scene. A child of that view would cover its content.
+                if ([glass_ superview] != host) {
+                    [glass_ removeFromSuperview];
+                    [host addSubview:glass_ positioned:NSWindowBelow relativeTo:view];
+                }
+                if (!NSEqualRects([glass_ frame], [view frame]))
+                    [glass_ setFrame:[view frame]];
+                available = glass_ && [glass_ superview] == host;
+            }
+            if (window->property("nativeFrameGlassAvailable").toBool() != available)
+                window->setProperty("nativeFrameGlassAvailable", available);
+            // QML keeps the website opaque and only opens the frame's alpha.
+            // Fullscreen and Reduce Transparency restore the solid QML fill.
+            const bool active = available && window->color().alpha() < 255;
+            if (glass_ && [glass_ isHidden] != !active)
+                [glass_ setHidden:!active];
+            if (nativeWindow) {
+                if ([nativeWindow isOpaque] != !active)
+                    [nativeWindow setOpaque:!active];
+                NSColor *background = active ? [NSColor clearColor] : [NSColor windowBackgroundColor];
+                if (![[nativeWindow backgroundColor] isEqual:background])
+                    [nativeWindow setBackgroundColor:background];
+            }
+        }
+    }
+
     void installMemoryPressureMonitor(QObject *root) {
         memoryPressure_ =
             dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
@@ -168,6 +256,9 @@ class MacLifecycleMonitor final : public QObject {
     }
 
     OrielSensitiveStateObserver *observer_ = nil;
+    QPointer<QQuickWindow> glassWindow_;
+    OrielFrameGlassView *glass_ = nil;
+    id transparencyObserver_ = nil;
     dispatch_source_t memoryPressure_ = nullptr;
 };
 

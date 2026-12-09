@@ -58,6 +58,7 @@ public:
             return nullptr;
         auto *page = new QWebEnginePage(profile.get());
         rows[id].page = page;
+        page->setVisible(active);
         connect(page, &QWebEnginePage::urlChanged, this, [this, id](const QUrl &url) {
             if (!rows.contains(id)) return;
             rows[id].fields["url"] = url.toString();
@@ -121,7 +122,11 @@ public:
     }
     void activate(int id)
     {
-        for (auto it = rows.begin(); it != rows.end(); ++it) it->fields["active"] = it.key() == id;
+        for (auto it = rows.begin(); it != rows.end(); ++it) {
+            const bool active = it.key() == id;
+            it->fields["active"] = active;
+            if (it->page) it->page->setVisible(active);
+        }
         manager()->notifyTabActivated(id);
     }
     QVariantList windows() const override
@@ -409,9 +414,32 @@ void ExtensionEngineTest::activeTabLifecycle()
     QVERIFY(!opened.value("tab").toMap().contains("url"));
     QVERIFY(!opened.value("tab").toMap().contains("title"));
 
-    QVERIFY(host->manager()->triggerAction(extension, 11));
+    // A lazy tab still dispatches the action without creating a page or a grant.
+    host->activate(12);
+    QVERIFY(!host->rows[12].page);
+    QVERIFY(!page->isVisible());
+    QVERIFY(host->manager()->triggerAction(extension, 12));
     QVariantList clicks;
-    QTRY_VERIFY_WITH_TIMEOUT(!(clicks = command("actionEvents").value("clicks").toList()).isEmpty(), 15000);
+    QTRY_COMPARE_WITH_TIMEOUT((clicks = command("actionEvents").value("clicks").toList()).size(), 1, 15000);
+    QCOMPARE(clicks.last().toMap().value("id").toInt(), 12);
+    QVERIFY(!clicks.last().toMap().contains("url"));
+    QVERIFY(!clicks.last().toMap().contains("title"));
+    QVERIFY(!host->rows[12].page);
+
+    // Settings can hide the real view while its canonical tab stays active.
+    host->activate(11);
+    page->setVisible(false);
+    QVERIFY(host->rows[11].fields["active"].toBool());
+    QVERIFY(host->manager()->triggerAction(extension, 11));
+    QTRY_COMPARE_WITH_TIMEOUT((clicks = command("actionEvents").value("clicks").toList()).size(), 2, 15000);
+    QCOMPARE(clicks.last().toMap().value("id").toInt(), 11);
+    QVERIFY(!clicks.last().toMap().contains("url"));
+    QVERIFY(!clicks.last().toMap().contains("title"));
+    QVERIFY(!command("metadata").value("tab").toMap().contains("url"));
+
+    page->setVisible(true);
+    QVERIFY(host->manager()->triggerAction(extension, 11));
+    QTRY_COMPARE_WITH_TIMEOUT((clicks = command("actionEvents").value("clicks").toList()).size(), 3, 15000);
     QCOMPARE(clicks.last().toMap().value("url").toString(), address(serverA).toString());
     QVERIFY(command("metadata").value("tab").toMap().contains("url"));
 
@@ -495,6 +523,20 @@ void ExtensionEngineTest::signedCrx()
     QVERIFY(load(&page, QUrl("chrome-extension://" + expected + "/page.html")));
     QCOMPARE(evaluate(&page, "document.body.textContent.trim()").toString(), QString("synthetic fixture only"));
     const auto installedCount = host->manager()->extensions().size();
+    QCOMPARE(installedCount, 1);
+    for (const auto &file : { "valid.crx", "claimed-key.zip" }) {
+        const auto rejected = install(QString::fromLatin1(file));
+        QVERIFY2(rejected.error().contains("already installed"), qPrintable(rejected.error()));
+        QVERIFY(!rejected.isInstalled());
+        const auto originals = host->manager()->extensions();
+        QCOMPARE(originals.size(), installedCount);
+        QCOMPARE(originals.first().id(), expected);
+        QCOMPARE(originals.first().path(), installed.path());
+        QVERIFY(originals.first().isEnabled());
+        QVERIFY(QFile::exists(installed.path() + "/page.html"));
+        QVERIFY(load(&page, QUrl("chrome-extension://" + expected + "/page.html")));
+        QCOMPARE(evaluate(&page, "document.body.textContent.trim()").toString(), QString("synthetic fixture only"));
+    }
     for (const auto &file : { "tampered.crx", "wrong-id.crx" }) {
         const auto rejected = install(QString::fromLatin1(file));
         QVERIFY2(rejected.error().contains("signature"), qPrintable(rejected.error()));

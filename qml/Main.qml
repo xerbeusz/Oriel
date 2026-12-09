@@ -19,9 +19,13 @@ ApplicationWindow {
     // The compact profile picker lives in the right-hand header, away from
     // the native macOS traffic lights. The content keeps automatic padding.
     flags: Qt.platform.os === "osx" ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint) : Qt.Window
+    // AppKit enables this only after installing the real background material.
+    property bool nativeFrameGlassAvailable: false
+    readonly property bool frameGlassActive: nativeFrameGlassAvailable && !immersiveFullscreenActive && visibility !== Window.FullScreen
     background: Rectangle {
         id: frameCanvas
         objectName: "orielFrameCanvas"
+        opacity: root.frameGlassActive ? 0.68 : 1
         color: themeTokens.shell
         gradient: themeTokens.orielGradientVisible("frame") ? orielWindowGradient : null
         Gradient {
@@ -330,7 +334,7 @@ ApplicationWindow {
     height: 798
     minimumWidth: 760
     minimumHeight: 540
-    color: themeTokens.shell
+    color: frameGlassActive ? "transparent" : themeTokens.shell
     title: activeTab.title && !isHome(activeTab.url) ? UiText.tabTitle(activeTab) + " — Oriel Browser" : "Oriel Browser"
     font.pixelSize: 13
     palette.window: themeTokens.card
@@ -635,6 +639,8 @@ ApplicationWindow {
             split_ratio: 0.5
         })
     property var tabViews: ({})
+    property int extensionTabSequence: 0
+    property var extensionProfile: null
     // Browser-owned opener bindings. Restored or ordinary tabs never inherit
     // script-close authority, even when Chromium permits window.close().
     property var scriptWindows: ({})
@@ -882,10 +888,14 @@ ApplicationWindow {
             if (rowIndex < 0)
                 return false
         }
+        const extensionHost = profiles[surface.profileScope]
+        const extensionChanges = extensionHost && extensionHost.extensionEvents ? extensionHost.changedFields(record, update) : null
         record.title = update.title
         record.url = update.url
         record.loading = update.loading
         surface.tabState = Object.assign({}, record)
+        if (extensionChanges)
+            extensionHost.extensions.tabUpdated(surface.extensionTabId, extensionChanges)
         if (rowIndex >= 0) {
             var current = tabList.get(rowIndex)
             var title = UiText.tabTitle(record)
@@ -931,6 +941,9 @@ ApplicationWindow {
             Object.keys(registry).forEach(function (id) {
                 var surface = registry[id]
                 if (surface.tabState.profile_id === next.active_profile && !ids[id]) {
+                    const host = profiles[surface.profileScope]
+                    if (host && host.extensionEvents)
+                        host.extensions.tabRemoved(surface.extensionTabId)
                     delete scriptWindows[id]
                     surface.destroy()
                     delete registry[id]
@@ -948,15 +961,25 @@ ApplicationWindow {
                     delete scriptWindows[tab.id]
                 var surface = registry[tab.id]
                 if (surface) {
-                    if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab))
+                    if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab)) {
+                        const host = profiles[surface.profileScope]
+                        const changes = host && host.extensionEvents ? host.changedFields(surface.tabState, tab) : null
                         surface.tabState = tab
+                        if (changes)
+                            host.extensions.tabUpdated(surface.extensionTabId, changes)
+                    }
                 } else {
                     registry[tab.id] = surfaceComponent.createObject(paneHost, {
                         app: root,
                         tabId: tab.id,
-                        tabState: tab
+                        tabState: tab,
+                        extensionTabId: ++extensionTabSequence,
+                        profileScope: profileKey(tab)
                     })
                     registryChanged = true
+                    const host = profiles[registry[tab.id].profileScope]
+                    if (host && host.extensionEvents)
+                        host.extensions.tabCreated(registry[tab.id].extensionTabId)
                 }
             })
             if (registryChanged)
@@ -972,6 +995,13 @@ ApplicationWindow {
             }
             if (registryChanged || SnapshotPolicy.paneLayoutChanged(previous, next))
                 layoutPanes()
+            if (activeTab.id && (previous.active_id !== next.active_id || previous.active_profile !== next.active_profile || !extensionProfile)) {
+                const key = profileKey(activeTab)
+                if (!extensionProfile || extensionProfile.orielProfileKey !== key)
+                    extensionProfile = profileHandleFor(activeTab)
+                if (previous.active_id !== next.active_id && extensionProfile.extensionEvents)
+                    extensionProfile.extensions.tabActivated(activeSurface.extensionTabId)
+            }
             if (registryChanged)
                 Qt.callLater(cleanPrivateProfiles)
         } catch (error) {
@@ -1092,13 +1122,17 @@ ApplicationWindow {
         return tab.profile_id + ":" + tab.container_id + ":" + (tab.private ? "private" : "normal")
     }
     function profileFor(tab) {
+        return profileHandleFor(tab).profile
+    }
+    function profileHandleFor(tab) {
         var key = profileKey(tab)
         if (!profiles[key]) {
             var p = profileComponent.createObject(root, {
+                app: root,
                 storageName: tab.private ? "" : "oriel-" + tab.profile_id + "-" + tab.container_id,
-                offTheRecord: !!tab.private,
                 orielProfileId: tab.profile_id,
                 orielProfileKey: key,
+                containerId: tab.container_id,
                 orielPrivate: !!tab.private,
                 downloadPath: state.settings.download_directory || ""
             })
@@ -1664,18 +1698,7 @@ ApplicationWindow {
     }
     Component {
         id: profileComponent
-        WebEngineProfile {
-            id: createdProfile
-            property string orielProfileId: ""
-            property string orielProfileKey: ""
-            property bool orielPrivate: false
-            persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
-            Component.onCompleted: PrivacyShield.attach(createdProfile)
-            onDownloadRequested: function (download) {
-                downloadManager.accept(download, orielProfileId, orielProfileKey, orielPrivate)
-            }
-            onDownloadFinished: Qt.callLater(root.cleanPrivateProfiles)
-        }
+        BrowserProfile {}
     }
     BrowserDialogs {
         id: browserDialogs
@@ -1769,6 +1792,7 @@ ApplicationWindow {
                 expansion: sidebarHost.expansion
                 objectName: "orielFrameSidebar"
                 frameRegionStyle: themeTokens.orielGradientVisible("frame") ? themeTokens.orielFrameRegionStyle(sidebarHost.parent.mapToItem(frameCanvas, sidebarHost.x, 0).x / Math.max(1, frameCanvas.width), sidebarHost.parent.mapToItem(frameCanvas, sidebarHost.x + sidebarHost.width, 0).x / Math.max(1, frameCanvas.width)) : null
+                color: (root.frameGlassActive || frameRegionStyle) ? "transparent" : themeTokens.shell
                 width: sidebarHost.logicalWidth
                 height: sidebarHost.height / root.uiScale
                 scale: root.uiScale

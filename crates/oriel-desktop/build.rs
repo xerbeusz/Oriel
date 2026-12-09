@@ -46,6 +46,8 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp/privacy_shield.cpp");
     println!("cargo:rerun-if-changed=include/privacy_shield.h");
     println!("cargo:rerun-if-changed=include/privacy_rules.h");
+    println!("cargo:rerun-if-changed=include/extensions.h");
+    println!("cargo:rerun-if-changed=cpp/extensions.cpp");
     println!("cargo:rerun-if-changed=include/macos_lifecycle.h");
     println!("cargo:rerun-if-changed=cpp/macos_lifecycle.mm");
     println!("cargo:rerun-if-changed=cpp/ui_sound.mm");
@@ -95,6 +97,8 @@ fn main() {
         .cpp_file("include/appearance_images.h")
         .cpp_file("cpp/privacy_shield.cpp")
         .cpp_file("include/privacy_shield.h")
+        .cpp_file("cpp/extensions.cpp")
+        .cpp_file("include/extensions.h")
         .qt_module("Quick")
         .qt_module("QuickControls2")
         .qt_module("Qml")

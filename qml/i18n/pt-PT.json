@@ -679,5 +679,21 @@
   "Zasoby i multimedia": "Resources and media",
   "Dźwięki interfejsu": "Sons da interface",
   "Rozszerzenia": "Extensions",
-  "MindCap w Chrome Web Store": "MindCap in Chrome Web Store"
+  "MindCap w Chrome Web Store": "MindCap in Chrome Web Store",
+  "Dodaj MindCap": "Add MindCap",
+  "Link z Chrome Web Store": "Chrome Web Store link",
+  "Nie zainstalowano jeszcze rozszerzeń.": "No extensions installed yet.",
+  "Rozszerzenia należą do bieżącego profilu i kontenera.": "Extensions belong to the current profile and container.",
+  "Rozszerzenia są dostępne w zwykłych kartach tego profilu.": "Extensions are available in regular tabs in this profile.",
+  "Rozszerzenie żąda następujących uprawnień i dostępu do witryn:": "This extension requests the following permissions and site access:",
+  "Ta wersja silnika nie ma obsługi rozszerzeń Oriela.": "This engine version does not include Oriel extension support.",
+  "Trwa instalowanie rozszerzenia…": "Installing the extension…",
+  "Usuń rozszerzenie: %1": "Remove extension: %1",
+  "Wybierz rozszerzenie": "Choose an extension",
+  "Włącz": "Enable",
+  "Włącz rozszerzenie: %1": "Enable extension: %1",
+  "Włączyć %1?": "Enable %1?",
+  "Z pliku…": "From file…",
+  "Zainstaluj": "Install",
+  "Zamknij": "Close"
 }

@@ -14,11 +14,14 @@ Window {
     // PRODUCTION_ACTIVE
     // PRODUCTION_VISIBLE
     // PRODUCTION_ADDRESS
+    // PRODUCTION_PROFILES
 
     property var state: ({tabs: [], settings: {}, profiles: [], spaces: [], panes: [], route: "browser"})
     property var tabViews: ({})
     property var scriptWindows: ({})
     property var profiles: ({})
+    property var extensionProfile: null
+    property int extensionTabSequence: 0
     property string lastApplied: ""
     property bool applying: false
     property bool snapshotPending: false
@@ -51,6 +54,8 @@ Window {
             required property var app
             required property string tabId
             required property var tabState
+            property int extensionTabId: -1
+            property string profileScope: ""
             property bool nativeBlank: false
             property bool homeShown: false
             property bool tabMuted: false
@@ -58,6 +63,21 @@ Window {
             property var tabFavicon: null
             property int writes: 0
             onTabStateChanged: { ++writes; ++root.surfaceWrites }
+        }
+    }
+    Component {
+        id: profileComponent
+        QtObject {
+            required property var app
+            required property string storageName
+            required property string orielProfileId
+            required property string orielProfileKey
+            required property string containerId
+            required property bool orielPrivate
+            property string downloadPath: ""
+            readonly property var profile: null
+            readonly property var extensions: null
+            readonly property bool extensionEvents: false
         }
     }
     readonly property var browserBackend: ({

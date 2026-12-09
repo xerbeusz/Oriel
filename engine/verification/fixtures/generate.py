@@ -38,6 +38,19 @@ def openssl(*arguments, data=None, check=True):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=check)
 
 
+def zip_package(manifest, page):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as package:
+        for name, content in {
+            "manifest.json": json.dumps(manifest, separators=(",", ":")),
+            "page.html": page,
+        }.items():
+            entry = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
+            entry.external_attr = 0o100644 << 16
+            package.writestr(entry, content)
+    return archive.getvalue()
+
+
 def main():
     destination = Path(__file__).resolve().parent
     manifest = {
@@ -47,16 +60,7 @@ def main():
         "permissions": ["storage"],
         "action": {"default_popup": "page.html"},
     }
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as package:
-        for name, content in {
-            "manifest.json": json.dumps(manifest, separators=(",", ":")),
-            "page.html": "<!doctype html><title>Offline fixture</title><p>synthetic fixture only</p>",
-        }.items():
-            entry = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
-            entry.external_attr = 0o100644 << 16
-            package.writestr(entry, content)
-    archive = archive.getvalue()
+    archive = zip_package(manifest, "<!doctype html><title>Offline fixture</title><p>synthetic fixture only</p>")
 
     with tempfile.TemporaryDirectory(prefix="oriel-crx-key-") as temporary:
         temporary = Path(temporary)
@@ -93,8 +97,10 @@ def main():
         wrong_binary_id = bytes(byte ^ 255 for byte in binary_id)
         wrong_id, _ = signed_package(wrong_binary_id)
 
+    claimed = zip_package(dict(manifest, key=base64.b64encode(public_der).decode(), version="9.9.9"),
+                          "<!doctype html><p>duplicate must not replace original</p>")
     packages = {"valid.crx": valid, "tampered.crx": bytes(tampered),
-                "wrong-id.crx": wrong_id, "plain.zip": archive}
+                "wrong-id.crx": wrong_id, "plain.zip": archive, "claimed-key.zip": claimed}
     for name, content in packages.items():
         (destination / name).write_bytes(content)
     with zipfile.ZipFile(destination / "valid.crx") as prefixed:

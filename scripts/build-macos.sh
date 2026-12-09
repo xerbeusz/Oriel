@@ -27,11 +27,16 @@ if ! oriel_clang="$(xcrun --find clang 2>/dev/null)"; then
     echo "Nie znaleziono kompilatora Apple. Uruchom: bash scripts/setup-macos.sh" >&2
     exit 2
 fi
-oriel_qmake="$("$oriel_python" "$oriel_root/scripts/find-qt-macos.py" --project-root "$oriel_root")"
+oriel_engine_work="${ORIEL_ENGINE_WORK_DIR:-$oriel_root/.build-tools/extension-engine}"
+if ! oriel_engine_sdk="$("$oriel_python" scripts/build-webengine.py --work-dir "$oriel_engine_work" --select-only 2>/dev/null)"; then
+    ORIEL_PYTHON="$oriel_python" bash scripts/setup-macos.sh
+    oriel_engine_sdk="$("$oriel_python" scripts/build-webengine.py --work-dir "$oriel_engine_work" --select-only)"
+fi
+oriel_qmake="$(QMAKE="$oriel_engine_sdk/bin/qmake" "$oriel_python" "$oriel_root/scripts/find-qt-macos.py" --project-root "$oriel_root")"
 export QMAKE="$oriel_qmake"
 oriel_qt_version="$("$QMAKE" -query QT_VERSION)"
-if [[ "$oriel_qt_version" != 6.12.* ]]; then
-    echo "Ta wersja Oriel wymaga Qt 6.12.x; wykryto $oriel_qt_version. Uruchom: bash scripts/setup-macos.sh" >&2
+if [[ "$oriel_qt_version" != 6.12.1 ]]; then
+    echo "Silnik rozszerzeń wymaga Qt 6.12.1; wykryto $oriel_qt_version. Uruchom: bash scripts/setup-macos.sh" >&2
     exit 2
 fi
 oriel_qt_root="$("$QMAKE" -query QT_INSTALL_PREFIX)"

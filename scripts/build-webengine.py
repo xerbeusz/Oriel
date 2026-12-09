@@ -169,23 +169,32 @@ def preflight(qt, jobs):
                 (("cmake", (3, 25, 0)), ("ninja", (1, 7, 2)), ("node", (20, 0, 0)))}
     for tool in ("git", "bison", "flex", "gperf", "perl") + (("pkg-config",) if host == "Linux" else ()):
         if not shutil.which(tool):
-            raise RuntimeError(f"Missing build tool: {tool}")
+            raise RuntimeError(f"Missing build tool: {tool}. Install it or add its existing bin directory to PATH, "
+                               "then rerun this command; no source download has started.")
     if not importlib.util.find_spec("html5lib"):
         raise RuntimeError(f"Install html5lib for the build interpreter: {sys.executable}")
     flags = []
     if host == "Darwin":
-        xcode = output(["xcodebuild", "-version"])
+        try:
+            xcode = output(["xcodebuild", "-version"])
+            sdk_version = output(["xcrun", "--sdk", "macosx", "--show-sdk-version"])
+        except (OSError, subprocess.SubprocessError) as error:
+            raise RuntimeError("The engine needs full Xcode 16+ with macOS SDK 15+. Open Xcode once and "
+                               "select it in Xcode > Settings > Locations > Command Line Tools; "
+                               "the separate Command Line Tools package is not sufficient.") from error
         version = re.search(r"Xcode (\d+)", xcode)
-        sdk_version = output(["xcrun", "--sdk", "macosx", "--show-sdk-version"])
         if not version or int(version.group(1)) < 16 or int(sdk_version.split(".")[0]) < 15:
             raise RuntimeError("Engine compilation needs Xcode 16+ and macOS SDK 15+")
         translated = subprocess.run(["sysctl", "-in", "sysctl.proc_translated"],
                                     capture_output=True, text=True, check=False)
         if translated.returncode == 0 and translated.stdout.strip() == "1":
             raise RuntimeError("Run the build natively, without Rosetta")
-        metal = subprocess.run(["xcrun", "--find", "metal"], capture_output=True, text=True, check=False)
-        if metal.returncode:
-            raise RuntimeError("Xcode's Metal toolchain is missing; install it in Xcode before building WebEngine")
+        metal = subprocess.run(["xcrun", "--sdk", "macosx", "metal", "--version"],
+                               capture_output=True, text=True, check=False, timeout=30)
+        if metal.returncode or not re.search(r"Apple metal version \d+\.\d+", metal.stdout):
+            raise RuntimeError("Xcode's Metal compiler is not usable. Install Metal Toolchain in "
+                               "Xcode > Settings > Components, or run "
+                               "'xcodebuild -downloadComponent metalToolchain', then rerun this command.")
         memory = int(output(["sysctl", "-n", "hw.memsize"]))
         versions.update(xcode=xcode, macos_sdk=sdk_version)
         flags = [f"-DCMAKE_OSX_ARCHITECTURES={arch}", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.4"]
@@ -202,6 +211,8 @@ def preflight(qt, jobs):
 
 
 def checkout(build, destination, entry):
+    if destination.resolve() != destination or (destination / ".git").is_symlink():
+        raise RuntimeError(f"Source cache contains a redirected path: {destination}")
     if not (destination / ".git").exists():
         if destination.exists() and any(destination.iterdir()):
             raise RuntimeError(f"Source destination is not empty: {destination}")
@@ -238,6 +249,8 @@ def apply_patch(build, repository, patch):
 
 
 def copy_sdk(build, source, sdk, host):
+    if sdk.resolve() != sdk:
+        raise RuntimeError(f"SDK copy must not redirect to another directory: {sdk}")
     marker = sdk.parent / "sdk-copy.json"
     if marker.is_file():
         if json.loads(marker.read_text()) != {"source": str(source)} or not (sdk / "bin/qmake").is_file():
@@ -298,6 +311,9 @@ def engine_files(sdk, build_dir):
 
 def verified_sdk(work, manifest):
     """Select only an intact, natively tested copy for this checkout and host."""
+    owner = work / ".oriel-engine-work.json"
+    if not owner.is_file() or json.loads(owner.read_text()) != {"owner": "oriel-webengine", "schema": 1}:
+        raise RuntimeError(f"No owned engine work directory: {work}")
     candidates = work / "oriel-engine-sdk"
     for ready in sorted(candidates.glob("*/ready.json"), reverse=True):
         data = json.loads(ready.read_text())
@@ -309,7 +325,7 @@ def verified_sdk(work, manifest):
             continue
         sdk = ready.parent / "sdk"
         if (data.get("sdk") != str(sdk) or proof.get("passed") is not True
-                or proof.get("qt_root") != str(sdk)):
+                or proof.get("qt_root") != str(sdk) or sdk.resolve() != sdk):
             continue
         if (proof.get("source_sha256") != verification_source_digest()
                 or not CASES.issubset(proof.get("tests", []))
@@ -334,6 +350,8 @@ def verified_sdk(work, manifest):
                 raise RuntimeError(f"Verified SDK file changed: {path}; cache was preserved")
         if not (sdk / "bin/qmake").is_file():
             raise RuntimeError(f"Verified SDK has no qmake: {sdk}")
+        if Path(output([sdk / "bin/qmake", "-query", "QT_INSTALL_PREFIX"])).resolve() != sdk:
+            raise RuntimeError(f"Verified SDK's qmake points outside its copy: {sdk}")
         return sdk
     raise RuntimeError(f"No verified engine SDK for the current patches and native host in {candidates}")
 
@@ -385,6 +403,8 @@ def main():
         apply_patch(build, source / "src/3rdparty", patches["chromium"])
         copy_sdk(build, qt, sdk, host)
         result_dir.mkdir(parents=True, exist_ok=True)
+        if build_dir.resolve() != build_dir:
+            raise RuntimeError(f"Build cache contains a redirected path: {build_dir}")
         build_dir.mkdir(parents=True, exist_ok=True)
         ready = result_dir / "ready.json"
         if ready.exists():

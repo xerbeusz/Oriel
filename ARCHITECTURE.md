@@ -22,6 +22,10 @@ schema, native bridge signatures, and resource URLs are unchanged by this split.
 | `crates/oriel-desktop/cpp/platform.cpp` | Qt application setup and native lifecycle dispatch. |
 | `crates/oriel-desktop/cpp/platform_keychain.cpp` | Existing macOS Keychain implementation and unsupported-platform fallback. |
 | `crates/oriel-desktop/cpp/ui_sound.mm` | One lazily loaded AppKit sound, reused for explicit interface feedback. |
+| `crates/oriel-desktop/cpp/extensions.cpp` | One native extension adapter per persistent Qt profile; verified store downloads and remembered enable choices. |
+| `qml/BrowserProfile.qml` | Final profile construction and a scoped view of the existing tab registry for Chromium APIs. |
+| `qml/ExtensionsPopup.qml` | Extension installation, permission review and one lazily loaded action popup. |
+| `engine/patches/` | Pinned Qt/Chromium changes for native extension APIs, permissions and signed packages. |
 | `qml/Main.qml` | Application window and live surface coordination. |
 | `qml/BrowserPreferences.qml` | Existing persistent appearance/preferences schema. |
 | `qml/SnapshotPolicy.js` | Pure comparisons that decide whether the tab strip or pane layout needs updating. |
@@ -56,6 +60,32 @@ website actions and ordinary state updates do not play feedback. Gradient drags
 commit once on release. macOS reuses one original 240 ms PCM sample through
 AppKit, without a new dependency or playback queue. Other platforms remain
 silent. See `assets/ui-feedback.md` and `docs/interface-refinement.md`.
+
+## Extensions and the engine
+
+Rust still owns tabs and selection. Each `TabSurface` gets a monotonic numeric
+extension ID for its lifetime; UUIDs remain the core's tab IDs. `BrowserProfile`
+reads those existing surfaces and dispatches existing core commands. It never
+keeps a second tab model. Missing, foreign-profile and private records cannot be
+returned through its delegate. New background tabs use the existing `new_tab`
+command with `active:false`, so creation does not briefly steal selection.
+
+Chromium owns workers, extension action state, permissions and storage. The
+native bridge only forwards scoped requests and actual changes. There is no
+page-world `chrome.*` emulation, extra polling or background QML web view.
+`storage.sync` has its own persistent local namespace and standard quotas; no
+Google account or cross-device synchronization is implemented.
+
+Profile construction uses `WebEngineProfilePrototype.instance()` after component
+completion. Storage names are unchanged, so existing cookies and sessions keep
+their paths. Private profiles remain in memory and do not attach an extension
+manager. Action popup views capture their profile and tab; switching either
+releases the view instead of rebinding it to another profile.
+
+The engine patches and native verification contract are described in
+`engine/README.md`. A verified SDK is reused by content identity, not merely its
+Qt version. The installed app is still replaced only after the existing signed
+candidate build and runtime gates succeed.
 
 ## Authentication
 

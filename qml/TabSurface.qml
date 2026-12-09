@@ -10,6 +10,8 @@ Rectangle {
     required property var app
     required property string tabId
     required property var tabState
+    property int extensionTabId: -1
+    property string profileScope: ""
     readonly property alias passwordOffer: loginOffer
     property bool inPane: false
     property bool inPictureInPicture: false
@@ -40,6 +42,14 @@ Rectangle {
     }
     readonly property string pipPrepareSource: "(ticket)=>{\n  if (window.top !== window || document.fullscreenElement) return {ok:false};\n  if (window.__orielPip) { window.__orielPip.restore(); delete window.__orielPip; }\n  const candidates=Array.from(document.querySelectorAll('video')).filter(v=>{\n    if(v.disablePictureInPicture || v.mediaKeys || v.readyState<2 || !v.videoWidth || !v.videoHeight) return false;\n    const r=v.getBoundingClientRect(), c=getComputedStyle(v);\n    return r.width>=80 && r.height>=45 && c.visibility==='visible' && c.display!=='none' && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight;\n  });\n  candidates.sort((a,b)=>Number(a.paused)-Number(b.paused) || b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight);\n  const video=candidates[0]; if(!video || !document.head) return {ok:false};\n  const attr='data-oriel-pip-video', ancestor='data-oriel-pip-ancestor';\n  const value=String(ticket); const marks=[];\n  const mark=(e,k)=>{ marks.push([e,k,e.getAttribute(k)]);e.setAttribute(k,value); };\n  const style=document.createElement('style');\n  const selector='video['+attr+'=\"'+value+'\"]';\n  const chain='['+ancestor+'=\"'+value+'\"]';\n  style.textContent=`html,body{background:#111!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important} body *{visibility:hidden!important} ${chain}{transform:none!important;translate:none!important;scale:none!important;rotate:none!important;filter:none!important;backdrop-filter:none!important;perspective:none!important;contain:none!important;content-visibility:visible!important;will-change:auto!important;clip-path:none!important;mask:none!important;overflow:visible!important;opacity:1!important;isolation:auto!important;z-index:auto!important} html${chain},body${chain}{overflow:hidden!important} ${selector}{display:block!important;visibility:visible!important;position:fixed!important;inset:0!important;margin:0!important;padding:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;object-fit:contain!important;object-position:center!important;transition:none!important;animation:none!important;transform:none!important;translate:none!important;scale:none!important;rotate:none!important;opacity:1!important;filter:none!important;clip-path:none!important;mask:none!important;border:0!important;border-radius:0!important;z-index:2147483647!important;background:#111!important;pointer-events:none!important}`;\n  const restore=()=>{style.remove();for(const [e,k,old] of marks){if(e.getAttribute(k)!==value)continue;if(old===null)e.removeAttribute(k);else e.setAttribute(k,old);}};\n  try {mark(video,attr);for(let p=video.parentElement;p;p=p.parentElement)mark(p,ancestor);document.head.appendChild(style);const r=video.getBoundingClientRect();if(Math.abs(r.x)>3||Math.abs(r.y)>3||Math.abs(r.width-innerWidth)>3||Math.abs(r.height-innerHeight)>3||getComputedStyle(video).visibility!=='visible'){restore();return {ok:false};}window.__orielPip={ticket,video,restore};return {ok:true,paused:video.paused,aspect:video.videoWidth/video.videoHeight};}\n  catch(e){restore();return {ok:false};}\n}"
     property bool selected: false
+    function selectFromFocus(item) {
+        // Window reactivation restores activeFocus without a new focus choice.
+        if (!item.focus || selected || !item.visible || !visible || !app.active || inPictureInPicture
+                || app.state.route !== "browser" || app.state.active_profile !== tabState.profile_id
+                || app.presentedPaneIds.indexOf(tabId) < 0)
+            return
+        app.act("activate", {id: tabId})
+    }
     property var readerArticle: null
     property bool readerPending: false
     property int readerTicket: 0
@@ -341,10 +351,12 @@ Rectangle {
                 placeholderText: qsTranslate("OrielUI", "Wpisz adres")
                 placeholderTextColor: surface.app.theme.muted
                 Accessible.name: qsTranslate("OrielUI", "Adres panelu")
-                onActiveFocusChanged: if (activeFocus && !surface.selected)
-                    surface.app.act("activate", {
-                        id: surface.tabId
-                    })
+                onFocusChanged: surface.selectFromFocus(paneAddress)
+                PointHandler {
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onActiveChanged: if (active)
+                        surface.selectFromFocus(paneAddress)
+                }
                 onAccepted: {
                     surface.app.act("navigate", {
                         id: surface.tabId,
@@ -363,7 +375,7 @@ Rectangle {
                     target: paneAddress
                     property: "text"
                     value: surface.app.isHome(surface.tabState.url) ? "" : surface.tabState.url
-                    when: !paneAddress.activeFocus
+                    when: !paneAddress.focus
                     restoreMode: Binding.RestoreNone
                 }
             }
@@ -400,7 +412,7 @@ Rectangle {
                 id: page
                 profile: app.profileFor(surface.tabState)
                 backgroundColor: surface.app.theme.toolbar
-                enabled: !surface.inPictureInPicture
+                enabled: visible && !surface.inPictureInPicture
                 audioMuted: !!surface.tabState.muted
                 zoomFactor: surface.tabState.zoom || 1
                 settings.errorPageEnabled: false
@@ -426,10 +438,19 @@ Rectangle {
                 onLifecycleStateChanged: {
                     surface.frozenSince = lifecycleState === WebEngineView.LifecycleState.Frozen ? Date.now() : 0
                 }
-                onActiveFocusChanged: if (activeFocus && !surface.selected && !surface.inPictureInPicture)
-                    app.act("activate", {
-                        id: surface.tabId
-                    })
+                onFocusChanged: surface.selectFromFocus(page)
+                // Observe a press before Chromium's child item consumes it,
+                // including a pane whose keyboard focus was already restored.
+                Item {
+                    anchors.fill: parent
+                    z: 1
+                    visible: surface.inPane && !surface.selected
+                    PointHandler {
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onActiveChanged: if (active)
+                            surface.selectFromFocus(page)
+                    }
+                }
                 onUrlChanged: {
                     webAuth.cancel();
                     ++surface.permissionEpoch

@@ -13,6 +13,7 @@ from that file rather than hard-coding it.
 | `tampered.crx` | One archive payload byte changed after signing; signature verification must fail before extraction. |
 | `wrong-id.crx` | Signature is valid, but the ID declared in signed data does not match the developer public key; the required developer proof is missing. |
 | `plain.zip` | The same archive without its CRX envelope; general ZIP installation is supported, store installation must reject it. |
+| `claimed-key.zip` | Unsigned package claiming the valid CRX's public manifest key, with a different version and page. Installing it after `valid.crx` must reject the duplicate ID and preserve the original path, enabled state and content. Reinstalling `valid.crx` must also reject the duplicate. |
 
 `valid.crx` **must fail** `CRX3_WITH_PUBLISHER_PROOF`, including through
 `installFromStore()`. Its developer signature is not a Chrome Web Store proof.

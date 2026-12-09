@@ -276,7 +276,7 @@ Rectangle {
                 }
                 onActiveFocusChanged: {
                     mouseFocusEntry = activeFocus && focusReason === Qt.MouseFocusReason
-                    if (!activeFocus && !suggestionList.activeFocus) {
+                    if (!focus && !suggestionList.activeFocus) {
                         toolbar.clearCompletion()
                         suggestionPopup.close()
                     }
@@ -289,7 +289,7 @@ Rectangle {
                     target: addressInput
                     property: "text"
                     value: toolbar.app.addressText()
-                    when: !addressInput.activeFocus
+                    when: !addressInput.focus
                     restoreMode: Binding.RestoreNone
                 }
             }
@@ -323,7 +323,7 @@ Rectangle {
                 height: Math.min(310, suggestionList.contentHeight + 12)
                 padding: 6
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                onAboutToShow: extensionsMenu.close()
+                onAboutToShow: extensionsMenu.closeAll()
                 enter: PopupFade {
                     motionTheme: toolbar.app.theme
                 }
@@ -433,7 +433,7 @@ Rectangle {
             OrielMenu {
                 id: paneMenu
                 app: toolbar.app
-                onAboutToShow: extensionsMenu.close()
+                onAboutToShow: extensionsMenu.closeAll()
                 OrielMenuItem {
                     text: qsTranslate("OrielUI", "Jedna strona")
                     checkable: true
@@ -539,7 +539,7 @@ Rectangle {
                 id: downloadsPopup
                 app: toolbar.app
                 parent: downloadsButton
-                onAboutToShow: extensionsMenu.close()
+                onAboutToShow: extensionsMenu.closeAll()
             }
         }
         IconButton {
@@ -553,10 +553,10 @@ Rectangle {
             label: qsTranslate("OrielUI", "Rozszerzenia")
             selected: extensionsMenu.visible
             onVisibleChanged: if (!visible)
-                extensionsMenu.close()
-            onClicked: extensionsMenu.visible ? extensionsMenu.close() : extensionsMenu.popup(extensionsButton, extensionsButton.width - extensionsMenu.width / toolbar.app.uiScale, extensionsButton.height + 5)
-            Keys.onDownPressed: extensionsMenu.popup(extensionsButton, extensionsButton.width - extensionsMenu.width / toolbar.app.uiScale, extensionsButton.height + 5)
-            OrielMenu {
+                extensionsMenu.closeAll()
+            onClicked: extensionsMenu.visible ? extensionsMenu.closeAll() : extensionsMenu.open()
+            Keys.onDownPressed: extensionsMenu.open()
+            ExtensionsPopup {
                 id: extensionsMenu
                 objectName: "orielExtensionsMenu"
                 app: toolbar.app
@@ -568,25 +568,6 @@ Rectangle {
                     suggestionPopup.close()
                     notificationButton.closeNotifications()
                 }
-                Text {
-                    width: extensionsMenu.availableWidth
-                    topPadding: 8 * extensionsMenu.uiScale
-                    bottomPadding: 8 * extensionsMenu.uiScale
-                    leftPadding: 13 * extensionsMenu.uiScale
-                    text: qsTranslate("OrielUI", "Rozszerzenia")
-                    color: toolbar.app.theme.ink
-                    font.pixelSize: 14 * extensionsMenu.uiScale
-                    font.weight: Font.DemiBold
-                }
-                OrielMenuItem {
-                    objectName: "orielMindcapStoreLink"
-                    glyph: "globe"
-                    text: qsTranslate("OrielUI", "MindCap w Chrome Web Store")
-                    onTriggered: toolbar.app.act("new_tab", {
-                        url: "https://chromewebstore.google.com/detail/mindcap-ai-focus-site-blo/ifgkmglgfhghfahmcdnjfoocemjibkjg",
-                        source_id: toolbar.app.state.active_id
-                    })
-                }
             }
         }
         NotificationButton {
@@ -595,7 +576,7 @@ Rectangle {
             onAboutToOpen: {
                 downloadsPopup.close()
                 browserMenu.close()
-                extensionsMenu.close()
+                extensionsMenu.closeAll()
             }
         }
         IconButton {
@@ -613,7 +594,7 @@ Rectangle {
             app: toolbar.app
             parent: menuButton
             onAboutToShow: {
-                extensionsMenu.close()
+                extensionsMenu.closeAll()
                 pageZoomRow.syncEntry()
             }
             onAboutToHide: pageZoomRow.syncEntry()

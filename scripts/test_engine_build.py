@@ -37,7 +37,7 @@ class EngineBuildTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
 
     def test_patch_reuses_exact_result_and_rejects_later_edits(self):
         repository = self.root / "source"
@@ -137,6 +137,55 @@ class EngineBuildTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "escapes the SDK"):
             builder.engine_files(sdk, build)
 
+    def test_sdk_cache_cannot_redirect_installation_to_the_input_sdk(self):
+        source = self.root / "input-sdk"
+        source.mkdir()
+        sentinel = source / "original"
+        sentinel.write_text("untouched")
+        result = self.root / "result"
+        result.mkdir()
+        (result / "sdk").symlink_to(source, target_is_directory=True)
+        builder.write_json(result / "sdk-copy.json", {"source": str(source)})
+        with self.assertRaisesRegex(RuntimeError, "must not redirect"):
+            builder.copy_sdk(DirectCommands(), source, result / "sdk", "Linux")
+        self.assertEqual(sentinel.read_text(), "untouched")
+
+    def test_mac_preflight_requires_an_executable_metal_toolchain(self):
+        qt = self.root / "sdk"
+        for name in ("bin/qt-configure-module", "lib/cmake/Qt6BuildInternals/Qt6BuildInternalsConfig.cmake",
+                     "lib/cmake/Qt6Quick/Qt6QuickConfig.cmake", "lib/cmake/Qt6WebChannel/Qt6WebChannelConfig.cmake"):
+            path = qt / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+        def metadata(args, cwd=None):
+            if args[0] == qt / "bin/qmake":
+                return "6.12.1"
+            return {"xcodebuild": "Xcode 16.4\nBuild version fixture", "xcrun": "15.5",
+                    "sysctl": str(16 * builder.GIB)}[args[0]]
+
+        for mode in ("launcher-only", "execution-failed", "usable"):
+            def execute(args, **kwargs):
+                if args[0] == "sysctl":
+                    return subprocess.CompletedProcess(args, 0, stdout="0", stderr="")
+                if args[-1] == "--version":
+                    text = "Apple metal version 32023.620" if mode == "usable" else "/Xcode/metal"
+                    return subprocess.CompletedProcess(args, int(mode == "execution-failed"), stdout=text, stderr="")
+                return subprocess.CompletedProcess(args, 0, stdout="/Xcode/metal", stderr="")
+
+            with self.subTest(mode=mode), patch.object(builder.platform, "system", return_value="Darwin"), \
+                    patch.object(builder.platform, "machine", return_value="arm64"), \
+                    patch.object(builder, "output", side_effect=metadata), \
+                    patch.object(builder, "tool_version", return_value="fixture tool"), \
+                    patch.object(builder.shutil, "which", side_effect=lambda name: "/tools/" + name), \
+                    patch.object(builder.importlib.util, "find_spec", return_value=True), \
+                    patch.object(builder.subprocess, "run", side_effect=execute):
+                if mode == "usable":
+                    self.assertEqual(builder.preflight(qt, 2)[:3], ("Darwin", "arm64", 2))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Metal compiler is not usable"):
+                        builder.preflight(qt, 2)
+
     def test_gate_requires_real_cases_markers_and_no_failure_or_skip(self):
         success = "\n".join(f"PASS   : ExtensionEngineTest::{name}()" for name in sorted(gate.CASES))
         success += "\n" + gate.MARKER + "\n"
@@ -152,9 +201,12 @@ class EngineBuildTest(unittest.TestCase):
                 gate.checked_result(value, code)
 
     def test_selection_rejects_stale_gate_wrong_host_and_changed_engine(self):
+        builder.own_work(self.root)
         sdk = self.root / "oriel-engine-sdk/fixture/sdk"
         (sdk / "bin").mkdir(parents=True)
-        (sdk / "bin/qmake").write_text("fixture qmake")
+        (sdk / "bin/qmake").write_text("#!/usr/bin/env python3\nfrom pathlib import Path\n"
+                                       "print(Path(__file__).resolve().parents[1])\n")
+        (sdk / "bin/qmake").chmod(0o755)
         library = sdk / "engine.so"
         library.write_text("verified engine")
         manifest = {"fixture": "pinned sources and patches"}

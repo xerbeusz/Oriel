@@ -35,6 +35,34 @@ bounds. They accept no input, add no blur/render layer, and disappear in immersi
 fullscreen. A native render probe verified click-through on all four edges,
 collapsed/focus geometry, light/dark appearance and fullscreen visibility.
 
+The macOS frame also has a native `NSVisualEffectView` below the Qt view, using
+behind-window blending. Only the frame exposes alpha; the website and toolbar
+remain opaque. This is a live AppKit background material, with no image texture,
+shader or background capture loop. Fullscreen and the system Reduce Transparency
+setting restore the opaque frame. Linux QML probes verify alpha and fallback
+geometry; they cannot verify AppKit's rendered blur on a Mac.
+
+## Returning to the browser
+
+The production focus regression reproduced two distinct symptoms with two real
+Qt windows and WebEngine pages: a hidden tab became active after window
+reactivation, and an unfinished address edit was replaced by the current URL.
+`activeFocus` changed when the window lost activation even though the user's
+chosen control still had `focus`.
+
+Tab selection now follows an actual focus choice in a visible, presented pane.
+Hidden WebEngine views are disabled for input. A passive press observer preserves
+selection of a pane that already retained keyboard focus, without consuming the
+click intended for its page. Address bindings follow `focus`, keeping unfinished
+text when switching applications. No focus polling, restore timer or additional
+selection cache was added.
+
+`scripts/focus_qt_test.py` passed four native Qt cases: stable tab selection after
+reactivation, editable address text after returning, selecting a Pane View
+panel, and delivery of the same first click to the real page's DOM input. This
+is Linux Qt regression evidence; a macOS application-switching run remains a
+platform verification step.
+
 ## Verification and limits
 
 Focused regressions exercise production handlers in `test_ui_feedback.js`,

@@ -25,11 +25,11 @@ index ed57aa1c8e209fcfbca504bc731b471b31709985..25f70890744d060238759e60885bab1c
          qwebengineframe.cpp qwebengineframe.h
 diff --git a/src/core/api/qwebengineextensionbrowserdelegate.h b/src/core/api/qwebengineextensionbrowserdelegate.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..03fd9b07f8d6622b95dffca7e166b804dfc3fdc3
+index 0000000000000000000000000000000000000000..bd3571f3a3b3235dac011e30a505267bb9483f93
 --- /dev/null
 +++ b/src/core/api/qwebengineextensionbrowserdelegate.h
 @@ -0,0 +1,38 @@
-+// Copyright (C) 2026 The Qt Company Ltd.
++// Copyright (C) 2026 Oriel contributors.
 +// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
 +
 +#ifndef QWEBENGINEEXTENSIONBROWSERDELEGATE_H
@@ -185,11 +185,11 @@ index da2d9f201ff29f4be9f0989866e0bb6110c2cb54..3400f34023c7405e6472aeb8ab66ad0f
      bool event(QEvent *e) override;
 diff --git a/src/core/extensions/api/action_api_qt.cpp b/src/core/extensions/api/action_api_qt.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..0e6fabb6f78065d593ced08c3acb4d2c22c62e84
+index 0000000000000000000000000000000000000000..2577b8077b102f554fd9134ad15a61ba5a200650
 --- /dev/null
 +++ b/src/core/extensions/api/action_api_qt.cpp
-@@ -0,0 +1,637 @@
-+// Copyright (C) 2026 The Qt Company Ltd.
+@@ -0,0 +1,643 @@
++// Copyright (C) 2026 Oriel contributors.
 +// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
 +
 +#include "action_api_qt.h"
@@ -211,6 +211,7 @@ index 0000000000000000000000000000000000000000..0e6fabb6f78065d593ced08c3acb4d2c
 +#include "content/public/browser/navigation_handle.h"
 +#include "content/public/browser/render_frame_host.h"
 +#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/visibility.h"
 +#include "content/public/browser/web_contents.h"
 +#include "content/public/browser/web_contents_observer.h"
 +#include "content/public/browser/web_contents_user_data.h"
@@ -558,13 +559,18 @@ index 0000000000000000000000000000000000000000..0e6fabb6f78065d593ced08c3acb4d2c
 +        return false;
 +    auto *action = extensions::ExtensionActionManager::Get(context)->GetExtensionAction(*extension);
 +    auto *contents = extensionTabWebContents(context, tabId);
-+    if (!action || !action->GetIsVisible(tabId) || !contents)
++    if (!action || !action->GetIsVisible(tabId))
 +        return false;
++    if (!contents) {
++        dispatchAction(context, base::WrapRefCounted(extension), tabId);
++        return true;
++    }
 +    const auto &url = contents->GetLastCommittedURL();
 +    const auto *permissions = extension->permissions_data();
-+    const bool pageVisible = contents->CompletedFirstVisuallyNonEmptyPaint()
++    const bool pageReady = contents->CompletedFirstVisuallyNonEmptyPaint()
 +            || contents->IsDocumentOnLoadCompletedInPrimaryMainFrame() || !contents->IsLoading();
-+    const bool canGrant = pageVisible && url.SchemeIsHTTPOrHTTPS()
++    const bool canGrant = contents->GetVisibility() == content::Visibility::VISIBLE
++            && pageReady && url.SchemeIsHTTPOrHTTPS()
 +            && permissions->HasAPIPermission(extensions::mojom::APIPermissionID::kActiveTab)
 +            && !permissions->IsRestrictedUrl(url, nullptr) && !permissions->IsPolicyBlockedHost(url)
 +            && !permissions->IsUrlBlockedByUser(url);
@@ -828,11 +834,11 @@ index 0000000000000000000000000000000000000000..0e6fabb6f78065d593ced08c3acb4d2c
 +} // namespace extensions
 diff --git a/src/core/extensions/api/action_api_qt.h b/src/core/extensions/api/action_api_qt.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..80a9f7d5e42a2ac7338a5d3431aa8043ca17d361
+index 0000000000000000000000000000000000000000..e35a417d87430db215ff9d0cf037e160258bcca4
 --- /dev/null
 +++ b/src/core/extensions/api/action_api_qt.h
 @@ -0,0 +1,28 @@
-+// Copyright (C) 2026 The Qt Company Ltd.
++// Copyright (C) 2026 Oriel contributors.
 +// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
 +
 +#ifndef ACTION_API_QT_H
@@ -862,11 +868,11 @@ index 0000000000000000000000000000000000000000..80a9f7d5e42a2ac7338a5d3431aa8043
 +#endif
 diff --git a/src/core/extensions/api/browser_api_qt.cpp b/src/core/extensions/api/browser_api_qt.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..5bef6d59afe3c61066b9b5e892fefb602db350a2
+index 0000000000000000000000000000000000000000..8cd0504361b5929e0f005ec4373cc65ca2475e25
 --- /dev/null
 +++ b/src/core/extensions/api/browser_api_qt.cpp
 @@ -0,0 +1,585 @@
-+// Copyright (C) 2026 The Qt Company Ltd.
++// Copyright (C) 2026 Oriel contributors.
 +// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
 +
 +#include "browser_api_qt.h"
@@ -1453,11 +1459,11 @@ index 0000000000000000000000000000000000000000..5bef6d59afe3c61066b9b5e892fefb60
 +} // namespace QtWebEngineCore
 diff --git a/src/core/extensions/api/browser_api_qt.h b/src/core/extensions/api/browser_api_qt.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..02d0d945cbecc6ea1af220f5a40f2c3f131dc1a4
+index 0000000000000000000000000000000000000000..fb89a6149c33569e512c40fbd2ede2d797b11321
 --- /dev/null
 +++ b/src/core/extensions/api/browser_api_qt.h
 @@ -0,0 +1,36 @@
-+// Copyright (C) 2026 The Qt Company Ltd.
++// Copyright (C) 2026 Oriel contributors.
 +// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
 +
 +#ifndef BROWSER_API_QT_H
@@ -1494,7 +1500,7 @@ index 0000000000000000000000000000000000000000..02d0d945cbecc6ea1af220f5a40f2c3f
 +}
 +#endif
 diff --git a/src/core/extensions/extension_installer.cpp b/src/core/extensions/extension_installer.cpp
-index 9d2559ef93d5fad7f578cc2e9578057aec8eea36..a4d3a7db1c9647dd521aca462bd1dfb9d3eab950 100644
+index 9d2559ef93d5fad7f578cc2e9578057aec8eea36..afd332816626dad9f73d8c75809805f937fbb5c2 100644
 --- a/src/core/extensions/extension_installer.cpp
 +++ b/src/core/extensions/extension_installer.cpp
 @@ -8,6 +8,9 @@
@@ -1653,6 +1659,22 @@ index 9d2559ef93d5fad7f578cc2e9578057aec8eea36..a4d3a7db1c9647dd521aca462bd1dfb9
  void ExtensionInstaller::installDone(const base::FilePath &source, const base::FilePath &installDir,
                                       const std::string &error)
  {
+@@ -142,6 +233,15 @@ void ExtensionInstaller::loadFinished(const base::FilePath &source,
+     }
+ 
+     auto extension = loadingInfo.extension;
++    // Check again after unpacking, for every format. An unsigned ZIP can carry
++    // another extension's public manifest key; it must not replace an installed
++    // extension or inherit its previously approved enabled state.
++    if (m_manager->isExtensionLoaded(extension->id())) {
++        const std::string duplicate = "This extension is already installed";
++        cleanupBrokenInstall(loadingInfo.path, duplicate);
++        m_manager->onExtensionInstallError(toQt(source), duplicate);
++        return;
++    }
+     m_manager->onExtensionInstalled(extension.get());
+ }
+ 
 diff --git a/src/core/extensions/extension_installer.h b/src/core/extensions/extension_installer.h
 index 60ea03297e5c629f1bb1a084a4d632fe31c81456..0d52bcd50bb73799d22cbcb2494b4472ac988b23 100644
 --- a/src/core/extensions/extension_installer.h

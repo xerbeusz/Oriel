@@ -24,11 +24,16 @@ MARKERS = {MARKER, "ORIEL_EXTENSION_ACTION_OK_v1", "ORIEL_EXTENSION_STORAGE_SYNC
 
 def source_digest():
     digest = hashlib.sha256()
-    paths = [Path(__file__), *sorted((ROOT / "engine/verification").rglob("*"))]
-    for path in paths:
-        if path.is_file():
-            digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
-            digest.update(path.read_bytes())
+    verification = ROOT / "engine/verification"
+    extension, fixtures = verification / "extension", verification / "fixtures"
+    # Hash actual test inputs, not documentation, generators or filesystem metadata.
+    paths = [Path(__file__), verification / "CMakeLists.txt", verification / "extension_engine_test.cpp",
+             fixtures / "metadata.json", *fixtures.glob("*.crx"), *fixtures.glob("*.zip")]
+    paths.extend(path for path in extension.rglob("*") if path.is_file()
+                 and not any(part.startswith(".") for part in path.relative_to(extension).parts))
+    for path in sorted(paths):
+        digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
+        digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
