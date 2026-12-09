@@ -16,7 +16,7 @@ from performance_smoke import ROOT, digest, expected_workload, provenance, valid
 from rebuild_fixtures import default_cache
 
 AUTH_TESTS = (
-    "test_password_agent.js", "test_login_offer.js", "test_login_accounts.js",
+    "test_password_agent.js", "test_login_offer.js", "test_identity_offer.js", "test_login_accounts.js",
     "test_manual_fill.js", "test_webauth_dialog.js", "test_webauth_capabilities.js",
     "test_client_certificate.js", "test_window_requests.js",
 )

@@ -156,7 +156,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 "otp": '<label>Verification code<input id=otp autocomplete=one-time-code></label>',
                 "error": '<p role=alert>Incorrect password. Try again.</p>',
             }.get(state, "")
-            self.send("<!doctype html><h1>Session result</h1>" + frames + challenge)
+            detach = '<script>frameElement.remove()</script>' if "remove=1" in self.path else ""
+            self.send("<!doctype html><h1>Session result</h1>" + frames + challenge + detach)
         elif self.path == "/handoff?chain_return=1":
             self.server.handoffs += 1
             self.send("", 303, self.server.primary_origin + "/done?chain_return=1")
@@ -170,8 +171,15 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send("""<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
                 <form method=post action=/session><input id=p name=password type=password autocomplete=current-password>
                 <button id=go>Sign in</button></form>""")
-        elif self.path == "/iframe-host":
-            self.send('<!doctype html><iframe src="/login" width=800 height=600></iframe>')
+        elif self.path.startswith("/iframe-host"):
+            query = urlsplit(self.path).query
+            child = (self.server.other_origin + "/relay-frame" if query == "nested=1"
+                     else "/login" + ("?" + query if query else ""))
+            self.send(f'<!doctype html><style>body{{margin:0}}iframe{{border:0}}</style>'
+                      f'<iframe src="{child}" width=800 height=600></iframe>')
+        elif self.path == "/relay-frame":
+            self.send('<!doctype html><style>body{margin:0}iframe{border:0}</style>'
+                      f'<iframe src="{self.server.primary_origin}/login" width=800 height=600></iframe>')
         elif self.path.startswith("/blank"):
             self.send("<!doctype html><p>Auxiliary content</p>")
         elif self.path == "/slow-frame":
@@ -743,12 +751,12 @@ class NativeOfferTests(unittest.TestCase):
     def test_typing_during_load_survives_load_completion(self):
         self.login_while_auxiliary_frame_loads(finish_before_submit=True)
 
-    @unittest.expectedFailure
     def test_iframe_post_navigation_shows_native_offer(self):
-        # Known unsupported path: Qt WebChannel transports only the primary
-        # main frame, and polling cannot recover a destroyed iframe document.
+        # The isolated same-origin relay delivers before child document teardown.
         self.load("/iframe-host")
         QTest.qWait(900)
+        self.assertEqual(self.evaluate("typeof globalThis.__orielPasswordAgent", child=True), "undefined")
+        self.assertEqual(self.evaluate("typeof window.top.__orielPasswordAgent", child=True), "undefined")
         self.type("#u", USER, child=True)
         self.type("#p", PASSWORD, child=True)
         self.click("#go", child=True)
@@ -757,6 +765,49 @@ class NativeOfferTests(unittest.TestCase):
             "Iframe POST navigation completes",
         )
         self.expect_offer()
+        inspection = [args for operation, args in self.driver.calls if operation == "frame_login_inspect"]
+        self.assertEqual(len(inspection), 1)
+        self.assertEqual(inspection[0]["record"], {
+            "origin": self.origin, "container_id": "fixture-container", "username": USER, "password": PASSWORD
+        })
+
+    def test_removed_same_origin_iframe_preserves_native_offer(self):
+        self.load("/iframe-host?remove=1")
+        QTest.qWait(900)
+        self.type("#u", USER, child=True)
+        self.type("#p", PASSWORD, child=True)
+        previous = len(self.server.submissions)
+        self.click("#go", child=True)
+        self.wait(lambda: len(self.server.submissions) > previous
+                  and self.evaluate("document.querySelector('iframe') === null"),
+                  "Successful iframe POST removes its own frame")
+        self.expect_offer()
+
+    def test_same_origin_iframe_through_foreign_ancestor_preserves_offer(self):
+        self.window.setProperty("childDepth", 2)
+        self.load("/iframe-host?nested=1")
+        QTest.qWait(900)
+        self.assertEqual(self.evaluate("location.origin", child=True), self.origin)
+        self.type("#u", USER, child=True)
+        self.type("#p", PASSWORD, child=True)
+        self.click("#go", child=True)
+        self.wait(lambda: self.evaluate("location.pathname", child=True) == "/done",
+                  "Nested same-origin iframe POST completes")
+        self.expect_offer()
+
+    def test_rejected_iframe_post_does_not_offer_to_save(self):
+        self.load("/iframe-host?rejected=1")
+        QTest.qWait(900)
+        self.type("#u", USER, child=True)
+        self.type("#p", PASSWORD, child=True)
+        previous = len(self.server.submissions)
+        self.click("#go", child=True)
+        self.wait(lambda: len(self.server.submissions) > previous
+                  and self.evaluate("location.pathname", child=True) == "/login",
+                  "Rejected iframe POST returns to the login form")
+        QTest.qWait(3000)
+        self.assertFalse(self.popup_visible())
+        self.assertEqual(self.driver.calls, [])
 
     def test_rejected_login_does_not_offer_to_save(self):
         self.login("rejected=1")

@@ -39,6 +39,7 @@ Item {
     property var round: []
     property bool roundComplete: false
     property var documents: ({})
+    property var relayDocuments: new Map()
     property var handoffMain: null
     property double handoffUntil: 0
     readonly property bool authDebug: Qt.application.arguments.indexOf("--oriel-auth-debug") >= 0
@@ -65,6 +66,7 @@ Item {
     property bool clearing: false
 
     // The main-frame channel preserves submissions across document teardown.
+    // A same-origin child may reach it only through the isolated top agent.
     // No vault/backend object is exposed to page content. The native frame scan
     // is authoritative for document identity and capture permission.
     QtObject {
@@ -101,9 +103,14 @@ Item {
     }
     function receiveBridge(ticket, documentId, origin, username, password, submitted) {
         var known = documents[documentId]
-        if ((!known || !known.main) && handoffUntil >= Date.now() && handoffMain && handoffMain.documentId === documentId)
-            known = handoffMain
-        if (!known || !known.main || ticket !== scopeToken || known.origin !== origin || known.top !== origin) {
+        if (!known || !known.main) {
+            if (handoffUntil >= Date.now() && handoffMain && handoffMain.main && handoffMain.documentId === documentId)
+                known = handoffMain
+            else
+                known = relayDocuments.get(documentId)
+        }
+        var child = known && !known.main
+        if (!known || ticket !== scopeToken || known.token !== ticket || known.origin !== origin || known.top !== origin || (child && (!Number.isFinite(known.relayUntil) || known.relayUntil < Date.now()))) {
             trace("bridge-rejected")
             return
         }
@@ -113,7 +120,18 @@ Item {
             username: username,
             password: password,
             submitted: submitted
-        })
+        }, child === true)
+    }
+    function rememberRelayDocument(item) {
+        if (!captureEnabled || item.main || item.origin !== topOrigin || item.top !== topOrigin)
+            return
+        // Retain only a small native-authorized lease, never form data. This
+        // survives the child document disappearing before IPC is delivered.
+        item.relayUntil = Date.now() + 3500
+        relayDocuments.delete(item.documentId)
+        relayDocuments.set(item.documentId, item)
+        if (relayDocuments.size > 24)
+            relayDocuments.delete(relayDocuments.keys().next().value)
     }
     function forgetHandoff() {
         handoffMain = null
@@ -269,6 +287,7 @@ Item {
     }
     function retireDocuments() {
         cancelScan()
+        relayDocuments.clear()
         forgetHandoff()
         forgetUsername()
         lastAgentTrace = ""
@@ -463,6 +482,7 @@ Item {
                 item.login = result.login
                 item.state = result.state
                 offer.documents[item.documentId] = item
+                offer.rememberRelayDocument(item)
                 if (item.main && offer.mainScanFailed) {
                     offer.mainScanFailed = false
                     offer.trace("main-scan-recovered")
@@ -517,6 +537,11 @@ Item {
         scanning = false
         var found = round.slice()
         round = []
+        var now = Date.now()
+        for (var entry of relayDocuments) {
+            if (entry[1].relayUntil < now)
+                relayDocuments.delete(entry[0])
+        }
         // Retain only live documents, except the submitted identity itself
         // (its candidate holds the origin, not a dereferenced stale frame).
         var next = ({}), nextAccounts = ({})
@@ -551,9 +576,9 @@ Item {
             }
         }
     }
-    function receive(item, value) {
+    function receive(item, value, teardownAuthorized) {
         var age = Date.now() - value.submitted
-        if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
+        if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && teardownAuthorized !== true && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
             trace("candidate-rejected")
             return
         }
@@ -617,6 +642,7 @@ Item {
     function beforeNavigation(request) {
         if (!request.isMainFrame)
             return
+        relayDocuments.clear()
         if (manualFillRequest)
             finishManualFill(false, false)
         var next = app.originForUrl(request.url.toString())
@@ -794,6 +820,15 @@ Item {
                 prompt.open()
             return
         }
+        if (!candidate.username.trim()) {
+            // The page supplied a password, not a reliable account identity.
+            // Resolve it in native UI before inspecting or writing the vault.
+            classification = "identity"
+            trace("identity-required")
+            if (!prompt.visible)
+                prompt.open()
+            return
+        }
         busy = true
         classification = "checking"
         trace("vault-inspect")
@@ -834,6 +869,18 @@ Item {
             if (!prompt.visible)
                 prompt.open()
         })
+    }
+    function resolveIdentity() {
+        if (!matches()) {
+            clear()
+            return
+        }
+        if (classification !== "identity" || busy || !vaultUnlocked || !identityInput.text.trim() || identityInput.text.length > 512)
+            return
+        candidate.username = identityInput.text
+        identityInput.text = ""
+        message = ""
+        classify()
     }
     function unlock() {
         if (!matches() || busy || !vaultExists || !master.text)
@@ -1513,13 +1560,36 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: offer.candidate ? offer.candidate.username : ""
+                        visible: offer.classification !== "identity"
+                        text: offer.classification !== "identity" && offer.candidate ? offer.candidate.username : ""
                         color: offer.app.theme.ink
                         font.pixelSize: 13 * offer.app.uiScale
                         textFormat: Text.PlainText
                         wrapMode: Text.WrapAnywhere
                     }
+                    OrielField {
+                        id: identityInput
+                        objectName: "orielLoginIdentityInput"
+                        motionTheme: offer.app.theme
+                        Layout.fillWidth: true
+                        visible: offer.classification === "identity"
+                        enabled: !offer.busy
+                        maximumLength: 512
+                        placeholderText: qsTranslate("OrielUI", "Login lub e-mail")
+                        Accessible.name: placeholderText
+                        onVisibleChanged: if (!visible)
+                            text = ""
+                        onAccepted: offer.resolveIdentity()
+                    }
                 }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: offer.classification === "identity"
+                text: qsTranslate("OrielUI", "Podaj login konta, dla którego zapisać hasło.")
+                color: offer.app.theme.muted
+                font.pixelSize: 12 * offer.app.uiScale
+                wrapMode: Text.WordWrap
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -1603,6 +1673,16 @@ Item {
                     text: qsTranslate("OrielUI", "Odblokuj")
                     enabled: !offer.busy && !!master.text
                     onClicked: offer.unlock()
+                }
+                OrielAction {
+                    motionTheme: offer.app.theme
+                    Layout.fillWidth: true
+                    primary: true
+                    objectName: "orielConfirmLoginIdentity"
+                    visible: offer.classification === "identity"
+                    text: qsTranslate("OrielUI", "Potwierdź login")
+                    enabled: !offer.busy && offer.vaultUnlocked && !!identityInput.text.trim()
+                    onClicked: offer.resolveIdentity()
                 }
                 OrielAction {
                     motionTheme: offer.app.theme

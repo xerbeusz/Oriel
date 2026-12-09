@@ -19,7 +19,8 @@
         pending = null,
         step = null;
     let pendingUsername = null,
-        importedUsername = null;
+        importedUsername = null,
+        relayedCandidate = null;
     let edited = new WeakSet(),
         trustedFields = new WeakSet(),
         interacted = new WeakMap();
@@ -87,8 +88,7 @@
         // a label. Without them, masked codes must not become stored passwords.
         if (tokens.includes('current-password') || tokens.includes('new-password')) return false;
         return (
-            ['text', 'tel', 'number', 'password'].includes(e.type) &&
-            otpLabelPattern.test(label(e))
+            ['text', 'tel', 'number', 'password'].includes(e.type) && otpLabelPattern.test(label(e))
         );
     }
     const excluded = (e) => {
@@ -120,8 +120,7 @@
     const captureUserLike = (e) => rendered(e) && userMetadata(e);
     const passwordLike = (e) =>
         visible(e) &&
-        (e.type === 'password' ||
-            (e.type === 'text' && attrs(e).includes('current-password'))) &&
+        (e.type === 'password' || (e.type === 'text' && attrs(e).includes('current-password'))) &&
         !excluded(e);
     // Show password may reveal an explicitly authored new password as text.
     const newPasswordLike = (e) => {
@@ -310,18 +309,15 @@
                         (e) =>
                             rendered(e) &&
                             (isOtpMetadata(e) ||
-                                (passwordMetadata(e) &&
-                                    !current.includes(e) &&
-                                    !fresh.includes(e)))
+                                (passwordMetadata(e) && !current.includes(e) && !fresh.includes(e)))
                     )
                 )
                     return null;
                 const identity = chooseUser(all, fresh[0], false, scope, captureUserLike);
-                if (!identity?.value?.trim()) return null;
                 return {
                     p: fresh[0],
                     confirmation: fresh[1] || null,
-                    u: userLike(identity) ? identity : null,
+                    u: identity && userLike(identity) ? identity : null,
                     identity,
                     form,
                     scope,
@@ -349,12 +345,16 @@
                 owner || scope,
                 eligibleIdentity
             );
-            if (!identity && fields.some(eligibleIdentity)) return null;
+            const identityAmbiguous = !identity && fields.some(eligibleIdentity);
+            // Ambiguity still forbids filling. A submitted password can be
+            // captured from a bounded form; native UI will ask for its account.
+            if (identityAmbiguous && (!captureOnly || !(owner || group))) return null;
             const u = identity && userLike(identity) ? identity : null;
             return {
                 p,
                 u,
                 identity,
+                identityAmbiguous,
                 form: owner,
                 scope: owner || scope,
                 kind: 'password',
@@ -398,12 +398,13 @@
             .filter(Boolean)
             .join(' ')
             .slice(0, 300);
-        if (e.type === 'reset' || /(?:forgot|anuluj|cancel|back|wstecz)/i.test(text))
-            return false;
+        if (e.type === 'reset' || /(?:forgot|anuluj|cancel|back|wstecz)/i.test(text)) return false;
         const settingPassword = t?.kind === 'new-password';
         if (
             !settingPassword &&
-            /(?:sign.?up|register|create.?account|reset|recover|zarejestr|utwórz|odzysk)/i.test(text)
+            /(?:sign.?up|register|create.?account|reset|recover|zarejestr|utwórz|odzysk)/i.test(
+                text
+            )
         )
             return false;
         return (
@@ -429,6 +430,13 @@
         if (pendingUsername) pendingUsername.username = '';
         pendingUsername = null;
     }
+    function clearRelay() {
+        if (relayedCandidate) {
+            relayedCandidate.username = '';
+            relayedCandidate.password = '';
+        }
+        relayedCandidate = null;
+    }
     function clearImportedUsername() {
         if (importedUsername) importedUsername.username = '';
         importedUsername = null;
@@ -442,6 +450,7 @@
     }
     function reset() {
         clearPending();
+        clearRelay();
         clearDeferred();
         clearPendingUsername();
         clearImportedUsername();
@@ -463,6 +472,7 @@
         // typed in this document. Keep only interaction/monitoring metadata;
         // copied credentials and staged usernames never survive expiry.
         clearPending();
+        clearRelay();
         clearDeferred();
         clearPendingUsername();
         clearImportedUsername();
@@ -474,6 +484,56 @@
         fillEnabled = false;
         manualEnabled = false;
         trace = 'lease-expired';
+    }
+    function sendCandidate(ticket, value) {
+        if (!endpoint) return false;
+        try {
+            endpoint.submitFrameCandidate(
+                ticket,
+                value.documentId,
+                value.origin,
+                value.username,
+                value.password,
+                value.submitted
+            );
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+    function relayCandidate(ticket, childId, origin, username, password, submitted) {
+        // This function exists only in UserWorld. Same-origin child worlds can
+        // call it directly; no credentials pass through page-world DOM events.
+        const age = Date.now() - submitted;
+        if (
+            window.top !== window ||
+            !capture ||
+            !active() ||
+            ticket !== token ||
+            origin !== location.origin ||
+            typeof childId !== 'string' ||
+            !childId ||
+            childId.length > 128 ||
+            childId === documentId ||
+            typeof username !== 'string' ||
+            username.length > 512 ||
+            typeof password !== 'string' ||
+            !password ||
+            password.length > 8192 ||
+            !Number.isFinite(submitted) ||
+            age < 0 ||
+            age > 10000
+        )
+            return false;
+        const value = { documentId: childId, origin, username, password, submitted };
+        if (sendCandidate(ticket, value)) return true;
+        // A single short-lived candidate may await initial channel setup. The
+        // native controller still requires this exact previously scanned child.
+        if (relayedCandidate && submitted <= relayedCandidate.submitted) return false;
+        clearRelay();
+        relayedCandidate = value;
+        startBridge();
+        return true;
     }
     function publish(snapshot) {
         if (snapshot.kind === 'username') {
@@ -522,11 +582,11 @@
             submitted: lastSubmission
         };
         trace = 'candidate';
-        // Main-frame WebChannel is only an optional fast path for classic
-        // navigation. Subframes work through native per-frame runJavaScript.
-        if (endpoint) {
+        // Transfer synchronously to a same-origin top UserWorld before the
+        // child document can disappear. Native scans remain the fallback.
+        if (!sendCandidate(token, pending) && window.top !== window) {
             try {
-                endpoint.submitFrameCandidate(
+                window.top.__orielPasswordAgent?.relayCandidate(
                     token,
                     documentId,
                     location.origin,
@@ -535,7 +595,7 @@
                     pending.submitted
                 );
             } catch (_) {
-                /* native scan retains the short-lived candidate */
+                /* Cross-origin access is denied by the browser's normal SOP. */
             }
         }
     }
@@ -557,14 +617,20 @@
             return;
         }
         const identity = t.identity || t.u;
+        // A reset must identify its account independently of an earlier login.
+        // Ambiguous live fields also cannot be replaced with a staged identity.
+        const useStage = t.kind !== 'new-password' && !t.identityAmbiguous;
         const username = identity?.value?.trim()
             ? identity.value
-            : step && step.expires > Date.now()
+            : useStage && step && step.expires > Date.now()
               ? step.username
-              : importedUsername && importedUsername.expires > Date.now()
+              : useStage && importedUsername && importedUsername.expires > Date.now()
                 ? importedUsername.username
                 : '';
-        if (!username.trim() || username.length > 512) {
+        if (
+            username.length > 512 ||
+            (!username.trim() && (!t.p || !(t.form || semanticScope(t.p))))
+        ) {
             trace = 'username-missing';
             return;
         }
@@ -639,19 +705,16 @@
                     active() &&
                     Date.now() - pending.submitted <= 10000
                 ) {
-                    try {
-                        endpoint.submitFrameCandidate(
-                            token,
-                            documentId,
-                            location.origin,
-                            pending.username,
-                            pending.password,
-                            pending.submitted
-                        );
-                    } catch (_) {
-                        /* scan remains the fallback */
-                    }
+                    sendCandidate(token, pending);
                 }
+                if (
+                    relayedCandidate &&
+                    capture &&
+                    active() &&
+                    Date.now() - relayedCandidate.submitted <= 10000
+                )
+                    sendCandidate(token, relayedCandidate);
+                clearRelay();
                 const usernameAge = pendingUsername ? Date.now() - pendingUsername.submitted : -1;
                 if (
                     endpoint &&
@@ -774,8 +837,7 @@
             getComputedStyle(e).visibility === 'visible' &&
             getComputedStyle(e).display !== 'none' &&
             getComputedStyle(e).opacity !== '0';
-        const isLoginInput = (e) =>
-            isVisible(e) && (passwordMetadata(e) || isOtpMetadata(e));
+        const isLoginInput = (e) => isVisible(e) && (passwordMetadata(e) || isOtpMetadata(e));
         const relevant =
             /password|passwort|hasł|contrase|mot de passe|senha|login|log.?in|sign.?in|credential|incorrect|invalid|try again|zalog|nieprawid|błęd|错误|密码|パスワード|비밀번호/i;
         const cookieNotice = /\bcookies?\b|ciasteczk|pliki cookie|cookies publicitaires/i;
@@ -804,8 +866,7 @@
                 )
             )
                 return 'error';
-            if (Array.from(r.querySelectorAll('input')).some(isLoginInput))
-                return 'login';
+            if (Array.from(r.querySelectorAll('input')).some(isLoginInput)) return 'login';
         }
         if (pending && !document.body) return 'login';
         return 'gone';
@@ -877,6 +938,7 @@
         }, 3550);
         if (!capture) {
             clearPending();
+            clearRelay();
             clearDeferred();
             clearPendingUsername();
             clearImportedUsername();
@@ -886,6 +948,7 @@
         const now = Date.now();
         if (step && step.expires <= now) step = null;
         if (pending && now - pending.submitted > 10000) clearPending();
+        if (relayedCandidate && now - relayedCandidate.submitted > 10000) clearRelay();
         if (pendingUsername && now - pendingUsername.submitted > 10000) clearPendingUsername();
         if (importedUsername && importedUsername.expires <= now) clearImportedUsername();
         // Return secrets only once, after a trusted login action. Native code
@@ -1025,6 +1088,7 @@
         value: Object.freeze({
             scan,
             fill,
+            relayCandidate,
             disarm() {
                 clearTimeout(leaseTimer);
                 reset();

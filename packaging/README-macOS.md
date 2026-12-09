@@ -46,6 +46,10 @@ Plik `rebuild/rebuild.json` w katalogu wypisanym przy `Build diagnostics` zawier
 
 ## Archiwum kodu źródłowego
 
+Aktualizacja istniejącego katalogu źródeł przez jedną komendę z `curl` jest
+opisana w [update-source.md](update-source.md). Zachowuje lokalne narzędzia Qt
+i cache kompilacji, weryfikuje pobrane źródła i uruchamia zwykły skrypt budowania.
+
 Zwykła kompilacja działa po rozpakowaniu ZIP-a z zachowaniem uprawnień plików i uwzględnia lokalne zmiany. `SOURCE-MANIFEST.json` zapisuje identyfikatory commitu i drzewa Git oraz sumy kontrolne wyeksportowanych plików. `python3 scripts/check-source.py` (wymaga też Node.js) i integracyjny test uwierzytelniania sprawdzają zgodność z manifestem przed użyciem plików. Jeżeli edytujesz pliki, do tych kontroli użyj świeżo rozpakowanego archiwum albo kopii roboczej Git.
 
 Odtwarzanie formatowania przez `scripts/format-preview.py` wymaga repozytorium Git z rewizją bazową. `scripts/release_audit.py` sprawdza pochodzenie i historię wydania w repozytorium Git.

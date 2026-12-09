@@ -53,6 +53,7 @@ function setup() {
         manualTimeout: { stop() {} },
         manualFillMatches: () => false,
         handoffMain: null,
+        relayDocuments: new Map(),
         handoffUntil: 0,
         classification: '',
         revision: '',
@@ -233,6 +234,7 @@ function controller() {
         'scanTimedOut',
         'checkSuccess',
         'rememberHandoff',
+        'rememberRelayDocument',
         'forgetHandoff',
         'beforeNavigation',
         'receiveUsername',
@@ -1032,4 +1034,146 @@ test('a pending redirect invalidates old scan callbacks before a new scope is ar
     assert.deepEqual(e.round, []);
     assert.equal(e.scanning, false);
     assert.equal(e.classified, false);
+});
+
+function relayController() {
+    const e = controller();
+    e.candidate = null;
+    e.clock = now;
+    e.Date = { now: () => e.clock };
+    e.frameOrigin = (frame) => frame?.isValid ? origin : '';
+    return e;
+}
+function relayDocument(documentId = 'verified-child', overrides = {}) {
+    return {
+        ...item, documentId, main: false, autoAllowed: false,
+        frame: { isValid: true }, ...overrides
+    };
+}
+function deliverRelay(e, documentId = 'verified-child', overrides = {}) {
+    const v = { ticket: 'token', documentId, origin, username: 'fixture',
+        password: 'relayed-fixture', submitted: e.clock, ...overrides };
+    call('receiveBridge', e, v.ticket, v.documentId, v.origin, v.username, v.password, v.submitted);
+}
+test('a remembered same-origin child may finish delivery after its live frame disappears', () => {
+    const e = relayController(), child = relayDocument();
+    e.rememberRelayDocument(child);
+    child.frame.isValid = false;
+    // Ordinary scan delivery cannot bypass a missing native frame.
+    call('receive', e, child, { ...value, documentId: child.documentId });
+    assert.equal(e.candidate, null);
+    deliverRelay(e);
+    assert.equal(e.candidate.documentId, child.documentId);
+    assert.equal(e.candidate.main, false);
+    assert.equal(e.candidate.origin, origin);
+    assert.equal(e.candidate.top, origin);
+    assert.equal(e.candidate.password, 'relayed-fixture');
+    assert.equal(child.autoAllowed, false, 'capture must not grant ancestor-chain autofill permission');
+});
+test('an unremembered child cannot obtain teardown authority from the live documents map', () => {
+    const e = relayController(), child = relayDocument();
+    e.documents[child.documentId] = child;
+    deliverRelay(e);
+    assert.equal(e.candidate, null);
+    deliverRelay(e, 'unknown-child');
+    assert.equal(e.candidate, null);
+});
+test('child relay rejects wrong scopes, origins, expiry and changed native context', () => {
+    for (const mutate of [
+        (e, child) => { child.token = 'wrong'; },
+        (e, child) => { child.origin = 'https://foreign.test'; },
+        (e, child) => { child.top = 'https://foreign.test'; },
+        (e, child) => { child.relayUntil = e.clock - 1; },
+        (e, child) => { child.relayUntil = undefined; },
+        (e, child) => { child.relayUntil = NaN; },
+        (e, child) => { child.relayUntil = Infinity; },
+        (e) => { e.scopeToken = 'new-scope'; },
+        (e) => { e.currentOrigin = () => 'https://foreign.test'; },
+        (e) => { e.captureEnabled = false; },
+        (e) => { e.contextAllowed = false; },
+        (e) => { e.pendingRedirectOrigin = 'https://foreign.test'; }
+    ]) {
+        const e = relayController(), child = relayDocument();
+        e.rememberRelayDocument(child);
+        mutate(e, child);
+        deliverRelay(e);
+        assert.equal(e.candidate, null);
+    }
+    for (const invalid of [
+        { ticket: 'wrong' }, { origin: 'https://foreign.test' },
+        { submitted: now - 10001 }, { submitted: now + 1 },
+        { password: '' }
+    ]) {
+        const e = relayController();
+        e.rememberRelayDocument(relayDocument());
+        deliverRelay(e, 'verified-child', invalid);
+        assert.equal(e.candidate, null);
+    }
+});
+test('relay authority is recorded only for capture-enabled children of the current top origin', () => {
+    for (const overrides of [
+        { main: true }, { origin: 'https://foreign.test' }, { top: 'https://foreign.test' }
+    ]) {
+        const e = relayController();
+        e.rememberRelayDocument(relayDocument('rejected', overrides));
+        assert.equal(e.relayDocuments.size, 0);
+    }
+    const e = relayController();
+    e.captureEnabled = false;
+    e.rememberRelayDocument(relayDocument());
+    assert.equal(e.relayDocuments.size, 0);
+});
+test('native scan verification precedes every remembered child lease', () => {
+    for (const mode of ['valid', 'wrong-origin', 'changed-native-frame', 'stale-callback']) {
+        const e = relayController(), child = relayDocument();
+        let reply;
+        child.frame.runJavaScript = (_script, _world, callback) => { reply = callback; };
+        e.outstanding = 1;
+        call('dispatchScan', e, child, e.scanSerial, e.scopeToken);
+        assert.equal(e.relayDocuments.size, 0);
+        if (mode === 'changed-native-frame') e.stillCurrent = () => false;
+        if (mode === 'stale-callback') ++e.scanSerial;
+        reply(JSON.stringify({ documentId: child.documentId,
+            origin: mode === 'wrong-origin' ? 'https://foreign.test' : origin, state: 'gone' }));
+        assert.equal(e.relayDocuments.size, mode === 'valid' ? 1 : 0, mode);
+    }
+});
+test('relay metadata remains bounded, refreshes the latest lease and expires on scanning', () => {
+    const e = relayController();
+    for (let i = 0; i < 30; ++i) e.rememberRelayDocument(relayDocument('child-' + i));
+    assert.equal(e.relayDocuments.size, 24);
+    assert.equal(e.relayDocuments.has('child-5'), false);
+    assert.equal(e.relayDocuments.has('child-6'), true);
+    ++e.clock;
+    e.rememberRelayDocument(relayDocument('child-6'));
+    e.rememberRelayDocument(relayDocument('child-30'));
+    assert.equal(e.relayDocuments.size, 24);
+    assert.equal(e.relayDocuments.has('child-6'), true);
+    assert.equal(e.relayDocuments.has('child-7'), false);
+    assert.equal(e.relayDocuments.get('child-6').relayUntil, e.clock + 3500);
+    e.clock += 3501;
+    e.finishScan();
+    assert.equal(e.relayDocuments.size, 0);
+});
+test('main navigation retires child relay authority but child navigation keeps its brief handoff', () => {
+    const e = relayController();
+    e.rememberRelayDocument(relayDocument());
+    e.beforeNavigation({ ...navigation(e, 'FormSubmittedNavigation'), isMainFrame: false });
+    assert.equal(e.relayDocuments.size, 1);
+    e.beforeNavigation(navigation(e, 'FormSubmittedNavigation'));
+    assert.equal(e.relayDocuments.size, 0);
+    deliverRelay(e);
+    assert.equal(e.candidate, null);
+});
+test('context clear wipes all child relay leases and rejects queued delivery', () => {
+    const e = relayController();
+    e.rememberRelayDocument(relayDocument());
+    Object.assign(e, { initialized: true, clearing: false, serial: 1,
+        fillSerial: 0, fillTimeout: { stop() {} }, master: { text: '' } });
+    e.expiry.stop = () => {};
+    call('clear', e);
+    assert.equal(e.relayDocuments.size, 0);
+    assert.equal(e.scopeToken, '');
+    deliverRelay(e);
+    assert.equal(e.candidate, null);
 });
