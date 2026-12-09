@@ -45,16 +45,20 @@ Item {
         downloadManager.accept(request, surface.tabState.profile_id, profileKey(surface.tabState), surface.tabState.private)
         requests.push(request)
     }
-    QtObject {
-        id: translator
-        property var app: root
+    TestTranslator { id: translator; app: root }
+    component TestTranslator: Item {
+        id: controller
+        required property var app
         // PRODUCTION_JOB_STATE
         readonly property var languages: [{code: "en"}, {code: "pl"}]
         property QtObject sourceLanguage: QtObject { property int currentIndex: 0 }
         property QtObject targetLanguage: QtObject { property int currentIndex: 1 }
         property QtObject backend: QtObject {
             function prepareTranslation(from, to, download, id) {}
-            function cancelTranslation(id) {}
+            signal translationResult(string id, string raw)
+            property int cancellations: 0
+            property string cancelledId: ""
+            function cancelTranslation(id) { ++cancellations; cancelledId = id }
         }
         property Timer poll: Timer {}
         property QtObject engine: QtObject {
@@ -64,6 +68,7 @@ Item {
             }
         }
         // PRODUCTION_TRANSLATION_METHODS
+        // PRODUCTION_TRANSLATION_CONNECTIONS
     }
     function translate(surface) {
         state = {active_id: surface.tabId, active_profile: surface.tabState.profile_id}

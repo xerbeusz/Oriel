@@ -340,6 +340,7 @@
   "Pobrane pliki": "Descàrregues",
   "Pobrany plik": "Fitxer baixat",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Espereu fins que l' operació de la bóveda acabi abans de sortir de l' aplicació.",
+  "Podaj login konta, dla którego zapisać hasło.": "Introdueix el nom d'usuari per a aquesta contrasenya.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "La vista prèvia està obsoleta. Torneu a escollir la imatge.",
   "Podgląd skali  ·  ": "Escala la vista prèvia ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Divisor de plafó. Useu les tecles de fletxa per a canviar l' amplada.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "Camp d' URL",
   "Pomniejsz (⌘−)": "Allunyar (⌘−)",
   "Poprzedni wynik": "Resultat anterior",
+  "Potwierdź login": "Confirma el nom d'usuari",
   "Powiększ (⌘+)": "Acosta (⌘+)",
   "Powiększ tekst": "Augmenta la mida del text",
   "Powiększenie": "Zoom",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Tria un certificat per iniciar sessió",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Aquest lloc demana un certificat per verificar la teva identitat.",
+  "Wystawca: ": "Emissor: ",
+  "Ważny do: ": "Vàlid fins al: ",
+  "Użyj tego certyfikatu": "Utilitza aquest certificat"
 }

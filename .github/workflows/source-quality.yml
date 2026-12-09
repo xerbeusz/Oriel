@@ -119,3 +119,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           "$RUNNER_TEMP/pdf-qt/bin/python" scripts/lifecycle_qt_test.py
+      - name: Verify localized page publication in the tab model and delegates
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/page_publication_qt_test.py
+      - name: Verify native authentication and client certificate consent
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/password_offer_qt_test.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/password_identity_qt_test.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/client_certificate_qt_test.py
+          cargo build --locked --manifest-path scripts/auth_backend_probe/Cargo.toml
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/password_vault_qt_test.py
+          "$RUNNER_TEMP/pdf-qt/bin/python" scripts/password_identity_qt_test.py RealVaultIdentityTests.test_native_identity_persists_encrypted_and_survives_restart

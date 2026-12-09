@@ -382,6 +382,98 @@ class RealVaultQtTests(unittest.TestCase):
             "[document.querySelector('#u').value,document.querySelector('#p').value]"
         )
 
+    def test_masked_code_rejects_stored_password_fill_and_save(self):
+        case = self.fixture
+        record = self.capture_and_save()
+        # The same encrypted record fills an ordinary password field first.
+        self.manual_fill(record)
+        self.assertEqual(self.fields(), [fixture.USER, fixture.PASSWORD])
+        case.window.setProperty("manualButtonVisible", False)
+        case.window.setAutofillEnabled(True)
+        baseline = len(case.driver.calls)
+        case.load("/login?masked_otp=1")
+        case.click("#p")
+        QTest.qWait(1800)
+        self.assertEqual(self.fields(), ["", ""])
+        self.assertEqual(case.driver.calls[baseline:], [], "Masked code triggers no account lookup or autofill")
+
+        case.window.setAutofillEnabled(False)
+        case.window.setProperty("selectedRecordId", record["id"])
+        case.window.setProperty("manualButtonVisible", True)
+        baseline_events = len(case.driver.events)
+        self.click_item(case.window.findChild(QQuickItem, "manualFillButton"))
+        case.wait(lambda: "toast" in case.driver.events[baseline_events:], "Manual code-field fill is declined")
+        self.assertEqual(self.fields(), ["", ""])
+        self.assertEqual(case.driver.calls[baseline:], [], "Explicit selection cannot fill a stored password into a code")
+        case.window.setProperty("manualButtonVisible", False)
+        case.type("#u", fixture.USER)
+        case.type("#p", "123456")
+        case.click("#go")
+        case.wait(lambda: str(case.window.property("pageUrl")).endswith("/done?masked_otp=1")
+                  and not case.window.property("pageLoading"), "Actual code submission completes")
+        QTest.qWait(4000)
+        self.assertFalse(case.popup_visible())
+        self.assertEqual(case.driver.calls[baseline:], [], "A submitted code must not replace the stored password")
+        self.assertEqual(self.call("list")["result"]["records"], [record])
+        self.assert_encrypted_files(fixture.PASSWORD, "123456")
+
+    def test_response_post_persists_original_credential_origin(self):
+        case = self.fixture
+        case.login("form_post=1")
+        case.expect_offer()
+        self.assertEqual(self.call("list")["result"]["records"], [])
+        self.save_current_offer()
+        requests = [(operation, payload) for operation, payload in case.driver.calls
+                    if operation in {"frame_login_inspect", "frame_login_save"}]
+        self.assertEqual([operation for operation, _ in requests], ["frame_login_inspect", "frame_login_save"])
+        for operation, payload in requests:
+            self.assertEqual(payload["record"]["origin"], case.origin, operation)
+            self.assertEqual(payload["top_origin"], case.other_origin, operation)
+        records = self.call("list")["result"]["records"]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["origin"], case.origin)
+        self.assertEqual(records[0]["username"], fixture.USER)
+        self.assertNotIn("certificate-error", case.driver.events)
+        self.assert_encrypted_files(fixture.PASSWORD)
+
+    def test_password_change_never_fills_new_fields_and_updates_only_new_secret(self):
+        case = self.fixture
+        record = self.capture_and_save()
+        baseline = len(case.driver.calls)
+        case.window.setAutofillEnabled(True)
+        case.load("/new-password?mode=change")
+        case.reveal_password_fields()
+        case.click("#p")
+        QTest.qWait(1800)
+        new_fields = lambda: case.evaluate(
+            "[document.querySelector('#p').value,document.querySelector('#confirm').value]")
+        self.assertEqual(new_fields(), ["", ""])
+        self.assertEqual(case.driver.calls[baseline:], [], "Old password is not offered for new-password inputs")
+        case.window.setAutofillEnabled(False)
+        case.window.setProperty("manualButtonVisible", True)
+        case.window.setProperty("selectedRecordId", record["id"])
+        events = len(case.driver.events)
+        self.click_item(case.window.findChild(QQuickItem, "manualFillButton"))
+        case.wait(lambda: "toast" in case.driver.events[events:], "Manual new-password fill is declined")
+        self.assertEqual(new_fields(), ["", ""])
+        self.assertEqual(case.driver.calls[baseline:], [])
+        case.window.setProperty("manualButtonVisible", False)
+
+        case.submit_new_password(mode="change", password=UPDATED_PASSWORD, reveal="all")
+        case.expect_offer("update")
+        self.save_current_offer(update=True)
+        requests = [(operation, payload) for operation, payload in case.driver.calls[baseline:]
+                    if operation in {"frame_login_inspect", "frame_login_save"}]
+        self.assertEqual([operation for operation, _ in requests], ["frame_login_inspect", "frame_login_save"])
+        for operation, payload in requests:
+            self.assertEqual(payload["record"]["password"], UPDATED_PASSWORD, operation)
+        records = self.call("list")["result"]["records"]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["id"], record["id"])
+        self.assert_encrypted_files(fixture.PASSWORD, UPDATED_PASSWORD)
+        self.manual_fill(records[0])
+        self.assertEqual(self.fields(), [fixture.USER, UPDATED_PASSWORD])
+
     def test_native_save_encrypted_restart_manual_and_automatic_fill(self):
         case = self.fixture
         record = self.capture_and_save()

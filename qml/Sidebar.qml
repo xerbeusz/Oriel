@@ -276,7 +276,8 @@ Rectangle {
                         collapsed: sidebar.collapsed
                         labelOpacity: sidebar.labelOpacity
                         glyph: "star"
-                        text: UiText.tabTitle(modelData)
+                        readonly property var surface: sidebar.app.tabViews[modelData.id]
+                        text: UiText.tabTitle(surface ? surface.tabState : modelData)
                         selected: app.state.route === "browser" && modelData.id === app.state.active_id
                         onClicked: app.act("activate", {
                             id: modelData.id

@@ -90,8 +90,9 @@ const shell = vm.createContext({
     pipSurface: null,
     pipPending: false,
     tabViews: { t: { tabState: tab } },
+    scriptWindows: {},
     SnapshotPolicy: policy,
-    Qt: { callLater: (run) => deferred.push(run) },
+    Qt: { callLater: (run) => { if (!deferred.includes(run)) deferred.push(run); } },
     browserBackend: { ready: true, stateJson: JSON.stringify(start) },
     qsTranslate: (_, message) => message,
     toast: (message) => { throw new Error(message); },
@@ -133,3 +134,105 @@ publish(latest);
 deferred.shift()();
 assert.equal(shell.state.revision, latest.revision);
 console.log('Reentrant command result, displayed state, no-op and deferred snapshot checks passed');
+
+// Deliver bursts through Main's real notification handler. The adapter exposes
+// a full getter that counts reads and can advance again before the deferred turn.
+const twoTabs = { ...start, revision: 20, tabs: [clone(tab), { ...tab, id: 'u' }] };
+let actual = clone(twoTabs);
+let latestPatch = '';
+let fullReads = 0;
+const backend = {
+    ready: true,
+    latestPageUpdate: () => latestPatch,
+    get stateJson() {
+        ++fullReads;
+        return JSON.stringify(actual);
+    }
+};
+shell.browserBackend = backend;
+shell.UiText = { tabTitle: (record) => record.title };
+const physical = twoTabs.tabs.map((record) => ({
+    tabId: record.id, tabTitle: record.title, tabUrl: record.url, loadingTab: false
+}));
+shell.tabList = {
+    count: physical.length,
+    get: (i) => physical[i],
+    setProperty: (i, key, value) => { physical[i][key] = value; }
+};
+shell.tabViews.u = { tabState: twoTabs.tabs[1] };
+shell.applyPublication();
+function emitPatch(id, title) {
+    const baseRevision = actual.revision++;
+    const record = actual.tabs.find((item) => item.id === id);
+    record.title = title;
+    latestPatch = JSON.stringify({
+        baseRevision, revision: actual.revision, activeProfile: actual.active_profile,
+        tab: { id, title, url: record.url, loading: record.loading }
+    });
+    shell.applyPublication();
+}
+function runDeferred() {
+    assert.equal(deferred.length, 1);
+    deferred.shift()();
+    assert.deepEqual(clone(shell.state), actual);
+    assert.equal(deferred.length, 0);
+}
+
+let beforeReads = fullReads;
+emitPatch('t', 'first local title');
+assert.deepEqual(clone(shell.state), actual);
+assert.equal(fullReads, beforeReads);
+assert.equal(shell.lastApplied, '');
+
+// A full layout can synchronously produce multiple, non-interchangeable patches.
+shell.layoutPanes = () => {
+    shell.layoutPanes = () => {};
+    emitPatch('t', 'during full');
+    emitPatch('u', 'different tab');
+    emitPatch('t', 'same tab again');
+};
+actual = { ...actual, route: 'history', revision: actual.revision + 1 };
+latestPatch = '';
+shell.applyPublication();
+assert.equal(deferred.length, 1);
+beforeReads = fullReads;
+emitPatch('u', 'arrived before deferred execution');
+assert.equal(fullReads, beforeReads);
+runDeferred();
+assert.equal(fullReads, beforeReads + 1);
+
+// A surface observer may deliver a full state while a local patch is being applied.
+let surfaceRecord = shell.tabViews.t.tabState;
+shell.tabViews.t = {
+    get tabState() { return surfaceRecord; },
+    set tabState(next) {
+        surfaceRecord = next;
+        actual = { ...actual, revision: actual.revision + 1, route: 'settings' };
+        latestPatch = '';
+        shell.applyPublication();
+    }
+};
+emitPatch('t', 'nested full follows');
+assert.equal(deferred.length, 1);
+shell.tabViews.t = { tabState: surfaceRecord };
+runDeferred();
+
+for (const malformed of [
+    {}, { baseRevision: -1 }, { baseRevision: Number.MAX_SAFE_INTEGER },
+    { activeProfile: 'old-profile' }, { tab: null }, { tab: { id: 'missing' } }
+]) {
+    const claimed = {
+        baseRevision: actual.revision, revision: actual.revision + 1, activeProfile: 'p',
+        ...malformed
+    };
+    if (!Object.keys(malformed).length) delete claimed.baseRevision;
+    latestPatch = JSON.stringify(claimed);
+    beforeReads = fullReads;
+    shell.applyPublication();
+    assert.equal(fullReads, beforeReads);
+    assert.equal(deferred.length, 1);
+    actual = { ...actual, revision: actual.revision + 2 };
+    runDeferred();
+    assert.equal(fullReads, beforeReads + 1);
+}
+console.log('Local delivery, nested burst, gap/scope recovery and deferred full getter checks passed');

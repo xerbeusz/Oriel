@@ -281,7 +281,7 @@ Rectangle {
         if (!acceptingPageEvents)
             return
         data.id = tabId
-        app.act("page_update", data)
+        app.updatePage(data)
     }
     onTabStateChanged: {
         if (visible)
@@ -301,6 +301,11 @@ Rectangle {
     }
     WebAuthDialog {
         id: webAuth
+        app: surface.app
+        pageSurface: surface
+    }
+    ClientCertificateDialog {
+        id: clientCertificate
         app: surface.app
         pageSurface: surface
     }
@@ -475,12 +480,14 @@ Rectangle {
                         Qt.callLater(surface.tryAutoFill)
                         loginOffer.loadingSucceeded(info)
                     } else if (info.status === WebEngineView.LoadFailedStatus) {
+                        clientCertificate.cancel()
                         loginOffer.clear()
                         surface.loadError = surface.certificateIssue || info.errorString || qsTranslate("OrielUI", "Nie udało się otworzyć strony.")
                         surface.updatePage({
                             loading: false
                         })
                     } else if (info.status === WebEngineView.LoadStoppedStatus) {
+                        clientCertificate.cancel()
                         loginOffer.clear()
                         surface.updatePage({
                             loading: false
@@ -489,6 +496,7 @@ Rectangle {
                 }
                 onNavigationRequested: function (request) {
                     if (request.isMainFrame) {
+                        clientCertificate.cancel()
                         webAuth.cancel();
                         ++surface.permissionEpoch
                     }
@@ -502,6 +510,7 @@ Rectangle {
                     }
                 }
                 onCertificateError: function (error) {
+                    clientCertificate.cancel()
                     webAuth.cancel()
                     loginOffer.clear()
                     surface.certificateIssue = error.description
@@ -509,6 +518,9 @@ Rectangle {
                 }
                 onWebAuthUxRequested: function (request) {
                     webAuth.begin(request)
+                }
+                onSelectClientCertificate: function (selection) {
+                    clientCertificate.begin(selection)
                 }
                 onPermissionRequested: function (permission) {
                     if (surface.inPictureInPicture) {
@@ -522,6 +534,7 @@ Rectangle {
                         app.closePictureInPicture(false)
                     app.openWindowRequest(surface, request)
                 }
+                onWindowCloseRequested: app.closeWindowRequest(surface, page)
                 onFullScreenRequested: function (request) {
                     surface.app.handlePageFullscreen(surface, request)
                 }
@@ -539,6 +552,7 @@ Rectangle {
                     surface.findPosition = result.activeMatch
                 }
                 onRenderProcessTerminated: function (status, exitCode) {
+                    clientCertificate.cancel()
                     webAuth.cancel()
                     loginOffer.clear()
                     surface.closeReader()

@@ -1,10 +1,24 @@
 # Offline translation assets
 
-The `vendor/bergamot` directory is copied without modification from the supplied
-GLASS application. It contains `@browsermt/bergamot-translator` 0.4.9, its
+The `vendor/bergamot` directory was copied from the supplied GLASS application,
+with one local bootstrap patch described below. It contains
+`@browsermt/bergamot-translator` 0.4.9, its
 WebAssembly engine, Mozilla Public License 2.0, upstream README and the original
 GLASS notice. The registry snapshot is also retained without modification as
 `translation-models.json`.
+
+## Local bootstrap patch
+
+In `vendor/bergamot/worker/translator-worker.js`, Oriel starts the WebAssembly
+fetch inside the `instantiateWasm` callback, after the synchronous Emscripten
+glue script has been downloaded. Previously the worker requested WASM first,
+then waited for the glue script before consuming the WASM response. That order
+can block a serial loopback server when the unread response fills its buffers.
+The patch preserves streaming compilation and avoids an extra full-body copy.
+The generated Emscripten glue, WASM binary, other vendor files and registry are
+unchanged.
+
+## Oriel adapter and models
 
 Oriel's `engine.mjs` is a separate adapter. It uses the original translator's
 batching and inference logic, but loads model files only from the Rust service's

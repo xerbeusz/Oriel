@@ -31,6 +31,7 @@ Item {
     property var configuredView: null
     property string scopeToken: ""
     property string topOrigin: ""
+    property string pendingRedirectOrigin: ""
     property int serial: 0
     property int scanSerial: 0
     property bool scanning: false
@@ -38,6 +39,7 @@ Item {
     property var round: []
     property bool roundComplete: false
     property var documents: ({})
+    property var relayDocuments: new Map()
     property var handoffMain: null
     property double handoffUntil: 0
     readonly property bool authDebug: Qt.application.arguments.indexOf("--oriel-auth-debug") >= 0
@@ -64,6 +66,7 @@ Item {
     property bool clearing: false
 
     // The main-frame channel preserves submissions across document teardown.
+    // A same-origin child may reach it only through the isolated top agent.
     // No vault/backend object is exposed to page content. The native frame scan
     // is authoritative for document identity and capture permission.
     QtObject {
@@ -100,9 +103,14 @@ Item {
     }
     function receiveBridge(ticket, documentId, origin, username, password, submitted) {
         var known = documents[documentId]
-        if ((!known || !known.main) && handoffUntil >= Date.now() && handoffMain && handoffMain.documentId === documentId)
-            known = handoffMain
-        if (!known || !known.main || ticket !== scopeToken || known.origin !== origin || known.top !== origin) {
+        if (!known || !known.main) {
+            if (handoffUntil >= Date.now() && handoffMain && handoffMain.main && handoffMain.documentId === documentId)
+                known = handoffMain
+            else
+                known = relayDocuments.get(documentId)
+        }
+        var child = known && !known.main
+        if (!known || ticket !== scopeToken || known.token !== ticket || known.origin !== origin || known.top !== origin || (child && (!Number.isFinite(known.relayUntil) || known.relayUntil < Date.now()))) {
             trace("bridge-rejected")
             return
         }
@@ -112,7 +120,18 @@ Item {
             username: username,
             password: password,
             submitted: submitted
-        })
+        }, child === true)
+    }
+    function rememberRelayDocument(item) {
+        if (!captureEnabled || item.main || item.origin !== topOrigin || item.top !== topOrigin)
+            return
+        // Retain only a small native-authorized lease, never form data. This
+        // survives the child document disappearing before IPC is delivered.
+        item.relayUntil = Date.now() + 3500
+        relayDocuments.delete(item.documentId)
+        relayDocuments.set(item.documentId, item)
+        if (relayDocuments.size > 24)
+            relayDocuments.delete(relayDocuments.keys().next().value)
     }
     function forgetHandoff() {
         handoffMain = null
@@ -215,7 +234,7 @@ Item {
     }
     function receiveUsername(item, value) {
         var age = Date.now() - value.submitted
-        if (!captureEnabled || !contextAllowed || !scopeToken || !item.main || item.token !== scopeToken || item.top !== topOrigin || item.origin !== topOrigin || currentOrigin() !== topOrigin || pageSurface.tabState.profile_id !== app.state.active_profile || value.origin !== item.origin || value.documentId !== item.documentId || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || !Number.isFinite(value.submitted) || age < 0 || age > 10000 || busy || saving || prompt.visible || (usernameStage && value.submitted <= usernameStage.submitted) || (candidate && value.submitted <= candidate.submitted))
+        if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || !item.main || item.token !== scopeToken || item.top !== topOrigin || item.origin !== topOrigin || currentOrigin() !== topOrigin || pageSurface.tabState.profile_id !== app.state.active_profile || value.origin !== item.origin || value.documentId !== item.documentId || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || !Number.isFinite(value.submitted) || age < 0 || age > 10000 || busy || saving || prompt.visible || (usernameStage && value.submitted <= usernameStage.submitted) || (candidate && value.submitted <= candidate.submitted))
             return
         forgetUsername()
         usernameStage = {
@@ -266,14 +285,9 @@ Item {
         // Renew the 3.5-second renderer lease promptly after a 3-second timeout.
         Qt.callLater(arm)
     }
-    function clear() {
-        if (!initialized || clearing)
-            return
-        clearing = true;
-        ++serial
+    function retireDocuments() {
         cancelScan()
-        scopeToken = ""
-        topOrigin = ""
+        relayDocuments.clear()
         forgetHandoff()
         forgetUsername()
         lastAgentTrace = ""
@@ -298,6 +312,16 @@ Item {
         manualTimeout.stop()
         if (chooser.visible)
             chooser.close()
+    }
+    function clear() {
+        if (!initialized || clearing)
+            return
+        clearing = true;
+        ++serial
+        scopeToken = ""
+        topOrigin = ""
+        pendingRedirectOrigin = ""
+        retireDocuments()
         wipeCandidate()
         formNavigation = false
         fullLoadStarted = false
@@ -325,6 +349,15 @@ Item {
             if (scopeToken)
                 clear()
             return
+        }
+        if (pendingRedirectOrigin) {
+            if (origin !== pendingRedirectOrigin) {
+                if (origin !== topOrigin)
+                    clear()
+                return
+            }
+            if (!commitRedirect(origin))
+                return
         }
         if (scopeToken && topOrigin !== origin)
             clear()
@@ -398,10 +431,10 @@ Item {
         // A parsed form may be usable while an unrelated resource is loading.
         // Capture scans can renew then; stored credentials still require the
         // completed-page check at every native fill boundary.
-        return contextAllowed && !!scopeToken && !!view && (captureOnly || !view.loading) && currentOrigin() === topOrigin && item.top === topOrigin && item.origin === frameOrigin(item.frame) && item.token === scopeToken
+        return !pendingRedirectOrigin && contextAllowed && !!scopeToken && !!view && (captureOnly || !view.loading) && currentOrigin() === topOrigin && item.top === topOrigin && item.origin === frameOrigin(item.frame) && item.token === scopeToken
     }
     function scan() {
-        if (!contextAllowed || !scopeToken || scanning || !view || prompt.visible)
+        if (pendingRedirectOrigin || !contextAllowed || !scopeToken || scanning || !view || prompt.visible)
             return
         var collection = collectFrames()
         if (!collection.frames.length)
@@ -449,6 +482,7 @@ Item {
                 item.login = result.login
                 item.state = result.state
                 offer.documents[item.documentId] = item
+                offer.rememberRelayDocument(item)
                 if (item.main && offer.mainScanFailed) {
                     offer.mainScanFailed = false
                     offer.trace("main-scan-recovered")
@@ -503,6 +537,11 @@ Item {
         scanning = false
         var found = round.slice()
         round = []
+        var now = Date.now()
+        for (var entry of relayDocuments) {
+            if (entry[1].relayUntil < now)
+                relayDocuments.delete(entry[0])
+        }
         // Retain only live documents, except the submitted identity itself
         // (its candidate holds the origin, not a dereferenced stale frame).
         var next = ({}), nextAccounts = ({})
@@ -537,9 +576,9 @@ Item {
             }
         }
     }
-    function receive(item, value) {
+    function receive(item, value, teardownAuthorized) {
         var age = Date.now() - value.submitted
-        if (!captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
+        if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && teardownAuthorized !== true && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
             trace("candidate-rejected")
             return
         }
@@ -556,6 +595,7 @@ Item {
         candidate = {
             origin: item.origin,
             top: topOrigin,
+            completionTop: topOrigin,
             documentId: item.documentId,
             main: item.main,
             username: value.username,
@@ -577,20 +617,64 @@ Item {
         choice = null
         trace("candidate-accepted")
     }
+    function candidateContextMatches() {
+        return !!candidate && captureEnabled && contextAllowed && candidate.expires > Date.now() && candidate.profile === app.state.active_profile && candidate.profile === pageSurface.tabState.profile_id && candidate.container === pageSurface.tabState.container_id && candidate.tab === pageSurface.tabId
+    }
     function matches() {
-        return !!candidate && captureEnabled && contextAllowed && candidate.expires > Date.now() && candidate.profile === app.state.active_profile && candidate.profile === pageSurface.tabState.profile_id && candidate.container === pageSurface.tabState.container_id && candidate.tab === pageSurface.tabId && candidate.top === currentOrigin()
+        return candidateContextMatches() && !pendingRedirectOrigin && !!scopeToken && candidate.completionTop === topOrigin && topOrigin === currentOrigin()
+    }
+    function commitRedirect(origin) {
+        if (!candidateContextMatches()) {
+            clear()
+            return false
+        }
+        // A provisional URL change may precede the new native main frame.
+        // Neither old document authority nor its username hint crosses origins.
+        if (!pendingRedirectOrigin || origin !== pendingRedirectOrigin || frameOrigin(view.mainFrame) !== origin)
+            return false
+        topOrigin = origin
+        candidate.completionTop = origin
+        scopeToken = pageSurface.tabId + ":" + (++serial) + ":" + Date.now()
+        pendingRedirectOrigin = ""
+        trace("redirect-committed")
+        return true
     }
     function beforeNavigation(request) {
         if (!request.isMainFrame)
             return
+        relayDocuments.clear()
         if (manualFillRequest)
             finishManualFill(false, false)
         var next = app.originForUrl(request.url.toString())
-        if (!scopeToken || !contextAllowed || next !== topOrigin || prompt.visible) {
+        if (!scopeToken || !contextAllowed || prompt.visible) {
             clear()
             return
         }
         var type = request.navigationType
+        if (pendingRedirectOrigin || next !== topOrigin) {
+            // Federation can complete through a redirect or a native form.
+            // Qt's hasFormData means IsFormSubmission, including GET; it does
+            // not expose the HTTP method. Only an already accepted main-frame
+            // credential is retained with its original origin and expiry.
+            // No protocol tokens are inspected or credentials sent onward.
+            var formSubmission = request.hasFormData === true && (type === WebEngineNavigationRequest.FormSubmittedNavigation || type === WebEngineNavigationRequest.OtherNavigation)
+            var completion = type === WebEngineNavigationRequest.RedirectNavigation || formSubmission
+            var current = currentOrigin()
+            if (!completion || !next.startsWith("https://") || !candidateContextMatches() || !candidate.main || candidate.origin !== candidate.top || candidate.completionTop !== topOrigin || !formNavigation || busy || saving || (current !== topOrigin && current !== pendingRedirectOrigin && current !== next)) {
+                clear()
+                return
+            }
+            if (!pendingRedirectOrigin) {
+                ++serial
+                retireDocuments()
+            }
+            pendingRedirectOrigin = next
+            successfulLoad = false
+            positiveSince = 0
+            positiveProbes = 0
+            trace("redirect-pending")
+            return
+        }
         // Retain a same-origin form submission during native navigation, but
         // never mistake ordinary link/back/reload/typed navigation for login.
         if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true || ((formNavigation || handoffMain) && type === WebEngineNavigationRequest.RedirectNavigation) || (((candidate && Date.now() - candidate.submitted < 10000) || (usernameStageMatches() && Date.now() - usernameStage.submitted < 10000)) && type === WebEngineNavigationRequest.OtherNavigation)) {
@@ -614,7 +698,12 @@ Item {
     function urlChanged() {
         if (manualFillRequest && !manualFillMatches())
             finishManualFill(false, false)
-        if (scopeToken && currentOrigin() !== topOrigin)
+        var origin = currentOrigin()
+        if (pendingRedirectOrigin && origin === pendingRedirectOrigin) {
+            commitRedirect(origin)
+            return
+        }
+        if (scopeToken && origin !== topOrigin)
             clear()
     }
     function loadingStarted() {
@@ -654,6 +743,8 @@ Item {
         Qt.callLater(arm)
     }
     function checkSuccess(found, complete) {
+        if (pendingRedirectOrigin)
+            return
         if (!matches()) {
             clear()
             return
@@ -666,7 +757,7 @@ Item {
             return d.documentId === candidate.documentId
         })
         var matching = found.filter(function (d) {
-            return d.origin === candidate.origin
+            return d.origin === candidate.origin || (candidate.main && d.origin === candidate.completionTop)
         })
         // A live password/OTP/validation error blocks the offer. If an iframe
         // has detached, require a complete scan of the current native tree.
@@ -678,7 +769,7 @@ Item {
             // A successful main-document transition must have a verified new
             // main-frame result, but unrelated frame failures cannot veto it.
             var main = matching.find(function (d) {
-                return d.main
+                return d.main && d.origin === candidate.completionTop
             })
             positive = successfulLoad && !!main && main.state === "gone" && matching.every(function (d) {
                 return d.state === "gone"
@@ -729,13 +820,22 @@ Item {
                 prompt.open()
             return
         }
+        if (!candidate.username.trim()) {
+            // The page supplied a password, not a reliable account identity.
+            // Resolve it in native UI before inspecting or writing the vault.
+            classification = "identity"
+            trace("identity-required")
+            if (!prompt.visible)
+                prompt.open()
+            return
+        }
         busy = true
         classification = "checking"
         trace("vault-inspect")
         var ticket = serial
         app.vaultCall("frame_login_inspect", {
             tab_id: candidate.tab,
-            top_origin: candidate.top,
+            top_origin: candidate.completionTop,
             record: record()
         }, function (result) {
             if (ticket !== offer.serial || !offer.matches())
@@ -770,6 +870,18 @@ Item {
                 prompt.open()
         })
     }
+    function resolveIdentity() {
+        if (!matches()) {
+            clear()
+            return
+        }
+        if (classification !== "identity" || busy || !vaultUnlocked || !identityInput.text.trim() || identityInput.text.length > 512)
+            return
+        candidate.username = identityInput.text
+        identityInput.text = ""
+        message = ""
+        classify()
+    }
     function unlock() {
         if (!matches() || busy || !vaultExists || !master.text)
             return
@@ -801,7 +913,7 @@ Item {
         saving = true
         app.vaultCall("frame_login_save", {
             tab_id: candidate.tab,
-            top_origin: candidate.top,
+            top_origin: candidate.completionTop,
             record: record(),
             kind: classification,
             revision: revision
@@ -1448,13 +1560,36 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: offer.candidate ? offer.candidate.username : ""
+                        visible: offer.classification !== "identity"
+                        text: offer.classification !== "identity" && offer.candidate ? offer.candidate.username : ""
                         color: offer.app.theme.ink
                         font.pixelSize: 13 * offer.app.uiScale
                         textFormat: Text.PlainText
                         wrapMode: Text.WrapAnywhere
                     }
+                    OrielField {
+                        id: identityInput
+                        objectName: "orielLoginIdentityInput"
+                        motionTheme: offer.app.theme
+                        Layout.fillWidth: true
+                        visible: offer.classification === "identity"
+                        enabled: !offer.busy
+                        maximumLength: 512
+                        placeholderText: qsTranslate("OrielUI", "Login lub e-mail")
+                        Accessible.name: placeholderText
+                        onVisibleChanged: if (!visible)
+                            text = ""
+                        onAccepted: offer.resolveIdentity()
+                    }
                 }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: offer.classification === "identity"
+                text: qsTranslate("OrielUI", "Podaj login konta, dla którego zapisać hasło.")
+                color: offer.app.theme.muted
+                font.pixelSize: 12 * offer.app.uiScale
+                wrapMode: Text.WordWrap
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -1538,6 +1673,16 @@ Item {
                     text: qsTranslate("OrielUI", "Odblokuj")
                     enabled: !offer.busy && !!master.text
                     onClicked: offer.unlock()
+                }
+                OrielAction {
+                    motionTheme: offer.app.theme
+                    Layout.fillWidth: true
+                    primary: true
+                    objectName: "orielConfirmLoginIdentity"
+                    visible: offer.classification === "identity"
+                    text: qsTranslate("OrielUI", "Potwierdź login")
+                    enabled: !offer.busy && offer.vaultUnlocked && !!identityInput.text.trim()
+                    onClicked: offer.resolveIdentity()
                 }
                 OrielAction {
                     motionTheme: offer.app.theme

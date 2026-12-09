@@ -51,6 +51,19 @@ Readable account identity and writable username inputs are separate: a readonly
 or scrolled-out username can identify a submitted login, but a different stored
 account must never fill its password into that form.
 
+OTP metadata uses one bounded classifier at target selection, capture, fill
+revalidation and completion monitoring. Masking a security/one-time/recovery
+code as `type=password` does not make it a reusable password. A separate
+capture-only target supports explicit `autocomplete=new-password`: one new
+field, or two equal, trusted-edited confirmation fields, with at most one
+explicit current-password field. It captures the new value and never fills
+stored credentials into new/confirmation fields. Hidden identity values are
+not trusted. Capture may retain an unambiguous, trusted-edited password without
+an account identity. After completion evidence, the native prompt requires the
+user to enter and confirm the account before any vault inspection; saving still
+requires a separate action. New-password forms never inherit a staged username.
+Automatic and manual filling keep their existing ambiguity checks.
+
 The renderer receives a short native activation lease. Capture starts after the
 DOM is parsed, even if an auxiliary frame is still loading; stored credentials
 are not requested or filled until loading has finished. Trusted submissions
@@ -59,6 +72,29 @@ scan. A bounded, same-origin main-document handoff supports POST redirects and
 identifier-first login. A save offer still requires the login form/error/OTP
 checks to pass and the user to confirm in native UI. This is a conservative
 heuristic, not a server-authentication oracle.
+
+A same-origin child can synchronously relay its submission to the isolated top
+agent and its existing channel, before child navigation or removal. Normal SOP
+enforces access; page-world scripts cannot see this function. Native acceptance
+requires the exact previously scanned document, scope and origin under a
+3.5-second lease. At most 24 document records and one renderer-side submission
+awaiting channel startup are retained, with a ten-second submission limit.
+The existing scan and lease expiry perform cleanup; no extra polling is added.
+Capture also works through a foreign-origin intermediate ancestor when the
+submitting child and top document share an origin. Autofill's ancestor-chain
+restriction is unchanged.
+
+An already accepted main-document submission can continue through native HTTPS
+redirects and form submissions across origins (including mixed OIDC/SAML broker
+flows). Qt's `hasFormData` denotes form submission, including GET, rather than
+proving an HTTP method; password capture still rejects GET and foreign-origin
+password actions. The original credential origin, identity and 120-second
+expiry remain fixed. A separate completion origin binds native inspection and
+save to the current tab. Each hop retires document leases, scans, fill replies
+and username hints. The destination must commit a verified native main frame,
+finish loading and pass the existing stable form/error/OTP checks. Link, typed,
+back, reload and unclassified navigation clear the offer. An absent candidate
+cannot be reconstructed from a late source callback after crossing origins.
 
 Native QML and Rust independently validate the active profile, tab, container
 and HTTPS origin. Document nonce, form identity, scope token, vault epoch and
@@ -81,6 +117,22 @@ snapshotted on every state notification because its PIN/account/failure
 properties are declared `CONSTANT`, including repeated PIN states. Navigation
 or replacement of the requesting view cancels the bound request.
 
+`ClientCertificateDialog.qml` handles Qt's native TLS client identity request.
+It shows the exact requesting HTTPS host/port and offered certificate metadata;
+selection requires an explicit user action in the bound tab/profile/container.
+Cancellation or context loss continues without an identity. Private keys stay
+with Qt's system/provider integration and never enter QML, the page or the vault.
+The native fixture verifies an actual client-authenticated TLS connection with
+an ephemeral in-memory certificate, cancellation and tab switching. Physical
+smartcards, vendor middleware and macOS certificate providers require separate
+device testing.
+
+Script-close requests only close child tabs recorded by Main's accepted,
+user-initiated new-window path. The exact surface/view and profile/container/
+private tuple must still match. Ordinary and restored tabs cannot gain this
+authority. Closing an active child restores its surviving opener in the same
+workspace; no credential state is transferred between tabs.
+
 `WebAuthCapabilities.js` runs at document creation in the page world, including
 subframes. It corrects Chromium's inherited Chrome capability advertisements:
 conditional mediation, and existing `conditionalGet`/`hybridTransport` flags,
@@ -91,10 +143,13 @@ This compatibility guard does not implement the missing authentication paths.
 
 ### Known engine and verification boundaries
 
-- Qt WebChannel transports messages from the primary main frame only. A complete
-  iframe POST navigation can destroy its captured submission before the next
-  native scan. The native regression records this as an expected failure; no
-  credential-bearing DOM or `postMessage` transport is used as a workaround.
+- Qt WebChannel transports messages from the primary main frame only. The
+  isolated same-origin relay repairs child POST navigation and removal; its
+  native regression now must pass. A foreign-origin child that disappears
+  before a native scan still lacks this transport. Main-document navigation
+  retires child relay authority, so an iframe targeting `_top` is not guaranteed
+  to deliver a queued submission. Neither credential-bearing DOM/`postMessage`
+  nor CSP-bypassing custom network routes are used to bridge these gaps.
 - Stock Qt's WebAuthn integration is not a complete macOS passkey provider.
   Its native delegate does not configure Touch ID or expose the transport and
   account-preselection flow needed for all discoverable/phone-authentication
@@ -112,15 +167,25 @@ This compatibility guard does not implement the missing authentication paths.
   [WebAuthn delegate](https://github.com/qt/qtwebengine/blob/6.140/src/core/authenticator_request_client_delegate_qt.cpp)
   and Chromium's
   [default platform delegate](https://github.com/qt/qtwebengine-chromium/blob/14793d9e645e40a96c789d5dd73784a019c2b761/chromium/content/public/browser/web_authentication_delegate.cc).
+  Apple's current request process requires an organization Developer account
+  and approval of the managed capability; a local ad hoc signature cannot grant it.
+- Closed shadow roots and username handoff across origins remain outside this
+  DOM capture path. Password-only/reset capture can instead request explicit
+  account identity in native UI; blank-username vault records are not created.
+  HTTP/proxy
+  authentication uses Qt's separate native dialog and is not stored by the HTML
+  password agent. A provider window that closes before the native save offer
+  completes does not transfer its pending password to the opener.
 - New authentication UI messages have Polish and English text. Other existing
   locale catalogs preserve their translations and use explicit English
-  fallbacks for these newly introduced messages.
+  fallbacks for these newly introduced messages. The two native identity-entry
+  messages are translated in all 59 catalogs.
 
 ## Verification
 
 Run `python3 scripts/ui_localization.py`, `python3 -m unittest discover -s scripts -p 'test_*.py'`,
 `node scripts/test_ui_text.js`, `node scripts/test_snapshot_policy.js`, and
-`node --test scripts/test_password_agent.js scripts/test_login_offer.js scripts/test_login_accounts.js scripts/test_manual_fill.js scripts/test_vault_startup.js scripts/test_webauth_dialog.js scripts/test_webauth_capabilities.js`
+`node --test scripts/test_password_agent.js scripts/test_login_offer.js scripts/test_identity_offer.js scripts/test_login_accounts.js scripts/test_manual_fill.js scripts/test_vault_startup.js scripts/test_webauth_dialog.js scripts/test_webauth_capabilities.js scripts/test_client_certificate.js scripts/test_window_requests.js`
 (production agent/controller handler tests).
 For the optional real Chromium fixture tests, run
 `python3 scripts/password_agent_browser_test.py` with Playwright and Chromium
@@ -130,6 +195,8 @@ The optional native tests run with PySide6/Qt WebEngine 6.12.1 and OpenSSL:
 
 ```sh
 python3 scripts/password_offer_qt_test.py
+python3 scripts/password_identity_qt_test.py
+python3 scripts/client_certificate_qt_test.py
 python3 scripts/webauthn_qt_test.py
 ```
 
@@ -148,6 +215,7 @@ the optional adapter and run its integration suite:
 ```sh
 cargo build --locked --manifest-path scripts/auth_backend_probe/Cargo.toml
 python3 scripts/password_vault_qt_test.py
+python3 scripts/password_identity_qt_test.py RealVaultIdentityTests.test_native_identity_persists_encrypted_and_survives_restart
 ```
 
 This verifies consent, real inspect/save/update operations, both encrypted disk

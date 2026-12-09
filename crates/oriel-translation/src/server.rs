@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 static ASSETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../assets/translation");
 const MAX_HEADERS: usize = 8192;
+const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
+const BODY_TIMEOUT: Duration = Duration::from_secs(15);
 const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 struct Request<'a> {
@@ -249,18 +251,75 @@ fn write_response(
         response.body.len(),
         CSP
     );
-    stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     stream.write_all(header.as_bytes())?;
     if !head {
-        let deadline = Instant::now() + Duration::from_secs(15);
-        for chunk in response.body.chunks(65536) {
-            if stopping.load(Ordering::Acquire) || Instant::now() >= deadline {
-                break;
-            }
-            stream.write_all(chunk)?;
+        write_body_until(
+            stream,
+            &response.body,
+            stopping,
+            Instant::now() + BODY_TIMEOUT,
+        )?;
+    }
+    Ok(())
+}
+
+fn write_body_until(
+    stream: &mut TcpStream,
+    mut body: &[u8],
+    stopping: &AtomicBool,
+    deadline: Instant,
+) -> std::io::Result<()> {
+    while !body.is_empty() {
+        if stopping.load(Ordering::Acquire) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "translation response stopped",
+            ));
+        }
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "translation response deadline",
+                )
+            })?;
+        // The ordinary transfer keeps its existing timeout. Only a slow transfer
+        // near the total deadline needs another socket-option syscall.
+        if remaining < WRITE_TIMEOUT {
+            stream.set_write_timeout(Some(remaining))?;
+        }
+        match stream.write(&body[..body.len().min(65536)]) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(written) => body = &body[written..],
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         }
     }
     Ok(())
+}
+
+fn serve_connection(
+    stream: &mut TcpStream,
+    host: &str,
+    token: &str,
+    state: &State,
+    stopping: &AtomicBool,
+) -> std::io::Result<()> {
+    // Darwin accepts inherit the listener's nonblocking flag; Linux accepts do
+    // not. This serial handler uses bounded blocking reads/writes on both.
+    stream.set_nonblocking(false)?;
+    let _ = stream.set_nodelay(true);
+    let (response, head) = match read_headers(stream) {
+        Ok(bytes) => match parse_request(&bytes, host) {
+            Ok(request) => (route(state, token, request.path), request.head),
+            Err(status) => (Response::error(status), false),
+        },
+        Err(status) => (Response::error(status), false),
+    };
+    write_response(stream, response, head, stopping)
 }
 
 pub(crate) fn serve(
@@ -276,15 +335,7 @@ pub(crate) fn serve(
                 if !peer.ip().is_loopback() {
                     continue;
                 }
-                let _ = stream.set_nodelay(true);
-                let (response, head) = match read_headers(&mut stream) {
-                    Ok(bytes) => match parse_request(&bytes, &host) {
-                        Ok(request) => (route(&state, &token, request.path), request.head),
-                        Err(status) => (Response::error(status), false),
-                    },
-                    Err(status) => (Response::error(status), false),
-                };
-                let _ = write_response(&mut stream, response, head, &stopping);
+                let _ = serve_connection(&mut stream, &host, &token, &state, &stopping);
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(20))
@@ -297,6 +348,155 @@ pub(crate) fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stream_pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        (server, client)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherited_nonblocking_socket_serves_complete_wasm_under_backpressure() {
+        use std::os::fd::AsRawFd;
+
+        let temporary = tempfile::tempdir().unwrap();
+        let state = State::new(temporary.path().join("models")).unwrap();
+        let (mut server, mut client) = stream_pair();
+        let host = server.local_addr().unwrap().to_string();
+        // Force Darwin's accepted-socket state even when this test runs on Linux.
+        server.set_nonblocking(true).unwrap();
+        let buffer: libc::c_int = 4096;
+        let configured = unsafe {
+            libc::setsockopt(
+                server.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDBUF,
+                std::ptr::from_ref(&buffer).cast(),
+                std::mem::size_of_val(&buffer) as libc::socklen_t,
+            )
+        };
+        assert_eq!(configured, 0, "{}", std::io::Error::last_os_error());
+        client
+            .write_all(
+                format!(
+                    "GET /token/vendor/bergamot/worker/bergamot-translator-worker.wasm HTTP/1.1\r\nHost: {host}\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let worker = std::thread::spawn(move || {
+            serve_connection(&mut server, &host, "token", &state, &AtomicBool::new(false))
+        });
+        let received = (|| -> std::io::Result<_> {
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                client.read_exact(&mut byte)?;
+                headers.push(byte[0]);
+                if headers.len() > MAX_HEADERS {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
+            }
+            // The response has begun. Holding off reads fills the small send
+            // buffer; the former nonblocking writer then closed a partial body.
+            std::thread::sleep(Duration::from_millis(100));
+            let mut body = Vec::new();
+            client.read_to_end(&mut body)?;
+            Ok((headers, body))
+        })();
+        drop(client);
+        worker.join().unwrap().unwrap();
+        let (headers, body) = received.unwrap();
+        let expected = ASSETS
+            .get_file("vendor/bergamot/worker/bergamot-translator-worker.wasm")
+            .unwrap()
+            .contents();
+        let headers = String::from_utf8(headers).unwrap();
+        assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(headers.contains("Content-Type: application/wasm\r\n"));
+        assert!(headers.contains(&format!("Content-Length: {}\r\n", expected.len())));
+        assert_eq!(body.len(), expected.len());
+        assert!(body.as_slice() == expected, "WASM response bytes changed");
+    }
+
+    #[test]
+    fn inherited_nonblocking_socket_waits_for_fragmented_request_headers() {
+        let temporary = tempfile::tempdir().unwrap();
+        let state = State::new(temporary.path().join("models")).unwrap();
+        let (mut server, mut client) = stream_pair();
+        let host = server.local_addr().unwrap().to_string();
+        server.set_nonblocking(true).unwrap();
+        client.write_all(b"HEAD /token/ HTTP/1.1\r\n").unwrap();
+        let worker_host = host.clone();
+        let worker = std::thread::spawn(move || {
+            serve_connection(
+                &mut server,
+                &worker_host,
+                "token",
+                &state,
+                &AtomicBool::new(false),
+            )
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        let received = (|| -> std::io::Result<_> {
+            client.write_all(format!("Host: {host}\r\n\r\n").as_bytes())?;
+            let mut response = Vec::new();
+            client.read_to_end(&mut response)?;
+            Ok(response)
+        })();
+        drop(client);
+        worker.join().unwrap().unwrap();
+        let response = String::from_utf8(received.unwrap()).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(response.ends_with("\r\n\r\n"), "HEAD must not send a body");
+    }
+
+    #[test]
+    fn stopping_a_response_reports_interruption_instead_of_partial_success() {
+        let (mut server, mut client) = stream_pair();
+        let error = write_response(
+            &mut server,
+            Response {
+                status: 200,
+                mime: "application/wasm",
+                body: Cow::Borrowed(b"not sent"),
+            },
+            false,
+            &AtomicBool::new(true),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+        drop(server);
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(response.ends_with("\r\n\r\n"));
+        assert!(!response.contains("not sent"));
+    }
+
+    #[test]
+    fn expired_body_deadline_reports_timeout_without_writing() {
+        let (mut server, mut client) = stream_pair();
+        let error = write_body_until(
+            &mut server,
+            b"not sent",
+            &AtomicBool::new(false),
+            Instant::now() - Duration::from_secs(1),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        drop(server);
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).unwrap();
+        assert!(response.is_empty());
+    }
 
     fn request(path: &str, extra: &str) -> Vec<u8> {
         format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:43123\r\n{extra}\r\n").into_bytes()

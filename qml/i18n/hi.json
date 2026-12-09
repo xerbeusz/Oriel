@@ -340,6 +340,7 @@
   "Pobrane pliki": "डाउनलोड्स",
   "Pobrany plik": "डाउनलोड फ़ाइल",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "अनुप्रयोग से बाहर होने से पहले भंडार ऑपरेशन समाप्त होने तक प्रतीक्षा करें.",
+  "Podaj login konta, dla którego zapisać hasło.": "इस पासवर्ड के लिए उपयोक्ता नाम दर्ज करें।",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "पूर्वावलोकन पुराना है. छवि को फिर से चुनें.",
   "Podgląd skali  ·  ": "पूर्वावलोकन स्केल करें ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "फलक विभाजक. चौड़ाई बदलने के लिए तीर कुंजियों का प्रयोग करें.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "URL क्षेत्र",
   "Pomniejsz (⌘−)": "ज़ूम आउट (⌘−)",
   "Poprzedni wynik": "पिछला परिणाम",
+  "Potwierdź login": "उपयोक्ता नाम की पुष्टि करें",
   "Powiększ (⌘+)": "ज़ूम इन (⌘+)",
   "Powiększ tekst": "पाठ आकार बढ़ाएँ",
   "Powiększenie": "ज़ूम इन",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "साइन इन करने के लिए प्रमाणपत्र चुनें",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "यह वेबसाइट आपकी पहचान सत्यापित करने के लिए प्रमाणपत्र मांग रही है।",
+  "Wystawca: ": "जारीकर्ता: ",
+  "Ważny do: ": "वैधता समाप्ति: ",
+  "Użyj tego certyfikatu": "यह प्रमाणपत्र इस्तेमाल करें"
 }

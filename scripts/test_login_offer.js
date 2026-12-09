@@ -23,6 +23,8 @@ function setup() {
         candidate: {
             documentId: 'old',
             origin,
+            top: origin,
+            completionTop: origin,
             main: true,
             submitted: now - 5000,
             username: 'fixture',
@@ -41,6 +43,7 @@ function setup() {
         contextAllowed: true,
         scopeToken: 'token',
         topOrigin: origin,
+        pendingRedirectOrigin: '',
         currentOrigin: () => origin,
         pageSurface: { tabState: { profile_id: 'p', container_id: 'c' }, tabId: 'tab' },
         app: { state: { active_profile: 'p' } },
@@ -50,6 +53,7 @@ function setup() {
         manualTimeout: { stop() {} },
         manualFillMatches: () => false,
         handoffMain: null,
+        relayDocuments: new Map(),
         handoffUntil: 0,
         classification: '',
         revision: '',
@@ -80,6 +84,7 @@ function setup() {
         e.candidate = null;
     };
     e.forgetUsername = () => call('forgetUsername', e);
+    e.candidateContextMatches = () => call('candidateContextMatches', e);
     return e;
 }
 const call = (name, e, ...args) => fn(name)(e, args);
@@ -224,10 +229,12 @@ function controller() {
     e.Qt.callLater = (callback) => e.scheduled.push(callback);
     for (const name of [
         'cancelScan',
+        'retireDocuments',
         'finishScan',
         'scanTimedOut',
         'checkSuccess',
         'rememberHandoff',
+        'rememberRelayDocument',
         'forgetHandoff',
         'beforeNavigation',
         'receiveUsername',
@@ -740,4 +747,433 @@ test('an expired handoff cannot be renewed by another redirect', () => {
     call('rememberHandoff', e, true);
     assert.equal(e.handoffMain, null);
     assert.equal(e.handoffUntil, 0);
+});
+
+const destination = 'https://portal.test';
+function redirectController() {
+    const e = inspectionController();
+    Object.assign(e, {
+        clearing: false,
+        fillSerial: 2,
+        fillTimeout: { stop() {} },
+        master: { text: '' },
+        scans: 0,
+        disarmed: 0,
+        events: []
+    });
+    e.view.url = origin + '/session';
+    e.view.mainFrame = {
+        isValid: true,
+        url: e.view.url,
+        runJavaScript(script) {
+            assert.equal(script, 'globalThis.__orielPasswordAgent?.disarm()');
+            ++e.disarmed;
+        }
+    };
+    e.configuredView = e.view;
+    e.documents = { old: { ...item, frame: e.view.mainFrame } };
+    e.accounts = { old: { accounts: ['synthetic'] } };
+    e.expiry.stop = () => {};
+    e.prompt.close = () => (e.prompt.visible = false);
+    e.currentOrigin = () => call('currentOrigin', e);
+    e.frameOrigin = (frame) => call('frameOrigin', e, frame);
+    e.trace = (code) => e.events.push(code);
+    e.scan = () => ++e.scans;
+    e.clear = () => {
+        e.cleared = true;
+        call('clear', e);
+    };
+    for (const name of ['arm', 'commitRedirect', 'urlChanged', 'loadingSucceeded'])
+        e[name] = (...args) => call(name, e, ...args);
+    return e;
+}
+function redirect(e, url = destination) {
+    e.beforeNavigation({ ...navigation(e, 'RedirectNavigation'), url });
+}
+function formCompletion(e, url = destination, type = 'FormSubmittedNavigation') {
+    e.beforeNavigation({ ...navigation(e, type), url, hasFormData: true });
+}
+function commit(e, url = destination) {
+    e.view.url = url + '/done';
+    e.view.mainFrame = { isValid: true, url: e.view.url };
+    e.urlChanged();
+    e.loadingSucceeded({ isErrorPage: false, errorCode: 0 });
+}
+test('HTTPS redirect preserves the submitted origin and fixed lifetime while retiring document authority', () => {
+    const e = redirectController();
+    const accepted = e.candidate;
+    accepted.submitted = Date.now() - 30000; // Slow MFA may outlast transport delivery's ten seconds.
+    const expires = accepted.expires;
+    const oldScan = e.scanSerial, oldFill = e.fillSerial;
+    const staged = { username: 'staged' };
+    e.usernameStage = staged;
+    redirect(e);
+    assert.equal(e.candidate, accepted);
+    assert.equal(e.pendingRedirectOrigin, destination);
+    assert.equal(e.matches(), false);
+    assert.equal(e.topOrigin, origin);
+    assert.equal(e.candidate.origin, origin);
+    assert.equal(e.candidate.top, origin);
+    assert.equal(e.candidate.expires, expires);
+    assert.equal(e.usernameStage, null);
+    assert.equal(staged.username, '');
+    assert.deepEqual(e.accounts, {});
+    assert.deepEqual(e.documents, {});
+    assert.ok(e.scanSerial > oldScan && e.fillSerial > oldFill);
+    assert.equal(e.disarmed, 1);
+    e.arm(); // Native navigation has not committed; do not re-arm the old document.
+    assert.equal(e.scans, 0);
+    commit(e);
+    assert.equal(e.candidate.completionTop, destination);
+    assert.equal(e.candidate.origin, origin);
+    assert.equal(e.candidate.top, origin);
+    assert.equal(e.candidate.expires, expires);
+    assert.equal(e.matches(), true);
+    assert.notEqual(e.scopeToken, 'token');
+});
+test('native form completion retains only the original accepted HTTPS credential', () => {
+    for (const type of ['FormSubmittedNavigation', 'OtherNavigation']) {
+        const e = redirectController(), accepted = e.candidate;
+        const expires = accepted.expires;
+        formCompletion(e, destination, type);
+        assert.equal(e.candidate, accepted, type);
+        assert.equal(e.pendingRedirectOrigin, destination);
+        assert.equal(e.topOrigin, origin);
+        assert.equal(e.matches(), false);
+        assert.deepEqual(e.documents, {});
+        assert.deepEqual(e.accounts, {});
+        assert.equal(e.disarmed, 1);
+        commit(e);
+        assert.equal(e.matches(), true);
+        assert.equal(e.candidate.completionTop, destination);
+        assert.equal(e.candidate.origin, origin);
+        assert.equal(e.candidate.top, origin);
+        assert.equal(e.candidate.password, 'old-fixture');
+        assert.equal(e.candidate.expires, expires);
+        assert.equal(e.positiveProbes, 0);
+    }
+});
+test('mixed form and redirect completion chains preserve one fixed credential lifetime', () => {
+    const e = redirectController(), accepted = e.candidate;
+    const expires = accepted.expires;
+    formCompletion(e);
+    redirect(e, 'https://broker.test');
+    commit(e, 'https://broker.test');
+    formCompletion(e, destination);
+    assert.equal(e.pendingRedirectOrigin, destination);
+    assert.equal(e.matches(), false);
+    commit(e);
+    assert.equal(e.matches(), true);
+    assert.equal(e.candidate, accepted);
+    assert.equal(e.candidate.completionTop, destination);
+    assert.equal(e.candidate.origin, origin);
+    assert.equal(e.candidate.expires, expires);
+});
+test('redirect inspection and confirmed save use destination context but original credential identity', () => {
+    const e = redirectController(), calls = [], accepted = e.candidate;
+    redirect(e);
+    commit(e);
+    e.app.toast = () => {};
+    e.qsTranslate = (_, text) => text;
+    e.app.vaultCall = (action, payload, callback) => {
+        calls.push({ action, payload });
+        callback({ ok: true, kind: 'new', revision: 'current' });
+    };
+    call('classify', e);
+    assert.equal(e.prompt.visible, true);
+    call('save', e);
+    assert.deepEqual(calls.map((c) => c.action), ['frame_login_inspect', 'frame_login_save']);
+    for (const { payload } of calls) {
+        assert.equal(payload.top_origin, destination);
+        assert.equal(payload.record.origin, origin);
+        assert.equal(payload.record.container_id, 'c');
+        assert.equal(payload.tab_id, 'tab');
+    }
+    assert.equal(e.candidate, null);
+    assert.equal(accepted.password, '');
+});
+test('redirect chains before commit and redirects back to the source retain one unchanged submission', () => {
+    for (const final of ['https://third.test', origin]) {
+        const e = redirectController(), accepted = e.candidate;
+        redirect(e);
+        redirect(e, final);
+        assert.equal(e.cleared, false);
+        assert.equal(e.pendingRedirectOrigin, final);
+        assert.equal(e.disarmed, 1);
+        commit(e, final);
+        assert.equal(e.pendingRedirectOrigin, '');
+        assert.equal(e.matches(), true);
+        assert.equal(e.candidate, accepted);
+        assert.equal(e.candidate.completionTop, final);
+        assert.equal(e.candidate.origin, origin);
+    }
+});
+test('a provisional destination URL cannot re-arm a main frame still at the source', () => {
+    const e = redirectController();
+    redirect(e);
+    e.view.url = destination + '/done';
+    e.urlChanged();
+    e.arm();
+    assert.equal(e.scans, 0);
+    assert.equal(e.matches(), false);
+    assert.equal(e.topOrigin, origin);
+    e.view.mainFrame.url = e.view.url;
+    e.arm();
+    assert.equal(e.scans, 1);
+    assert.equal(e.pendingRedirectOrigin, '');
+    assert.equal(e.topOrigin, destination);
+});
+test('redirect and form completion require an accepted main submission in the original active context', () => {
+    const changes = [
+        (e) => (e.candidate = null),
+        (e) => (e.candidate.main = false),
+        (e) => (e.candidate.top = 'https://embedded.test'),
+        (e) => (e.candidate.expires = Date.now() - 1),
+        (e) => (e.formNavigation = false),
+        (e) => (e.captureEnabled = false),
+        (e) => (e.contextAllowed = false),
+        (e) => (e.pageSurface.tabId = 'other'),
+        (e) => (e.pageSurface.tabState.profile_id = 'other'),
+        (e) => (e.pageSurface.tabState.container_id = 'other'),
+        (e) => (e.busy = true),
+        (e) => (e.prompt.visible = true)
+    ];
+    for (const navigate of [redirect, formCompletion]) {
+        for (const change of changes) {
+            const e = redirectController();
+            change(e);
+            navigate(e);
+            assert.equal(e.cleared, true);
+            assert.equal(e.candidate, null);
+        }
+    }
+});
+test('HTTP and cross-origin navigation without native completion evidence clear credentials', () => {
+    for (const type of ['FormSubmittedNavigation', 'OtherNavigation', 'TypedNavigation',
+        'LinkClickedNavigation', 'BackForwardNavigation', 'ReloadNavigation']) {
+        const e = redirectController(), accepted = e.candidate;
+        e.beforeNavigation({ ...navigation(e, type), url: destination });
+        assert.equal(e.candidate, null, type);
+        assert.equal(accepted.password, '', type);
+    }
+    const e = redirectController();
+    redirect(e, 'http://portal.test');
+    assert.equal(e.candidate, null);
+    const posted = redirectController();
+    formCompletion(posted, 'http://portal.test');
+    assert.equal(posted.candidate, null);
+});
+test('form data cannot turn link, typed, back or reload navigation into login completion', () => {
+    for (const type of ['TypedNavigation', 'LinkClickedNavigation', 'BackForwardNavigation',
+        'ReloadNavigation']) {
+        const e = redirectController(), accepted = e.candidate;
+        formCompletion(e, destination, type);
+        assert.equal(e.candidate, null, type);
+        assert.equal(accepted.password, '', type);
+    }
+});
+test('pending navigation cannot be rebound to a newer username or password submission', () => {
+    const e = redirectController(), accepted = e.candidate;
+    redirect(e);
+    call('receive', e, item, value);
+    e.receiveUsername(item, { ...usernameValue, submitted: now });
+    assert.equal(e.candidate, accepted);
+    assert.equal(e.usernameStage, null);
+    assert.equal(e.pendingRedirectOrigin, destination);
+    commit(e);
+    call('receiveBridge', e, 'token', 'old', origin, 'late-user', 'late-fixture', now);
+    assert.equal(e.candidate, accepted);
+    assert.equal(e.candidate.username, 'fixture');
+});
+test('late source delivery cannot resurrect a submission absent at the cross-origin redirect', () => {
+    const e = redirectController();
+    e.candidate = null;
+    e.handoffMain = item;
+    e.handoffUntil = Date.now() + 10000;
+    redirect(e);
+    call('receiveBridge', e, 'token', 'old', origin, 'fixture', 'late-fixture', now);
+    assert.equal(e.candidate, null);
+    assert.equal(e.handoffMain, null);
+});
+test('destination evidence is required and source or destination login/error remains a veto', () => {
+    const main = { ...freshMain, origin: destination };
+    for (const found of [[], [freshMain], [{ ...main, state: 'unknown' }],
+        [{ ...main, state: 'login' }], [{ ...main, state: 'error' }],
+        [main, { documentId: 'child', origin, state: 'error', main: false }],
+        [main, { documentId: 'child', origin: destination, state: 'login', main: false }]]) {
+        const e = redirectController();
+        redirect(e);
+        commit(e);
+        e.positiveSince = Date.now() - 2000;
+        e.positiveProbes = 2;
+        e.checkSuccess(found, true);
+        assert.equal(e.classified, false);
+    }
+    const e = redirectController();
+    redirect(e);
+    commit(e);
+    e.checkSuccess([main], true);
+    assert.equal(e.classified, false);
+    e.positiveSince = Date.now() - 2000;
+    e.checkSuccess([main], true);
+    assert.equal(e.classified, false);
+    e.checkSuccess([main], true);
+    assert.equal(e.classified, true);
+});
+test('a pending redirect invalidates old scan callbacks before a new scope is armed', () => {
+    const e = redirectController();
+    let reply;
+    const old = { ...item, frame: {
+        runJavaScript(script, world, callback) { if (callback) reply = callback; }
+    } };
+    e.outstanding = 1;
+    call('dispatchScan', e, old, e.scanSerial, e.scopeToken);
+    redirect(e);
+    reply(JSON.stringify({ documentId: 'stale', origin, state: 'gone' }));
+    assert.deepEqual(e.documents, {});
+    assert.deepEqual(e.round, []);
+    assert.equal(e.scanning, false);
+    assert.equal(e.classified, false);
+});
+
+function relayController() {
+    const e = controller();
+    e.candidate = null;
+    e.clock = now;
+    e.Date = { now: () => e.clock };
+    e.frameOrigin = (frame) => frame?.isValid ? origin : '';
+    return e;
+}
+function relayDocument(documentId = 'verified-child', overrides = {}) {
+    return {
+        ...item, documentId, main: false, autoAllowed: false,
+        frame: { isValid: true }, ...overrides
+    };
+}
+function deliverRelay(e, documentId = 'verified-child', overrides = {}) {
+    const v = { ticket: 'token', documentId, origin, username: 'fixture',
+        password: 'relayed-fixture', submitted: e.clock, ...overrides };
+    call('receiveBridge', e, v.ticket, v.documentId, v.origin, v.username, v.password, v.submitted);
+}
+test('a remembered same-origin child may finish delivery after its live frame disappears', () => {
+    const e = relayController(), child = relayDocument();
+    e.rememberRelayDocument(child);
+    child.frame.isValid = false;
+    // Ordinary scan delivery cannot bypass a missing native frame.
+    call('receive', e, child, { ...value, documentId: child.documentId });
+    assert.equal(e.candidate, null);
+    deliverRelay(e);
+    assert.equal(e.candidate.documentId, child.documentId);
+    assert.equal(e.candidate.main, false);
+    assert.equal(e.candidate.origin, origin);
+    assert.equal(e.candidate.top, origin);
+    assert.equal(e.candidate.password, 'relayed-fixture');
+    assert.equal(child.autoAllowed, false, 'capture must not grant ancestor-chain autofill permission');
+});
+test('an unremembered child cannot obtain teardown authority from the live documents map', () => {
+    const e = relayController(), child = relayDocument();
+    e.documents[child.documentId] = child;
+    deliverRelay(e);
+    assert.equal(e.candidate, null);
+    deliverRelay(e, 'unknown-child');
+    assert.equal(e.candidate, null);
+});
+test('child relay rejects wrong scopes, origins, expiry and changed native context', () => {
+    for (const mutate of [
+        (e, child) => { child.token = 'wrong'; },
+        (e, child) => { child.origin = 'https://foreign.test'; },
+        (e, child) => { child.top = 'https://foreign.test'; },
+        (e, child) => { child.relayUntil = e.clock - 1; },
+        (e, child) => { child.relayUntil = undefined; },
+        (e, child) => { child.relayUntil = NaN; },
+        (e, child) => { child.relayUntil = Infinity; },
+        (e) => { e.scopeToken = 'new-scope'; },
+        (e) => { e.currentOrigin = () => 'https://foreign.test'; },
+        (e) => { e.captureEnabled = false; },
+        (e) => { e.contextAllowed = false; },
+        (e) => { e.pendingRedirectOrigin = 'https://foreign.test'; }
+    ]) {
+        const e = relayController(), child = relayDocument();
+        e.rememberRelayDocument(child);
+        mutate(e, child);
+        deliverRelay(e);
+        assert.equal(e.candidate, null);
+    }
+    for (const invalid of [
+        { ticket: 'wrong' }, { origin: 'https://foreign.test' },
+        { submitted: now - 10001 }, { submitted: now + 1 },
+        { password: '' }
+    ]) {
+        const e = relayController();
+        e.rememberRelayDocument(relayDocument());
+        deliverRelay(e, 'verified-child', invalid);
+        assert.equal(e.candidate, null);
+    }
+});
+test('relay authority is recorded only for capture-enabled children of the current top origin', () => {
+    for (const overrides of [
+        { main: true }, { origin: 'https://foreign.test' }, { top: 'https://foreign.test' }
+    ]) {
+        const e = relayController();
+        e.rememberRelayDocument(relayDocument('rejected', overrides));
+        assert.equal(e.relayDocuments.size, 0);
+    }
+    const e = relayController();
+    e.captureEnabled = false;
+    e.rememberRelayDocument(relayDocument());
+    assert.equal(e.relayDocuments.size, 0);
+});
+test('native scan verification precedes every remembered child lease', () => {
+    for (const mode of ['valid', 'wrong-origin', 'changed-native-frame', 'stale-callback']) {
+        const e = relayController(), child = relayDocument();
+        let reply;
+        child.frame.runJavaScript = (_script, _world, callback) => { reply = callback; };
+        e.outstanding = 1;
+        call('dispatchScan', e, child, e.scanSerial, e.scopeToken);
+        assert.equal(e.relayDocuments.size, 0);
+        if (mode === 'changed-native-frame') e.stillCurrent = () => false;
+        if (mode === 'stale-callback') ++e.scanSerial;
+        reply(JSON.stringify({ documentId: child.documentId,
+            origin: mode === 'wrong-origin' ? 'https://foreign.test' : origin, state: 'gone' }));
+        assert.equal(e.relayDocuments.size, mode === 'valid' ? 1 : 0, mode);
+    }
+});
+test('relay metadata remains bounded, refreshes the latest lease and expires on scanning', () => {
+    const e = relayController();
+    for (let i = 0; i < 30; ++i) e.rememberRelayDocument(relayDocument('child-' + i));
+    assert.equal(e.relayDocuments.size, 24);
+    assert.equal(e.relayDocuments.has('child-5'), false);
+    assert.equal(e.relayDocuments.has('child-6'), true);
+    ++e.clock;
+    e.rememberRelayDocument(relayDocument('child-6'));
+    e.rememberRelayDocument(relayDocument('child-30'));
+    assert.equal(e.relayDocuments.size, 24);
+    assert.equal(e.relayDocuments.has('child-6'), true);
+    assert.equal(e.relayDocuments.has('child-7'), false);
+    assert.equal(e.relayDocuments.get('child-6').relayUntil, e.clock + 3500);
+    e.clock += 3501;
+    e.finishScan();
+    assert.equal(e.relayDocuments.size, 0);
+});
+test('main navigation retires child relay authority but child navigation keeps its brief handoff', () => {
+    const e = relayController();
+    e.rememberRelayDocument(relayDocument());
+    e.beforeNavigation({ ...navigation(e, 'FormSubmittedNavigation'), isMainFrame: false });
+    assert.equal(e.relayDocuments.size, 1);
+    e.beforeNavigation(navigation(e, 'FormSubmittedNavigation'));
+    assert.equal(e.relayDocuments.size, 0);
+    deliverRelay(e);
+    assert.equal(e.candidate, null);
+});
+test('context clear wipes all child relay leases and rejects queued delivery', () => {
+    const e = relayController();
+    e.rememberRelayDocument(relayDocument());
+    Object.assign(e, { initialized: true, clearing: false, serial: 1,
+        fillSerial: 0, fillTimeout: { stop() {} }, master: { text: '' } });
+    e.expiry.stop = () => {};
+    call('clear', e);
+    assert.equal(e.relayDocuments.size, 0);
+    assert.equal(e.scopeToken, '');
+    deliverRelay(e);
+    assert.equal(e.candidate, null);
 });

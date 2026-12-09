@@ -323,6 +323,30 @@ function assertCandidate(result) {
     assert.equal(result.candidate?.password, password);
     assert.equal(result.candidate?.origin, origin);
 }
+function assertUnresolvedCandidate(result, expectedPassword = password) {
+    assert.equal(result.candidate?.username, '');
+    assert.equal(result.candidate?.password, expectedPassword);
+    assert.equal(result.candidate?.origin, origin);
+}
+function newPasswordFixture(confirmation = true, current = false, formAttrs = { method: 'post' }) {
+    const extra = [];
+    if (confirmation)
+        extra.push({ id: 'confirm', type: 'password', autocomplete: 'new-password' });
+    if (current)
+        extra.push({ id: 'current', type: 'password', autocomplete: 'current-password' });
+    const f = fixture(formAttrs, { autocomplete: 'username' }, extra);
+    f.p.attributes.autocomplete = 'new-password';
+    f.button.textContent = current ? 'Change password' : 'Create account';
+    f.confirmation = confirmation ? f.others[0] : null;
+    f.currentPassword = current ? f.others[f.others.length - 1] : null;
+    f.typeNewPassword = () => {
+        f.type(f.u, username);
+        if (f.currentPassword) f.type(f.currentPassword, 'old-fixture-password');
+        f.type(f.p, password);
+        if (f.confirmation) f.type(f.confirmation, password);
+    };
+    return f;
+}
 test('safe POST: capture once and detect removed login form', () => {
     const f = fixture();
     assert.equal(f.scan().login.kind, 'password');
@@ -363,6 +387,56 @@ test('explicit GET and foreign POST: rejected even when cancelled', () => {
         assert.equal(f.scan().candidate, null);
     }
 });
+test('a same-origin POST targeting _top captures a username-first login in the top document', () => {
+    const f = fixture({ method: 'post', target: '_top' });
+    f.p.remove();
+    f.scan(true, false);
+    f.type(f.u, username);
+    f.emit('click', f.button);
+    assert.equal(f.scan(true, false).usernameStep?.username, username);
+    f.u.remove();
+    f.p.isConnected = true;
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assertCandidate(f.scan(true, false));
+});
+test('the submitter target override determines whether a POST stays in the current document', () => {
+    for (const [formTarget, buttonTarget, main, allowed] of [
+        ['_blank', '_top', true, true],
+        ['_self', '_blank', true, false],
+        ['_self', 'other-frame', true, false],
+        ['_top', '_self', false, true],
+        ['_self', '_top', false, false]
+    ]) {
+        const f = fixture({ method: 'post', target: formTarget });
+        f.button.attributes.formtarget = buttonTarget;
+        if (!main) f.window.top = {};
+        f.scan();
+        f.enter();
+        f.emit('click', f.button);
+        const result = f.scan();
+        if (allowed) assertCandidate(result);
+        else assert.equal(result.candidate, null);
+    }
+});
+test('top-document target support keeps unsafe destinations, methods and frame escapes rejected', () => {
+    for (const [attrs, main] of [
+        [{ method: 'post', target: '_top', action: 'https://foreign.test/' }, true],
+        [{ method: 'get', target: '_top' }, true],
+        [{ method: 'post', target: '_top' }, false],
+        [{ method: 'post', target: '_blank' }, true],
+        [{ method: 'post', target: 'other-frame' }, true]
+    ]) {
+        const f = fixture(attrs);
+        if (!main) f.window.top = {};
+        f.scan();
+        f.enter();
+        f.emit('click', f.button);
+        f.emit('submit', f.form, { submitter: f.button, defaultPrevented: true });
+        f.flush();
+        assert.equal(f.scan().candidate, null);
+    }
+});
 test('foreign submitter action override rejected', () => {
     const f = fixture();
     f.button.attributes.formaction = 'https://foreign.test/';
@@ -389,13 +463,430 @@ test('duplicate explicit username fields fail closed', () => {
     ]);
     assert.equal(f.scan().login, null);
 });
-test('new-password field is not considered a login', () => {
+test('new-password field is never an automatic or explicit fill target', () => {
     const f = fixture();
+    const earlier = f.scan();
     f.p.attributes.autocomplete = 'new-password';
+    assert.equal(f.fill(earlier).ok, false);
+    assert.equal(f.fill(earlier, { automatic: false }).ok, false);
+    assert.equal(f.p.value, '');
     assert.equal(f.scan().login, null);
+});
+test('explicit new-password registration and reset capture one field or matching confirmation', () => {
+    for (const confirmation of [false, true]) {
+        for (const action of ['Create account', 'Sign up', 'Register', 'Reset password', 'Save']) {
+            const f = newPasswordFixture(confirmation);
+            f.button.textContent = action;
+            assert.equal(f.scan().login, null);
+            f.typeNewPassword();
+            f.emit('click', f.button);
+            assertCandidate(f.scan());
+        }
+    }
+});
+test('a trusted password-only form defers account identity to the native save prompt', () => {
+    const f = fixture();
+    f.u.remove();
+    f.scan(true, false);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assertUnresolvedCandidate(f.scan(true, false));
+});
+test('ambiguous account fields can be captured without authorizing ambiguous autofill', () => {
+    const f = fixture({ method: 'post' }, { autocomplete: 'username' }, [
+        { autocomplete: 'username' }
+    ]);
+    f.u.value = username;
+    f.others[0].value = 'another@example.invalid';
+    assert.equal(f.scan().login, null);
+    f.type(f.p, password);
+    f.emit('click', f.button);
+    assertUnresolvedCandidate(f.scan());
+});
+test('a username-less new-password form never inherits a staged login identity', () => {
+    const f = newPasswordFixture();
+    f.u.remove();
+    const documentId = f.scan(true, false).documentId;
+    f.scan(true, false, false, origin, 'test-token', stageHint(
+        { documentId: 'earlier-login', username, submitted: Date.now() - 100 }, documentId
+    ));
+    f.type(f.p, password);
+    f.type(f.confirmation, password);
+    f.emit('click', f.button);
+    assertUnresolvedCandidate(f.scan(true, false));
+});
+test('explicit new-password change captures the new value and never the current password', () => {
+    const f = newPasswordFixture(true, true);
+    f.u.readOnly = true;
+    f.u.value = username;
+    assert.equal(f.scan().login, null);
+    f.type(f.currentPassword, 'old-fixture-password');
+    f.type(f.p, password);
+    f.type(f.confirmation, password);
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
+});
+test('new-password capture rejects unequal, empty or untrusted new and confirmation values', () => {
+    for (const invalid of ['mismatch', 'empty', 'new-scripted', 'confirmation-scripted', 'click-scripted']) {
+        const f = newPasswordFixture();
+        f.scan();
+        f.type(f.u, username);
+        if (invalid === 'new-scripted') f.p.value = password;
+        else f.type(f.p, password);
+        if (invalid === 'confirmation-scripted') f.confirmation.value = password;
+        else f.type(f.confirmation, invalid === 'mismatch' ? 'different' : invalid === 'empty' ? '' : password);
+        f.emit('click', f.button, { isTrusted: invalid !== 'click-scripted' });
+        assert.equal(f.scan().candidate, null, invalid);
+    }
+});
+test('new-password confirmation checks include rendered fields outside the viewport', () => {
+    const f = newPasswordFixture();
+    f.scan();
+    f.typeNewPassword();
+    f.type(f.confirmation, 'different');
+    f.confirmation.getBoundingClientRect = () => ({
+        left: 20, right: 180, top: 1200, bottom: 1220, width: 160, height: 20
+    });
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
+});
+test('new-password capture retains rendered offscreen fields and rejects offscreen ambiguity', () => {
+    for (const ambiguous of [false, true]) {
+        const f = newPasswordFixture(true, true);
+        f.scan();
+        f.typeNewPassword();
+        const offscreen = ambiguous
+            ? new f.p.constructor({ type: 'password', autocomplete: 'current-password' }, f.form)
+            : f.p;
+        offscreen.getBoundingClientRect = () => ({
+            left: 20, right: 180, top: 1200, bottom: 1220, width: 160, height: 20
+        });
+        f.emit('click', f.button);
+        const result = f.scan();
+        if (ambiguous) assert.equal(result.candidate, null);
+        else assertCandidate(result);
+    }
+});
+test('new-password capture supports explicitly marked revealed password fields', () => {
+    const f = newPasswordFixture(true, true);
+    for (const field of [f.currentPassword, f.p, f.confirmation]) field.attributes.type = 'text';
+    assert.equal(f.scan().login, null);
+    f.typeNewPassword();
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
+});
+test('a submitted revealed password form stays pending until it is removed', () => {
+    const f = newPasswordFixture(true, true);
+    f.scan();
+    f.typeNewPassword();
+    for (const field of [f.currentPassword, f.p, f.confirmation]) field.attributes.type = 'text';
+    f.emit('click', f.button);
+    assertCandidate(f.scan());
+    assert.equal(f.scan(true, true, true).state, 'login');
+    f.form.remove();
+    assert.equal(f.scan(true, true, true).state, 'gone');
+});
+test('new-password capture rejects a mismatched revealed confirmation', () => {
+    const f = newPasswordFixture();
+    f.confirmation.attributes.type = 'text';
+    f.scan();
+    f.typeNewPassword();
+    f.type(f.confirmation, 'different');
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
+});
+test('new-password capture never treats a revealed current password as account identity', () => {
+    const f = newPasswordFixture(true, true);
+    f.u.remove();
+    f.currentPassword.attributes.type = 'text';
+    f.currentPassword.attributes.name = 'account_password';
+    f.scan();
+    f.type(f.currentPassword, 'old-fixture-password');
+    f.type(f.p, password);
+    f.type(f.confirmation, password);
+    f.emit('click', f.button);
+    assertUnresolvedCandidate(f.scan());
+});
+test('password metadata cannot turn an unmarked revealed current password into an account identity', () => {
+    const f = newPasswordFixture(true, true);
+    f.u.remove();
+    Object.assign(f.currentPassword.attributes, {
+        type: 'text', autocomplete: '', name: 'current_account_password'
+    });
+    f.scan();
+    f.type(f.currentPassword, 'old-fixture-password');
+    f.type(f.p, password);
+    f.type(f.confirmation, password);
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
+});
+test('an explicitly marked revealed current password supports ordinary capture and fill', () => {
+    for (const operation of ['capture', 'fill']) {
+        const f = fixture();
+        f.p.attributes.type = 'text';
+        const target = f.scan();
+        assert.equal(target.login?.kind, 'password');
+        if (operation === 'fill') {
+            assert.equal(f.fill(target).ok, true);
+            assert.equal(f.p.value, password);
+        } else {
+            f.enter();
+            f.emit('click', f.button);
+            assertCandidate(f.scan());
+        }
+        assert.equal(f.scan(true, true, true).state, 'login');
+    }
+});
+test('password-like text metadata alone never authorizes password capture or fill', () => {
+    const f = fixture();
+    Object.assign(f.p.attributes, { type: 'text', autocomplete: '', name: 'account_password' });
+    const target = f.scan();
+    assert.notEqual(target.login?.kind, 'password');
     f.enter();
     f.emit('click', f.button);
     assert.equal(f.scan().candidate, null);
+    if (target.login) {
+        f.p.value = '';
+        f.fill(target);
+        assert.equal(f.p.value, '');
+    }
+});
+test('new-password capture rejects an extra revealed current-password field', () => {
+    const f = newPasswordFixture(true, true);
+    new f.p.constructor({ type: 'text', autocomplete: 'current-password' }, f.form);
+    f.scan();
+    f.typeNewPassword();
+    f.emit('click', f.button);
+    assert.equal(f.scan().candidate, null);
+});
+test('new-password capture defers absent or ambiguous identity to native confirmation', () => {
+    for (const invalid of ['missing', 'empty', 'hidden', 'ambiguous', 'weak']) {
+        const f = newPasswordFixture();
+        if (invalid === 'missing') f.u.remove();
+        if (invalid === 'hidden') f.u.attributes.type = 'hidden';
+        if (invalid === 'ambiguous')
+            new f.u.constructor({ autocomplete: 'username' }, f.form).value = 'another@example.invalid';
+        if (invalid === 'weak') f.u.attributes = { name: 'full_name' };
+        f.scan();
+        if (invalid !== 'missing' && invalid !== 'empty') f.type(f.u, username);
+        f.type(f.p, password);
+        f.type(f.confirmation, password);
+        f.emit('click', f.button);
+        assertUnresolvedCandidate(f.scan());
+    }
+});
+test('new-password capture rejects extra password fields and OTP challenges', () => {
+    for (const metadata of [
+        { type: 'password', autocomplete: 'new-password' },
+        { type: 'password' },
+        { type: 'password', autocomplete: 'current-password' },
+        { type: 'password', autocomplete: 'current-password new-password' },
+        { type: 'text', autocomplete: 'one-time-code' },
+        { type: 'password', 'aria-label': 'Recovery code' }
+    ]) {
+        const f = newPasswordFixture(true, true);
+        new f.p.constructor(metadata, f.form);
+        f.scan();
+        f.typeNewPassword();
+        f.emit('click', f.button);
+        assert.equal(f.scan().candidate, null, JSON.stringify(metadata));
+    }
+});
+test('new-password capture preserves safe actions, submitter overrides and frame boundaries', () => {
+    for (const [attrs, override, main] of [
+        [{ method: 'get' }, {}, true],
+        [{ method: 'post', action: 'https://foreign.test/' }, {}, true],
+        [{ method: 'post', target: '_blank' }, {}, true],
+        [{ method: 'post', target: '_top' }, {}, false],
+        [{ method: 'post' }, { formaction: 'https://foreign.test/' }, true],
+        [{ method: 'post' }, { formmethod: 'get' }, true],
+        [{ method: 'post' }, { formtarget: '_blank' }, true]
+    ]) {
+        const f = newPasswordFixture(true, false, attrs);
+        Object.assign(f.button.attributes, override);
+        if (!main) f.window.top = {};
+        f.scan();
+        f.typeNewPassword();
+        f.emit('click', f.button, { defaultPrevented: true });
+        f.emit('submit', f.form, { submitter: f.button, defaultPrevented: true });
+        f.flush();
+        assert.equal(f.scan().candidate, null);
+    }
+});
+test('new-password capture does not borrow identity or fields from another form', () => {
+    const f = newPasswordFixture();
+    const other = new f.form.constructor({ method: 'post' }, f.body);
+    f.form.children = f.form.children.filter((field) => field !== f.u);
+    f.u.parentElement = other;
+    other.children.push(f.u);
+    f.scan();
+    f.typeNewPassword();
+    f.emit('click', f.button);
+    assertUnresolvedCandidate(f.scan());
+});
+test('new-password capture supports explicit semantic JS forms but rejects unscoped fields', () => {
+    for (const scoped of [true, false]) {
+        const f = newPasswordFixture();
+        const group = scoped ? new f.Element('div', { role: 'form' }, f.body) : f.body;
+        for (const field of f.form.children) {
+            field.parentElement = group;
+            group.children.push(field);
+        }
+        f.form.children = [];
+        f.form.remove();
+        f.button.attributes.type = 'button';
+        f.scan();
+        f.typeNewPassword();
+        f.emit('click', f.button);
+        const result = f.scan();
+        if (scoped) assertCandidate(result);
+        else assert.equal(result.candidate, null);
+    }
+});
+test('new-password capture requires cancellation for an implicit default GET form', () => {
+    for (const cancelled of [true, false]) {
+        const f = newPasswordFixture(true, false, {});
+        f.scan();
+        f.typeNewPassword();
+        f.emit('click', f.button, { defaultPrevented: cancelled });
+        assert.equal(f.scan().candidate, null);
+        f.flush();
+        const result = f.scan();
+        if (cancelled) assertCandidate(result);
+        else assert.equal(result.candidate, null);
+    }
+});
+test('new-password capture rejects cancellation controls and allows trusted Enter', () => {
+    for (const [text, type] of [
+        ['Cancel', 'submit'],
+        ['Back', 'button'],
+        ['Forgot password', 'submit'],
+        ['Reset', 'reset']
+    ]) {
+        const f = newPasswordFixture();
+        f.button.textContent = text;
+        f.button.attributes.type = type;
+        f.scan();
+        f.typeNewPassword();
+        f.emit('click', f.button);
+        assert.equal(f.scan().candidate, null, text);
+    }
+    const f = newPasswordFixture();
+    f.scan();
+    f.typeNewPassword();
+    f.emit('keydown', f.confirmation, { key: 'Enter' });
+    assertCandidate(f.scan());
+});
+test('masked authentication codes never become credential targets or saved passwords', () => {
+    for (const metadata of [
+        { name: 'app_totp' },
+        { id: 'login_otp' },
+        { name: 'challenge_2fa' },
+        { 'aria-label': 'Security code' },
+        { 'aria-label': 'One-time code' },
+        { 'aria-label': 'One-time password' },
+        { 'aria-label': 'One-time passcode' },
+        { placeholder: 'Verification code' },
+        { 'aria-label': 'Authentication code' },
+        { 'aria-label': 'Recovery code' },
+        { 'aria-label': 'Backup code' },
+        { autocomplete: 'current-password one-time-code' }
+    ]) {
+        const f = fixture();
+        Object.assign(f.p.attributes, { autocomplete: '' }, metadata);
+        const message = JSON.stringify(metadata);
+        assert.equal(f.scan().login, null, message);
+        f.enter();
+        f.emit('click', f.button);
+        const result = f.scan();
+        assert.equal(result.candidate, null, message);
+        assert.equal(result.usernameStep, null, message);
+    }
+});
+test('a code challenge in the login scope blocks password capture and fill', () => {
+    for (const label of ['Security code', 'One-time code', 'Recovery code']) {
+        const f = fixture({ method: 'post' }, { autocomplete: 'username' }, [
+            { type: 'text', 'aria-label': label }
+        ]);
+        assert.equal(f.scan().login, null, label);
+        f.enter();
+        f.emit('click', f.button);
+        assert.equal(f.scan().candidate, null, label);
+    }
+});
+test('a field reclassified as an authentication code rejects an earlier fill request', () => {
+    for (const automatic of [true, false]) {
+        const f = fixture();
+        const before = f.scan();
+        assert.ok(before.login);
+        f.p.attributes.autocomplete = '';
+        f.p.attributes['aria-label'] = 'Security code';
+        assert.equal(f.fill(before, { automatic }).ok, false);
+        assert.equal(f.p.value, '');
+    }
+});
+test('username events cannot change a password into a masked code before filling', () => {
+    for (const automatic of [true, false]) {
+        const f = fixture();
+        f.p.attributes.autocomplete = '';
+        const before = f.scan();
+        assert.ok(before.login);
+        f.u.dispatchEvent = () => {
+            f.p.attributes['aria-label'] = 'Recovery code';
+        };
+        assert.equal(f.fill(before, { automatic }).ok, false);
+        assert.equal(f.p.value, '');
+    }
+});
+test('authentication-code monitoring uses the same metadata and ignores hidden challenges', () => {
+    for (const metadata of [
+        { type: 'text', 'aria-label': 'One-time code' },
+        { type: 'tel', 'aria-label': 'Recovery code' },
+        { type: 'number', placeholder: 'Backup code' },
+        { type: 'text', name: 'app_totp' },
+        { type: 'text', autocomplete: 'section-auth one-time-code' }
+    ]) {
+        const f = fixture({ method: 'post' }, { autocomplete: 'username' }, [metadata]);
+        f.u.remove();
+        f.p.remove();
+        assert.equal(f.scan(false, false, true).state, 'login', JSON.stringify(metadata));
+        f.others[0].attributes.hidden = '';
+        assert.equal(f.scan(false, false, true).state, 'gone', JSON.stringify(metadata));
+    }
+});
+test('ordinary passwords and unrelated code metadata remain eligible', () => {
+    for (const metadata of [
+        { autocomplete: '', name: 'passcode', 'aria-label': 'Password' },
+        { autocomplete: '', name: 'password_code', 'aria-label': 'Password' },
+        { autocomplete: 'current-password', 'aria-label': 'Password' },
+        {
+            autocomplete: 'section-login current-password',
+            'aria-label': 'Password (two-factor authentication enabled)'
+        }
+    ]) {
+        const f = fixture();
+        Object.assign(f.p.attributes, metadata);
+        const target = f.scan();
+        assert.ok(target.login, JSON.stringify(metadata));
+        assert.equal(f.fill(target).ok, true, JSON.stringify(metadata));
+        assert.equal(f.p.value, password);
+        f.enter();
+        f.emit('click', f.button);
+        assertCandidate(f.scan());
+    }
+});
+test('non-authentication code inputs do not hold login completion', () => {
+    for (const metadata of [
+        { type: 'text', name: 'discount_code', 'aria-label': 'Discount code' },
+        { type: 'text', name: 'postal_code', 'aria-label': 'Postal code' },
+        { type: 'text', name: 'code', 'aria-label': 'Code' },
+        { type: 'text', name: 'account_code', 'aria-label': 'Account code' }
+    ]) {
+        const f = fixture({ method: 'post' }, { autocomplete: 'username' }, [metadata]);
+        f.u.remove();
+        f.p.remove();
+        assert.equal(f.scan(false, false, true).state, 'gone', JSON.stringify(metadata));
+    }
 });
 test('synthetic input and click cannot produce candidate', () => {
     const f = fixture();
@@ -509,10 +1000,10 @@ test('capture ignores hidden and disabled usernames', () => {
         f.scan(true, false);
         f.type(f.p, password);
         f.emit('click', f.button);
-        assert.equal(f.scan(true, false).candidate, null);
+        assertUnresolvedCandidate(f.scan(true, false));
     }
 });
-test('capture rejects ambiguous usernames including a rendered readonly field', () => {
+test('capture requires native identity confirmation for ambiguous readonly usernames', () => {
     const f = fixture({ method: 'post' }, { id: 'u', autocomplete: 'username' }, [
         { id: 'other', autocomplete: 'username' }
     ]);
@@ -522,7 +1013,7 @@ test('capture rejects ambiguous usernames including a rendered readonly field', 
     f.scan(true, false);
     f.type(f.p, password);
     f.emit('click', f.button);
-    assert.equal(f.scan(true, false).candidate, null);
+    assertUnresolvedCandidate(f.scan(true, false));
 });
 test('capture does not borrow a readonly username from an unscoped document', () => {
     const f = fixture();
@@ -634,7 +1125,7 @@ test('lease expiry wipes a copied username step', () => {
         f.type(f.p, password);
         f.emit('click', f.button);
         const result = f.scan();
-        if (expired) assert.equal(result.candidate, null);
+        if (expired) assertUnresolvedCandidate(result);
         else assertCandidate(result);
     }
 });
@@ -713,7 +1204,7 @@ test('username handoff rejects wrong scope, origin, document, expiry and disable
         f.scan(true, false, false, origin, 'test-token', hint);
         f.type(f.p, password);
         f.emit('click', f.button);
-        assert.equal(f.scan(true, false).candidate, null);
+        assertUnresolvedCandidate(f.scan(true, false));
     }
     const f = fixture();
     f.u.remove();
@@ -722,7 +1213,7 @@ test('username handoff rejects wrong scope, origin, document, expiry and disable
     f.scan(true, false);
     f.type(f.p, password);
     f.emit('click', f.button);
-    assert.equal(f.scan(true, false).candidate, null);
+    assertUnresolvedCandidate(f.scan(true, false));
 });
 test('username handoff is neither exported from nor imported into a subframe', () => {
     const source = fixture();
@@ -743,7 +1234,7 @@ test('username handoff is neither exported from nor imported into a subframe', (
     f.scan(true, false, false, origin, 'test-token', hint);
     f.type(f.p, password);
     f.emit('click', f.button);
-    assert.equal(f.scan(true, false).candidate, null);
+    assertUnresolvedCandidate(f.scan(true, false));
 });
 test('scripted username input cannot create a native handoff', () => {
     const f = fixture();
@@ -769,7 +1260,7 @@ test('an imported username never overrides ambiguous live username fields', () =
     );
     f.type(f.p, password);
     f.emit('click', f.button);
-    assert.equal(f.scan(true, false).candidate, null);
+    assertUnresolvedCandidate(f.scan(true, false));
 });
 test('an imported username expires with the lease and needs fresh native authorization', () => {
     const f = fixture();
@@ -784,7 +1275,8 @@ test('an imported username expires with the lease and needs fresh native authori
     f.scan(true, false);
     f.type(f.p, password);
     f.emit('click', f.button);
-    assert.equal(f.scan(true, false).candidate, null);
+    assertUnresolvedCandidate(f.scan(true, false));
+    f.advance(501);
     f.scan(true, false, false, origin, 'test-token', hint);
     f.emit('click', f.button);
     assertCandidate(f.scan(true, false));
@@ -1050,4 +1542,123 @@ test('late username delivery rejects disarm, changed scope/origin, disabled capt
         assert.equal(f.usernameBridgeCalls.length, 0);
         assert.equal(f.bridgeCalls.length, 0);
     }
+});
+
+function relayParent() {
+    const f = fixture({ method: 'post' }, { autocomplete: 'username' }, [], true);
+    f.scan(true, false);
+    // The synthetic VM separates window from its global object. Actual Qt
+    // world isolation and SOP are covered by the native fixture, not this shim.
+    f.window.__orielPasswordAgent = f.agent;
+    return f;
+}
+function relayArgs(f, overrides = {}) {
+    const v = {
+        token: 'test-token', documentId: 'native-verified-child', origin,
+        username, password, submitted: f.now(), ...overrides
+    };
+    return [v.token, v.documentId, v.origin, v.username, v.password, v.submitted];
+}
+test('a submitted child synchronously forwards its own identity through the top relay', () => {
+    const parent = relayParent(), child = fixture();
+    child.advance(parent.now() - child.now(), false);
+    child.window.top = parent.window;
+    const documentId = child.scan(true, false).documentId;
+    parent.connectBridge();
+    child.enter();
+    child.emit('click', child.button);
+    child.emit('submit', child.form, { submitter: child.button });
+    assert.deepEqual(parent.bridgeCalls, [[
+        'test-token', documentId, origin, username, password, child.now()
+    ]]);
+    // Native polling may independently consume the same candidate; the
+    // controller deduplicates it by document identity and submission time.
+    assertCandidate(child.scan(true, false));
+});
+test('SOP-denied parent access preserves the child candidate for native polling', () => {
+    const child = fixture();
+    child.window.top = Object.defineProperty({}, '__orielPasswordAgent', {
+        get() { throw new Error('synthetic SecurityError'); }
+    });
+    child.scan(true, false);
+    child.enter();
+    assert.doesNotThrow(() => {
+        child.emit('click', child.button);
+        child.emit('submit', child.form, { submitter: child.button });
+    });
+    assertCandidate(child.scan(true, false));
+});
+test('late channel setup forwards only the newest queued child candidate', () => {
+    const f = relayParent(), first = relayArgs(f);
+    assert.equal(f.agent.relayCandidate(...first), true);
+    assert.equal(f.agent.relayCandidate(...first), false, 'duplicate must not replace the queue');
+    f.advance(1);
+    const latest = relayArgs(f, { documentId: 'second-native-child', password: 'later-fixture' });
+    assert.equal(f.agent.relayCandidate(...latest), true);
+    assert.equal(f.agent.relayCandidate(...first), false, 'older candidate must not replace the queue');
+    assert.equal(f.bridgeCalls.length, 0);
+    f.connectBridge();
+    assert.deepEqual(f.bridgeCalls, [latest]);
+    assert.equal(f.scan(true, false).candidate, null, 'relay must not become a main-document candidate');
+});
+test('relay rejects wrong scope, origin, document identity and malformed or stale values', () => {
+    const f = relayParent();
+    const ownId = f.scan(true, false).documentId;
+    f.connectBridge();
+    for (const invalid of [
+        { token: 'other-scope' }, { origin: 'https://foreign.test' },
+        { documentId: ownId }, { documentId: '' }, { documentId: 'x'.repeat(129) },
+        { username: null }, { username: 'x'.repeat(513) },
+        { password: '' }, { password: 'x'.repeat(8193) },
+        { submitted: f.now() - 10001 }, { submitted: f.now() + 1 },
+        { submitted: NaN }, { submitted: Infinity }
+    ])
+        assert.equal(f.agent.relayCandidate(...relayArgs(f, invalid)), false);
+    assert.deepEqual(f.bridgeCalls, []);
+    assert.equal(f.agent.relayCandidate(...relayArgs(f, { username: '' })), true,
+        'an unresolved identity must still reach the native confirmation flow');
+    assert.equal(f.bridgeCalls.length, 1);
+});
+test('only an armed visible top agent with capture permission can relay', () => {
+    for (const change of [
+        (f) => f.scan(false, true),
+        (f) => f.agent.disarm(),
+        (f) => f.advance(3501, false),
+        (f) => { f.document.visibilityState = 'hidden'; },
+        (f) => { f.window.top = {}; }
+    ]) {
+        const f = relayParent();
+        f.connectBridge();
+        change(f);
+        assert.equal(f.agent.relayCandidate(...relayArgs(f)), false);
+        assert.deepEqual(f.bridgeCalls, []);
+    }
+});
+test('queued child secrets cannot survive disarm, changed scope, disabled capture or lease expiry', () => {
+    for (const change of [
+        (f) => { f.agent.disarm(); f.scan(true, false); },
+        (f) => f.scan(true, false, false, origin, 'replacement-scope'),
+        (f) => { f.scan(false, true); f.scan(true, false); },
+        (f) => { f.advance(3600); f.scan(true, false); }
+    ]) {
+        const f = relayParent();
+        assert.equal(f.agent.relayCandidate(...relayArgs(f)), true);
+        change(f);
+        f.connectBridge();
+        assert.deepEqual(f.bridgeCalls, []);
+    }
+});
+test('continued scans expire a stuck relay queue and a clock correction cannot revive it', () => {
+    const f = relayParent();
+    assert.equal(f.agent.relayCandidate(...relayArgs(f)), true);
+    for (let i = 0; i < 12; ++i) {
+        f.advance(900);
+        f.scan(true, false);
+    }
+    // Renewed capture leases must not retain an old secret indefinitely.
+    // Move wall time back into its original delivery window: age checking at
+    // channel setup alone would revive a queue that was never actually wiped.
+    f.advance(-10000, false);
+    f.connectBridge();
+    assert.deepEqual(f.bridgeCalls, []);
 });

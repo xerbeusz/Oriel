@@ -131,9 +131,13 @@ export class LocalBacking extends TranslatorBacking {
                 request.reject(new Error(data.error.message || 'translation_worker_error'));
             else request.resolve(data.result);
         });
-        worker.addEventListener('error', () => {
+        worker.addEventListener('error', (event) => {
             handle.cancel();
-            this.onerror(new Error('translation_worker_failed'));
+            const detail = typeof event.message === 'string' ? event.message.trim() : '';
+            const message = detail
+                ? `translation_worker_failed: ${detail}`
+                : 'translation_worker_failed';
+            this.onerror(new Error(message.slice(0, 400)));
         });
         try {
             await call('initialize', this.options);

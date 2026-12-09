@@ -41,6 +41,7 @@ def lifecycle_harness(directory):
         "PROFILE_CLEANUP": ("Main.qml", "function cleanPrivateProfiles(", "function layoutPanes("),
         "JOB_STATE": ("TranslationController.qml", "property bool busy:", "readonly property var languages:"),
         "TRANSLATION_METHODS": ("TranslationController.qml", "function hasJobForView(", "function restore("),
+        "TRANSLATION_CONNECTIONS": ("TranslationController.qml", "    Connections {", "    WebEngineProfile {"),
         "LIFECYCLE": ("TabSurface.qml", "readonly property bool requiresActive:", "function wake("),
     }
     for marker, bounds in sections.items():
@@ -108,6 +109,24 @@ class LifecycleTests(unittest.TestCase):
         self.check("!translation.busy && !translation.job && !a.maySleep && !a.scheduled")
         self.js("requests[0].cancel()")
         self.check("a.maySleep && a.scheduled")
+
+    def test_navigation_cancels_only_the_owning_translation_during_consent(self):
+        self.js("translate(a); translation.backend.translationResult(translation.requestId, "
+                "JSON.stringify({status:'permission_required', download_bytes:1024}))")
+        request_id = self.js("translation.requestId")
+        self.check("translation.busy && translation.phase === 'consent' && !translation.poll.running")
+        self.js("b.webView.url = 'https://other.test/'; a.webView.loading = true; "
+                "a.tabState = Object.assign({}, a.tabState, {title:'New title', loading:true}); "
+                "a.webView.loading = false")
+        self.check("translation.busy && translation.consent && translation.backend.cancellations === 0")
+        self.js("a.webView.url = 'https://example.test/next'")
+        self.check("!translation.busy && translation.phase === 'idle' && !translation.consent && !translation.job")
+        self.check("a.maySleep && translation.backend.cancellations === 1")
+        self.assertEqual(self.js("translation.backend.cancelledId"), request_id)
+        self.js("translate(b); a.webView.url = 'https://example.test/again'")
+        self.check("translation.busy && translation.job.view === b.webView && translation.backend.cancellations === 1")
+        self.js("b.webView.url = 'https://other.test/next'; b.webView.url = 'https://other.test/again'")
+        self.check("!translation.busy && translation.backend.cancellations === 2")
 
     def test_unknown_origin_defers_without_waking(self):
         self.js("a.selected = true; a.selected = false")

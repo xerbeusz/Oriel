@@ -340,6 +340,7 @@
   "Pobrane pliki": "Звантаження",
   "Pobrany plik": "Файл звантаження",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Зачекайте завершення операції з сейфом, перш ніж виходити з програми.",
+  "Podaj login konta, dla którego zapisać hasło.": "Введіть ім’я користувача для цього пароля.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Перегляд застарілий. Будь ласка, виберіть зображення знову.",
   "Podgląd skali  ·  ": "Масштабування перегляду ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Розділювач панелі. Для зміни ширини використовуйте клавіші зі стрілками.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "Поле URL",
   "Pomniejsz (⌘−)": "Зменшити (⌘−)",
   "Poprzedni wynik": "Попередній результат",
+  "Potwierdź login": "Підтвердити ім’я користувача",
   "Powiększ (⌘+)": "Збільшити (⌘+)",
   "Powiększ tekst": "Збільшити розмір тексту",
   "Powiększenie": "Збільшити",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Виберіть сертифікат для входу",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Цей сайт запитує сертифікат для підтвердження вашої особи.",
+  "Wystawca: ": "Видавець: ",
+  "Ważny do: ": "Дійсний до: ",
+  "Użyj tego certyfikatu": "Використати цей сертифікат"
 }

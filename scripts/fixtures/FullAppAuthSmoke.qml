@@ -22,6 +22,7 @@ Item {
     property int completedLoads: 0
     property int certificateErrors: 0
     property int rendererFailures: 0
+    property int nativeCloseRequests: 0
     property var trustedPrototype: null
     property var trustedProfile: null
 
@@ -47,6 +48,9 @@ Item {
         }
         function onRenderProcessTerminated(status, code) {
             ++smoke.rendererFailures
+        }
+        function onWindowCloseRequested() {
+            ++smoke.nativeCloseRequests
         }
     }
 
@@ -198,12 +202,156 @@ Item {
             return evaluate("document.querySelector('#u')?.value === '' && document.querySelector('#p')?.value === ''") === true
         }
 
+        function checkPopupLifecycle() {
+            const app = smoke.app
+            const originalId = app.state.active_id
+            const originalCount = app.state.tabs.length
+            const openerLoads = smoke.completedLoads
+            const opened = app.act("new_tab", { url: smoke.baseUrl + "popup-opener" })
+            verify(!!opened && opened.active_id !== originalId, "ordinary-popup-fixture-tab")
+            const openerId = opened.active_id
+            tryVerify(function () {
+                return smoke.completedLoads > openerLoads && !!app.activeWebView && !app.activeWebView.loading && app.activeWebView.url.toString() === smoke.baseUrl + "popup-opener"
+            }, 20000, "popup-opener-document-did-not-load")
+            verify(evaluate("history.length === 1 && !!document.querySelector('#open-popup')") === true, "fresh-ordinary-tab-required")
+            const opener = app.activeTab
+            const childLoads = smoke.completedLoads
+            clickDom("#open-popup")
+            tryVerify(function () {
+                return smoke.completedLoads > childLoads && app.state.tabs.length === originalCount + 2 && app.state.active_id !== openerId && !!app.activeWebView && !app.activeWebView.loading && app.activeWebView.url.toString() === smoke.baseUrl + "popup-child"
+            }, 20000, "trusted-popup-did-not-open")
+            const childId = app.state.active_id
+            compare(app.activeTab.profile_id, opener.profile_id)
+            compare(app.activeTab.container_id, opener.container_id)
+            compare(app.activeTab.private, opener.private)
+            verify(app.activeWebView.profile === smoke.trustedProfile, "popup-profile-was-not-inherited")
+            verify(evaluate("window.opener !== null && !!document.querySelector('#finish-popup')") === true, "native-popup-opener-unavailable")
+            clickDom("#finish-popup")
+            tryVerify(function () {
+                return !app.state.tabs.some(tab => tab.id === childId) && app.state.active_id === openerId && app.state.tabs.length === originalCount + 1
+            }, 10000, "native-popup-close-did-not-return-to-opener")
+            tryVerify(function () {
+                return evaluate("window.__popupTrusted === true && document.querySelector('#popup-result')?.textContent === 'finished'") === true
+            }, 5000, "popup-result-or-trusted-click-missing")
+
+            // Chromium permits script-close of a non-DOM-opened window with
+            // history length one. Main must still protect this ordinary tab.
+            const closeRequests = smoke.nativeCloseRequests
+            clickDom("#close-ordinary")
+            tryVerify(function () {
+                return smoke.nativeCloseRequests > closeRequests
+            }, 5000, "ordinary-tab-close-did-not-reach-native-guard")
+            compare(app.state.active_id, openerId)
+            verify(app.state.tabs.some(tab => tab.id === openerId), "ordinary-tab-was-closed-by-page")
+            verify(evaluate("window.__ordinaryCloseTrusted === true") === true, "ordinary-close-click-was-not-trusted")
+            verify(!!app.act("close", { id: openerId }), "popup-fixture-cleanup")
+            verify(!!app.act("activate", { id: originalId }), "original-tab-restoration")
+            compare(app.state.tabs.length, originalCount)
+            console.log("ORIEL_FULL_AUTH_POPUP_OK_v1")
+        }
+
+        function checkPagePublications() {
+            const app = smoke.app
+            const backend = app.translation.backend
+            const initial = JSON.parse(backend.stateJson)
+            let armed = true, signals = [], childId = ""
+            function onNewTab() {
+                const patch = backend.latestPageUpdate()
+                signals.push(patch ? "local" : "full")
+                if (armed) {
+                    armed = false
+                    childId = JSON.parse(backend.stateJson).active_id
+                    app.updatePage({id: childId, title: "Nested title"})
+                }
+            }
+            backend.stateJsonChanged.connect(onNewTab)
+            let result
+            try {
+                result = app.act("new_tab", {})
+            } finally {
+                backend.stateJsonChanged.disconnect(onNewTab)
+            }
+            compare(signals.join(","), "full,local")
+            compare(result.active_id, childId)
+            verify(result.tabs.find(t => t.id === childId).title !== "Nested title")
+            compare(app.activeTab.title, "Nested title")
+            compare(JSON.stringify(app.state), JSON.stringify(JSON.parse(backend.stateJson)))
+            const reload = smoke.findItems(app.contentItem, item =>
+                item.glyph === "reload" && item.label === qsTranslate("OrielUI", "Odśwież (⌘R)"))
+            compare(reload.length, 1)
+            app.updatePage({id: childId, loading: true})
+            compare(reload[0].glyph, "close")
+            compare(reload[0].label, qsTranslate("OrielUI", "Zatrzymaj ładowanie"))
+            app.updatePage({id: childId, loading: false})
+            compare(reload[0].glyph, "reload")
+            const stable = backend.stateJson
+            compare(backend.updatePage(JSON.stringify({id: childId, title: "Nested title"})), "")
+            compare(backend.dispatch("route", '{"route":"browser"}'), stable)
+            compare(JSON.parse(backend.updatePage("[]")).ok, false)
+            compare(JSON.parse(backend.updatePage("x".repeat(2 * 1024 * 1024 + 1))).ok, false)
+            compare(backend.stateJson, stable)
+
+            // A full command from a local state notification also takes effect synchronously.
+            armed = true
+            let nestedId = ""
+            function onMetadata() {
+                if (armed) {
+                    armed = false
+                    nestedId = app.act("new_tab", {}).active_id
+                }
+            }
+            backend.stateJsonChanged.connect(onMetadata)
+            try {
+                app.updatePage({id: childId, title: "Before nested new tab"})
+            } finally {
+                backend.stateJsonChanged.disconnect(onMetadata)
+            }
+            verify(nestedId && nestedId !== childId)
+            compare(app.state.active_id, nestedId)
+            compare(backend.latestPageUpdate(), "")
+            app.act("close", {id: nestedId})
+            app.act("close", {id: childId})
+
+            // Vault invalidation precedes the state signal. The nested patch supersedes
+            // that full notification, and Main must resync from the new profile's state.
+            let expectedId = "", published = [], stagedNotice = ""
+            function onVault() {
+                if (expectedId)
+                    return
+                const staged = JSON.parse(backend.stateJson)
+                expectedId = staged.active_id
+                stagedNotice = staged.notice
+                app.updatePage({id: expectedId, title: "New profile title"})
+            }
+            function onState() { published.push(backend.latestPageUpdate()) }
+            backend.vaultStatusJsonChanged.connect(onVault)
+            backend.stateJsonChanged.connect(onState)
+            try {
+                result = app.act("profile_create", {name: "Publication test"})
+            } finally {
+                backend.vaultStatusJsonChanged.disconnect(onVault)
+                backend.stateJsonChanged.disconnect(onState)
+            }
+            compare(result.active_id, expectedId)
+            compare(result.notice, stagedNotice)
+            verify(result.tabs[0].title !== "New profile title")
+            compare(published.length, 1)
+            compare(JSON.parse(published[0]).activeProfile, result.active_profile)
+            tryVerify(() => app.state.active_profile === result.active_profile
+                      && app.activeTab.title === "New profile title", 2000)
+            compare(JSON.stringify(app.state), JSON.stringify(JSON.parse(backend.stateJson)))
+            app.act("profile_select", {id: initial.active_profile})
+            compare(app.state.active_id, initial.active_id)
+            console.log("ORIEL_NATIVE_PAGE_PUBLICATION_OK_v1")
+        }
+
         function test_real_application_authentication() {
             verify(smoke.argumentIndex >= 0 && /^https:\/\/localhost:[0-9]+\/$/.test(smoke.baseUrl), "invalid-isolated-https-url")
             verify(smoke.certificateFile.startsWith("/"), "missing-test-ca-file")
             tryVerify(function () {
                 return !!smoke.app.state.active_id && !!smoke.app.state.active_profile && !!smoke.app.activeSurface
             }, 10000, "real-application-not-ready")
+            checkPagePublications()
             smoke.app.raise()
             smoke.app.requestActivate()
             tryVerify(function () {
@@ -321,6 +469,7 @@ Item {
             loadLogin()
             wait(1000)
             verify(fieldsEmpty(), "locked-vault-filled-a-new-document")
+            checkPopupLifecycle()
             verify(smoke.certificateErrors === 0 && smoke.rendererFailures === 0, "final-native-security-state")
             smoke.passed = true
             console.log("ORIEL_FULL_AUTH_OK_v1")

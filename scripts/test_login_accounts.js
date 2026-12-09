@@ -24,6 +24,7 @@ function fixture() {
         serial: 1,
         scopeToken: 'scope',
         topOrigin: origin,
+        pendingRedirectOrigin: '',
         accounts: {},
         documents: {},
         contextAllowed: true,

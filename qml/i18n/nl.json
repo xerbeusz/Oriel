@@ -340,6 +340,7 @@
   "Pobrane pliki": "Downloads",
   "Pobrany plik": "Gedownload bestand",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Wacht tot de kluisbewerking is voltooid voordat je de app stopt.",
+  "Podaj login konta, dla którego zapisać hasło.": "Voer de gebruikersnaam voor dit wachtwoord in.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Het voorbeeld is verouderd. Kies de afbeelding opnieuw.",
   "Podgląd skali  ·  ": "Schaalvoorbeeld  ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Paneelscheiding. Gebruik de pijltjestoetsen om de breedte te wijzigen.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "URL-veld",
   "Pomniejsz (⌘−)": "Zoom uit (⌘−)",
   "Poprzedni wynik": "Vorig resultaat",
+  "Potwierdź login": "Gebruikersnaam bevestigen",
   "Powiększ (⌘+)": "Zoom in (⌘+)",
   "Powiększ tekst": "Vergroot tekst",
   "Powiększenie": "Zoom",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Kies een certificaat om in te loggen",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Deze website vraagt om een certificaat om je identiteit te bevestigen.",
+  "Wystawca: ": "Uitgever: ",
+  "Ważny do: ": "Geldig tot: ",
+  "Użyj tego certyfikatu": "Dit certificaat gebruiken"
 }

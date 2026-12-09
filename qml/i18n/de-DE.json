@@ -340,6 +340,7 @@
   "Pobrane pliki": "Downloads",
   "Pobrany plik": "Die heruntergeladene Datei",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Warten Sie, bis der Tresorvorgang abgeschlossen ist, bevor Sie die Anwendung beenden.",
+  "Podaj login konta, dla którego zapisać hasło.": "Geben Sie den Benutzernamen für dieses Passwort ein.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Die Vorschau ist veraltet. Wählen Sie das Bild erneut aus.",
   "Podgląd skali  ·  ": "Maßstabsvorschau ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Verwenden Sie die Pfeiltasten, um die Breite des Bereichs zu ändern.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "URL Feld",
   "Pomniejsz (⌘−)": "Verkleinern (⌘−)",
   "Poprzedni wynik": "Vorheriges Ergebnis",
+  "Potwierdź login": "Benutzernamen bestätigen",
   "Powiększ (⌘+)": "Vergrößern (⌘+)",
   "Powiększ tekst": "Textgröße vergrößern",
   "Powiększenie": "Zoom",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Zertifikat zur Anmeldung auswählen",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Diese Website fordert ein Zertifikat zur Bestätigung Ihrer Identität an.",
+  "Wystawca: ": "Aussteller: ",
+  "Ważny do: ": "Gültig bis: ",
+  "Użyj tego certyfikatu": "Dieses Zertifikat verwenden"
 }

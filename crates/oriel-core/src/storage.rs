@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use uuid::Uuid;
 
@@ -159,16 +159,68 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     result
 }
 
+const QUIET_WINDOW: Duration = Duration::from_millis(35);
+
+struct PendingSave {
+    version: Document,
+    saved_at: Instant,
+}
+
+impl PendingSave {
+    fn remaining(&self, now: Instant) -> Duration {
+        QUIET_WINDOW.saturating_sub(now.duration_since(self.saved_at))
+    }
+}
+
+fn take_after_quiet(pending: &mut Option<PendingSave>, now: Instant) -> Option<PendingSave> {
+    pending.take_if(|save| save.remaining(now).is_zero())
+}
+
 enum Command {
-    Save(Document),
+    Wake,
     Flush(mpsc::SyncSender<Result<(), String>>),
     Stop,
+    #[cfg(test)]
+    GateNextCommit(mpsc::SyncSender<()>, mpsc::Receiver<()>),
+    #[cfg(test)]
+    WaitForStop(mpsc::Receiver<()>),
+}
+
+type Stamps = (Option<Stamp>, Option<Stamp>);
+
+fn commit(directory: &Path, stamps: &mut Stamps, version: Document) -> Result<(), String> {
+    let main = directory.join(STATE_FILE);
+    let backup = directory.join(BACKUP_FILE);
+    if (stamp(&main)?, stamp(&backup)?) != *stamps {
+        return Err(
+            "Pliki danych zmieniły się poza aplikacją. Zapis wstrzymano, aby ich nie nadpisać."
+                .into(),
+        );
+    }
+    // Only the projected bytes may reach temporary files or either durable copy.
+    let bytes = version.into_persistent_bytes().map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err("Stan przekroczył bezpieczny rozmiar pliku.".into());
+    }
+    // Newest revision wins during recovery. Deletions are committed to both
+    // independently recoverable copies before Flush acknowledges.
+    atomic_write(&backup, &bytes)?;
+    atomic_write(&main, &bytes)?;
+    #[cfg(unix)]
+    fs::File::open(directory)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|e| e.to_string())?;
+    *stamps = (stamp(&main)?, stamp(&backup)?);
+    Ok(())
 }
 
 pub(crate) struct Writer {
-    sender: mpsc::Sender<Command>,
+    sender: mpsc::SyncSender<Command>,
+    pending: Arc<Mutex<Option<PendingSave>>>,
     error: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
+    #[cfg(test)]
+    release_after_stop: Option<mpsc::Sender<()>>,
 }
 
 impl Writer {
@@ -177,76 +229,146 @@ impl Writer {
             stamp(&directory.join(STATE_FILE))?,
             stamp(&directory.join(BACKUP_FILE))?,
         );
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let pending: Arc<Mutex<Option<PendingSave>>> = Arc::default();
+        let worker_pending = pending.clone();
         let error = Arc::new(Mutex::new(None));
         let worker_error = error.clone();
-        let worker = thread::Builder::new().name("oriel-storage".into()).spawn(move || {
-            let _lock = lock;
-            let mut pending: Option<Document> = None;
-            let mut blocked: Option<String> = None;
-            loop {
-                let message = if pending.is_some() { receiver.recv_timeout(Duration::from_millis(35)) }
-                    else { receiver.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) };
-                let mut flush_reply = None;
-                let mut stop = false;
-                match message {
-                    Ok(Command::Save(data)) => { pending = Some(data); continue; }
-                    Ok(Command::Flush(reply)) => flush_reply = Some(reply),
-                    Ok(Command::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => stop = true,
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                }
-                if blocked.is_none() {
-                    if let Some(data) = pending.take() {
-                        let result: Result<(), String> = (|| {
-                            let main = directory.join(STATE_FILE);
-                            let backup = directory.join(BACKUP_FILE);
-                            if (stamp(&main)?, stamp(&backup)?) != stamps {
-                                return Err("Pliki danych zmieniły się poza aplikacją. Zapis wstrzymano, aby ich nie nadpisać.".into());
+        let worker = thread::Builder::new()
+            .name("oriel-storage".into())
+            .spawn(move || {
+                let _lock = lock;
+                let mut blocked: Option<String> = None;
+                #[cfg(test)]
+                let mut gate = None;
+                let slot = || worker_pending.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    let remaining = slot().as_ref().map(|save| save.remaining(Instant::now()));
+                    let message = match remaining {
+                        Some(delay) => receiver.recv_timeout(delay),
+                        None => receiver
+                            .recv()
+                            .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                    };
+                    let (save, reply, stop) = match message {
+                        Ok(Command::Wake) => continue,
+                        #[cfg(test)]
+                        Ok(Command::GateNextCommit(reached, resume)) => {
+                            gate = Some((reached, resume));
+                            continue;
+                        }
+                        #[cfg(test)]
+                        Ok(Command::WaitForStop(resume)) => {
+                            resume
+                                .recv_timeout(Duration::from_secs(5))
+                                .expect("Drop did not queue Stop while a save was pending");
+                            continue;
+                        }
+                        Ok(Command::Flush(reply)) => (slot().take(), Some(reply), false),
+                        Ok(Command::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            (slot().take(), None, true)
+                        }
+                        // A producer can replace the slot after recv_timeout returns.
+                        // Recheck the latest save time while holding the slot lock.
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            (take_after_quiet(&mut slot(), Instant::now()), None, false)
+                        }
+                    };
+                    if let Some(save) = save {
+                        #[cfg(test)]
+                        if let Some((reached, resume)) = gate.take() {
+                            let _ = reached.send(());
+                            let _ = resume.recv();
+                        }
+                        if blocked.is_none() {
+                            if let Err(message) = commit(&directory, &mut stamps, save.version) {
+                                *worker_error.lock().unwrap_or_else(|e| e.into_inner()) =
+                                    Some(message.clone());
+                                blocked = Some(message);
                             }
-                            let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
-                            if bytes.len() as u64 > MAX_STATE_BYTES { return Err("Stan przekroczył bezpieczny rozmiar pliku.".into()); }
-                            // Newest revision wins during recovery. Deletions are committed to
-                            // both independently recoverable copies before Flush acknowledges.
-                            atomic_write(&backup, &bytes)?;
-                            atomic_write(&main, &bytes)?;
-                            #[cfg(unix)] fs::File::open(&directory).and_then(|dir| dir.sync_all()).map_err(|e| e.to_string())?;
-                            stamps = (stamp(&main)?, stamp(&backup)?);
-                            Ok(())
-                        })();
-                        if let Err(message) = result {
-                            *worker_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(message.clone());
-                            blocked = Some(message);
                         }
                     }
-                } else { pending = None; }
-                if let Some(reply) = flush_reply { let _ = reply.send(blocked.clone().map_or(Ok(()), Err)); }
-                if stop { break; }
-            }
-        }).map_err(|e| e.to_string())?;
+                    if let Some(reply) = reply {
+                        let _ = reply.send(blocked.clone().map_or(Ok(()), Err));
+                    }
+                    if stop {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             sender,
+            pending,
             error,
             thread: Some(worker),
+            #[cfg(test)]
+            release_after_stop: None,
         })
     }
 
     pub fn error(&self) -> Option<String> {
         self.error.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    pub fn save(&self, data: Document) -> Result<(), String> {
+
+    pub fn save(&mut self, data: &Document) -> Result<(), String> {
         if let Some(error) = self.error() {
             return Err(error);
         }
-        self.sender
-            .send(Command::Save(data))
-            .map_err(|_| "Wątek zapisu danych został zamknięty.".into())
+        let version = data.clone();
+        let (obsolete, signal) = {
+            let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let obsolete = slot.replace(PendingSave {
+                version,
+                saved_at: Instant::now(),
+            });
+            (obsolete, self.sender.try_send(Command::Wake))
+        };
+        drop(obsolete);
+        match signal {
+            Ok(()) | Err(mpsc::TrySendError::Full(_)) => Ok(()),
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                Err("Wątek zapisu danych został zamknięty.".into())
+            }
+        }
     }
-    pub fn flush(&self) -> Result<(), String> {
+
+    #[cfg(test)]
+    pub(crate) fn gate_next_commit(&mut self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (reached, at_gate) = mpsc::sync_channel(1);
+        let (release, resume) = mpsc::channel();
+        self.sender
+            .send(Command::GateNextCommit(reached, resume))
+            .unwrap();
+        (at_gate, release)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hold_pending_until_stop(&mut self) {
+        let (release, resume) = mpsc::channel();
+        self.sender.send(Command::WaitForStop(resume)).unwrap();
+        self.release_after_stop = Some(release);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_revision(&self) -> Option<u64> {
+        self.pending
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|save| save.version.revision)
+    }
+
+    fn request_flush(&mut self) -> Result<mpsc::Receiver<Result<(), String>>, String> {
         let (sender, receiver) = mpsc::sync_channel(1);
         self.sender
             .send(Command::Flush(sender))
             .map_err(|_| "Wątek zapisu danych został zamknięty.")?;
-        receiver
+        Ok(receiver)
+    }
+
+    pub fn flush(&mut self) -> Result<(), String> {
+        self.request_flush()?
             .recv()
             .map_err(|_| "Brak potwierdzenia zapisu danych.".to_string())?
     }
@@ -255,8 +377,71 @@ impl Writer {
 impl Drop for Writer {
     fn drop(&mut self) {
         let _ = self.sender.send(Command::Stop);
+        #[cfg(test)]
+        if let Some(release) = self.release_after_stop.take() {
+            let _ = release.send(());
+        }
         if let Some(worker) = self.thread.take() {
             let _ = worker.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_only_external_edit_blocks_both_writes_and_subsequent_saves() {
+        use crate::tests::TestDirectory;
+        use serde_json::json;
+
+        let directory = TestDirectory::new();
+        let mut core = directory.core();
+        core.flush().unwrap();
+        let last_main = fs::read(directory.0.join(STATE_FILE)).unwrap();
+        let backup = directory.0.join(BACKUP_FILE);
+        let (at_gate, release) = core.writer.gate_next_commit();
+        core.dispatch("new_tab", json!({})).unwrap();
+        at_gate
+            .recv_timeout(Duration::from_secs(5))
+            .expect("writer did not reach the gated pre-edit commit");
+        assert_eq!(core.writer.pending_revision(), None);
+        let barrier = core.writer.request_flush().unwrap();
+        assert_eq!(
+            barrier.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        );
+        fs::write(&backup, b"external backup").unwrap();
+        release.send(()).unwrap();
+        let error = barrier
+            .recv_timeout(Duration::from_secs(5))
+            .expect("flush did not acknowledge the failed backup commit")
+            .unwrap_err();
+        let rev = core.data.revision;
+        let next = core.dispatch("new_tab", json!({})).unwrap();
+        assert_eq!(next["revision"], rev + 1);
+        assert!(next["notice"].as_str().unwrap().contains(&error));
+        assert_eq!(core.flush().unwrap_err(), error);
+        assert_eq!(fs::read(directory.0.join(STATE_FILE)).unwrap(), last_main);
+        assert_eq!(fs::read(backup).unwrap(), b"external backup");
+    }
+
+    #[test]
+    fn old_timeout_preserves_the_replacement_until_its_own_quiet_window_ends() {
+        let start = Instant::now();
+        let saved_at = start + Duration::from_millis(34);
+        let mut pending = Some(PendingSave {
+            version: Document::fresh(),
+            saved_at,
+        });
+        let old_deadline = start + QUIET_WINDOW;
+        assert!(take_after_quiet(&mut pending, old_deadline).is_none());
+        assert_eq!(
+            pending.as_ref().unwrap().remaining(old_deadline),
+            Duration::from_millis(34)
+        );
+        assert!(take_after_quiet(&mut pending, saved_at + QUIET_WINDOW).is_some());
+        assert!(pending.is_none());
     }
 }

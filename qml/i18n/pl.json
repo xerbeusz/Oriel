@@ -340,6 +340,7 @@
   "Pobrane pliki": "Pobrane pliki",
   "Pobrany plik": "Pobrany plik",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.",
+  "Podaj login konta, dla którego zapisać hasło.": "Podaj login konta, dla którego zapisać hasło.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Podgląd jest nieaktualny. Wybierz obraz ponownie.",
   "Podgląd skali  ·  ": "Podgląd skali  ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Podział paneli. Użyj strzałek, aby zmienić szerokość.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "Pole adresu URL",
   "Pomniejsz (⌘−)": "Pomniejsz (⌘−)",
   "Poprzedni wynik": "Poprzedni wynik",
+  "Potwierdź login": "Potwierdź login",
   "Powiększ (⌘+)": "Powiększ (⌘+)",
   "Powiększ tekst": "Powiększ tekst",
   "Powiększenie": "Powiększenie",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.",
   "Konto bez nazwy": "Konto bez nazwy",
   "Powtórz nowy PIN": "Powtórz nowy PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "Wpis nie pasuje do witryny lub kontenera aktywnej karty."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "Wpis nie pasuje do witryny lub kontenera aktywnej karty.",
+  "Wybierz certyfikat do logowania": "Wybierz certyfikat do logowania",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.",
+  "Wystawca: ": "Wystawca: ",
+  "Ważny do: ": "Ważny do: ",
+  "Użyj tego certyfikatu": "Użyj tego certyfikatu"
 }

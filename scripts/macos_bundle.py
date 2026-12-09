@@ -16,6 +16,7 @@ from pathlib import Path
 
 import oriel_runtime_deploy as runtime
 import ui_localization
+import validate_rebuild
 
 MACHO_MAGIC = {
     bytes.fromhex(value)
@@ -458,44 +459,7 @@ def main():
         else:
             output_parent = Path.home() / "Applications/Oriel Builds"
         output_parent.mkdir(parents=True, exist_ok=True)
-        output_folder = Path(tempfile.mkdtemp(prefix="Oriel-", dir=output_parent))
-        output_bundle = output_folder / "Oriel Browser.app"
-        try:
-            run(["ditto", "-x", "-k", "--norsrc", staged_archive, output_folder])
-            runtime.clean_metadata(output_bundle)
-            runtime.verify_links(output_bundle)
-            runtime.verify_modules(output_bundle, qml_files, modules, is_macho)
-            verify_bundle(output_bundle, arguments.arch, qt_root=qt_root)
-            runtime.verify_clean_launch(
-                output_bundle,
-                logs,
-                qt_root,
-                {
-                    lang: ui_localization.load_catalog(root / "qml/i18n" / (lang + ".json"))
-                    for lang in languages
-                },
-            )
-            # Recheck the exact copy after its real startup, before publication.
-            runtime.clean_metadata(output_bundle)
-            run(["codesign", "--verify", "--deep", "--strict", output_bundle])
-        except BaseException as build_error:
-            # Report the primary failure before best-effort cleanup. A delayed
-            # Chromium helper or filesystem writer must not mask that failure.
-            print(
-                f"Candidate verification failed: {build_error}; diagnostics: {logs}",
-                file=sys.stderr,
-                flush=True,
-            )
-            try:
-                shutil.rmtree(output_folder)
-            except OSError as cleanup_error:
-                print(
-                    f"NOTE: failed candidate cleanup: {cleanup_error}; unpublished candidate: {output_folder}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            raise
-        report = {
+        build_metadata = {
             "application": "Oriel Browser",
             "architecture": arguments.arch,
             "ui_languages": languages,
@@ -513,32 +477,110 @@ def main():
             "distribution_status": "local candidate; separate security and license review required",
             "isolated_relocated_launch_and_chromium_js": True,
             "launched_for_visual_testing": False,
-            "archive": archive.name,
-            "sha256": sha256_file(staged_archive),
         }
-        if os.environ.get("CI") != "true":
-            report["application_path"] = str(output_bundle)
-            report["diagnostics"] = str(logs)
-        # Use unique versioned local output; never overwrite installed .app.
-        # A previous archive/report pair is never overwritten.
-        report_path = archive.with_suffix(".build.json")
-        staged_report = staging / report_path.name
-        staged_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        if archive.exists() or report_path.exists():
-            raise RuntimeError("Refusing to overwrite an existing build artifact")
-        try:
-            runtime.atomic_copy(staged_archive, archive)
-            runtime.atomic_copy(staged_report, report_path)
-        except BaseException:
-            archive.unlink(missing_ok=True)
-            report_path.unlink(missing_ok=True)
-            raise
-        print(f"PASS — standalone candidate: {output_bundle}", flush=True)
-        print(f"ZIP: {archive}\nDiagnostics: {logs}", flush=True)
+        output_folder = Path(tempfile.mkdtemp(prefix="Oriel-", dir=output_parent))
+        output_bundle = output_folder / "Oriel Browser.app"
+        verify_and_publish(root, logs, qt_root, languages, arguments.arch, qml_files, modules,
+                           output_bundle, staged_archive, archive, build_metadata)
+
+
+def verify_and_publish(root, logs, qt_root, languages, arch, qml_files, modules,
+                       output_bundle, staged_archive, archive, build_metadata):
+    output_folder = output_bundle.parent
+    staging = staged_archive.parent
+    try:
+        run(["ditto", "-x", "-k", "--norsrc", staged_archive, output_folder])
+        runtime.clean_metadata(output_bundle)
+        runtime.verify_links(output_bundle)
+        runtime.verify_modules(output_bundle, qml_files, modules, is_macho)
+        verify_bundle(output_bundle, arch, qt_root=qt_root)
+        runtime.verify_clean_launch(
+            output_bundle,
+            logs,
+            qt_root,
+            {
+                lang: ui_localization.load_catalog(root / "qml/i18n" / (lang + ".json"))
+                for lang in languages
+            },
+        )
+        gate_dir = logs / "rebuild"
+        with validate_rebuild.stop_signals() as check:
+            validate_rebuild.run_child(
+                [sys.executable, root / "scripts/validate_rebuild.py", "--app", output_bundle,
+                 "--output", gate_dir], logs / "advanced.log", 2800, check, os.environ,
+                {"name": "advanced rebuild"},
+            )
+            check()
+        gate_path = gate_dir / "rebuild.json"
+        gate_bytes = gate_path.read_bytes()
+        gate = json.loads(gate_bytes)
+        phases = {p["name"]: p["status"] for p in gate["phases"]}
+        if (gate["schemaVersion"] != 1 or gate["result"] != "passed" or gate["observationSeconds"] != 180
+                or phases != dict.fromkeys(validate_rebuild.PHASES, "passed")
+                or gate["identity"]["binary"] != str((output_bundle / "Contents/MacOS/oriel-browser").resolve())
+                or gate["identity"].get("app") != str(output_bundle.resolve())):
+            raise RuntimeError("Advanced rebuild did not verify this candidate")
+        # Recheck the exact copy after its real startup, before publication.
+        runtime.clean_metadata(output_bundle)
+        run(["codesign", "--verify", "--deep", "--strict", output_bundle])
+        executable_hash = sha256_file(output_bundle / "Contents/MacOS/oriel-browser")
+        if executable_hash != gate["identity"]["binarySha256"]:
+            raise RuntimeError("Verified executable changed after the advanced workload")
+    except BaseException as build_error:
+        # Report the primary failure before best-effort cleanup. A delayed
+        # Chromium helper or filesystem writer must not mask that failure.
         print(
-            "Existing installed application has not been replaced. Visual/manual acceptance remains required.",
+            f"Candidate verification failed: {build_error}; diagnostics: {logs}",
+            file=sys.stderr,
             flush=True,
         )
+        try:
+            shutil.rmtree(output_folder)
+        except OSError as cleanup_error:
+            print(
+                f"NOTE: failed candidate cleanup: {cleanup_error}; unpublished candidate: {output_folder}",
+                file=sys.stderr,
+                flush=True,
+            )
+        raise
+    report = {
+        **build_metadata,
+        "advanced_rebuild": {
+            "schemaVersion": gate["schemaVersion"],
+            "result": gate["result"],
+            "phases": phases,
+            "observationSeconds": gate["observationSeconds"],
+            "binarySha256": executable_hash,
+            "source": {k: v for k, v in gate["identity"].items() if k.startswith("source")
+                       and k != "sourceManifestIntegrityReason"},
+            "reportSha256": hashlib.sha256(gate_bytes).hexdigest(),
+        },
+        "archive": archive.name,
+        "sha256": sha256_file(staged_archive),
+    }
+    if os.environ.get("CI") != "true":
+        report["application_path"] = str(output_bundle)
+        report["diagnostics"] = str(logs)
+    # Use unique versioned local output; never overwrite installed .app.
+    # A previous archive/report pair is never overwritten.
+    report_path = archive.with_suffix(".build.json")
+    staged_report = staging / report_path.name
+    staged_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if archive.exists() or report_path.exists():
+        raise RuntimeError("Refusing to overwrite an existing build artifact")
+    try:
+        runtime.atomic_copy(staged_archive, archive)
+        runtime.atomic_copy(staged_report, report_path)
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        report_path.unlink(missing_ok=True)
+        raise
+    print(f"PASS — standalone candidate: {output_bundle}", flush=True)
+    print(f"ZIP: {archive}\nDiagnostics: {logs}", flush=True)
+    print(
+        "Existing installed application has not been replaced. Visual/manual acceptance remains required.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

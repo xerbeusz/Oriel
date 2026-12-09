@@ -17,6 +17,7 @@ Item {
     property string jobId: ""
     property string phase: "idle"
     property var job: null
+    property var outcome: null
     property var consent: null
     property double started: 0
     property int sequence: 0
@@ -92,6 +93,7 @@ Item {
             message = qsTranslate("OrielUI", "Wybierz różne języki.")
             return
         }
+        outcome = null
         var view = app.activeWebView
         job = {
             view: view,
@@ -119,7 +121,13 @@ Item {
         backend.prepareTranslation(job.from, job.to, true, requestId)
         consent = null
     }
-    function fail(text) {
+    function fail(text, cancelled) {
+        outcome = {
+            status: cancelled ? "cancelled" : "failed",
+            phase: phase,
+            message: String(text).slice(0, 500),
+            segments: job && job.document && job.document.texts ? job.document.texts.length : 0
+        }
         backend.cancelTranslation(requestId)
         requestId = "cancelled-" + (++sequence)
         busy = false
@@ -134,7 +142,7 @@ Item {
         consent = null
     }
     function cancel() {
-        fail(qsTranslate("OrielUI", "Anulowano tłumaczenie."))
+        fail(qsTranslate("OrielUI", "Anulowano tłumaczenie."), true)
     }
     function capture() {
         if (!stillCurrent()) {
@@ -244,13 +252,20 @@ Item {
                 if (job !== current)
                     return
                 engine.runJavaScript("window.orielTranslation.forget(" + JSON.stringify(id) + ")")
+                message = applied && applied.ok ? qsTranslate("OrielUI", "Przetłumaczono stronę lokalnie.") : qsTranslate("OrielUI", "Strona zmieniła się podczas tłumaczenia. Spróbuj ponownie.")
+                if (applied && applied.ok && current.document.truncated)
+                    message += qsTranslate("OrielUI", " Przetłumaczono pierwszą część długiej strony.")
+                outcome = {
+                    status: applied && applied.ok ? "succeeded" : "failed",
+                    phase: phase,
+                    message: message.slice(0, 500),
+                    segments: current.document.texts ? current.document.texts.length : 0,
+                    changed: applied && applied.ok ? applied.changed || 0 : 0
+                }
                 busy = false
                 phase = "idle"
                 jobId = ""
                 job = null
-                message = applied && applied.ok ? qsTranslate("OrielUI", "Przetłumaczono stronę lokalnie.") : qsTranslate("OrielUI", "Strona zmieniła się podczas tłumaczenia. Spróbuj ponownie.")
-                if (applied && applied.ok && current.document.truncated)
-                    message += qsTranslate("OrielUI", " Przetłumaczono pierwszą część długiej strony.")
                 app.toast(message)
             })
         })
@@ -269,6 +284,13 @@ Item {
     Connections {
         target: app
         function onStateChanged() {
+            if (controller.busy && !controller.stillCurrent())
+                controller.cancel()
+        }
+    }
+    Connections {
+        target: controller.busy && controller.job ? controller.job.view : null
+        function onUrlChanged() {
             if (controller.busy && !controller.stillCurrent())
                 controller.cancel()
         }
@@ -299,7 +321,7 @@ Item {
                 controller.started = Date.now()
                 poll.start()
             } else
-                controller.fail(result.error === "translation_cancelled" ? qsTranslate("OrielUI", "Anulowano tłumaczenie.") : UiText.error(result.error) || qsTranslate("OrielUI", "Nie można przygotować tłumaczenia."))
+                controller.fail(result.error === "translation_cancelled" ? qsTranslate("OrielUI", "Anulowano tłumaczenie.") : UiText.error(result.error) || qsTranslate("OrielUI", "Nie można przygotować tłumaczenia."), result.error === "translation_cancelled")
         }
     }
     WebEngineProfile {

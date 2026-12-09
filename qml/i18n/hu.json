@@ -340,6 +340,7 @@
   "Pobrane pliki": "Letöltések",
   "Pobrany plik": "A letöltött fájl",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Várja meg, amíg a trezorművelet befejeződik, mielőtt kilépne az alkalmazásból.",
+  "Podaj login konta, dla którego zapisać hasło.": "Adja meg az ehhez a jelszóhoz tartozó felhasználónevet.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Az előnézet elavult. Válassza ki újra a képet.",
   "Podgląd skali  ·  ": "Méretarány előnézet ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "A nyílbillentyűk segítségével módosíthatja a panel szélességét.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "Az URL mező",
   "Pomniejsz (⌘−)": "Kicsinyítés (⌘−)",
   "Poprzedni wynik": "Előző Előző eredmény",
+  "Potwierdź login": "Felhasználónév megerősítése",
   "Powiększ (⌘+)": "Nagyítás (⌘+)",
   "Powiększ tekst": "Szövegméret növelése",
   "Powiększenie": "Nagyítás",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Válasszon bejelentkezési tanúsítványt",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Ez a webhely tanúsítványt kér személyazonossága igazolásához.",
+  "Wystawca: ": "Kibocsátó: ",
+  "Ważny do: ": "Érvényesség vége: ",
+  "Użyj tego certyfikatu": "Tanúsítvány használata"
 }

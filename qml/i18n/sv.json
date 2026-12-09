@@ -340,6 +340,7 @@
   "Pobrane pliki": "Nedladdningar",
   "Pobrany plik": "Nedladdad fil",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Vänta tills valvåtgärden är klar innan du avslutar programmet.",
+  "Podaj login konta, dla którego zapisać hasło.": "Ange användarnamnet för det här lösenordet.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Förhandsgranskningen är föråldrad. Välj bilden igen.",
   "Podgląd skali  ·  ": "Skala förhandsvisning ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Panelavdelare. Använd piltangenterna för att ändra bredden.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "URL- fält",
   "Pomniejsz (⌘−)": "Zooma ut (⌘−)",
   "Poprzedni wynik": "Föregående resultat »",
+  "Potwierdź login": "Bekräfta användarnamn",
   "Powiększ (⌘+)": "Zooma in (⌘+)",
   "Powiększ tekst": "Öka textstorleken",
   "Powiększenie": "Zooma",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Välj ett certifikat för inloggning",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Den här webbplatsen begär ett certifikat för att verifiera din identitet.",
+  "Wystawca: ": "Utfärdare: ",
+  "Ważny do: ": "Giltigt till: ",
+  "Użyj tego certyfikatu": "Använd detta certifikat"
 }

@@ -12,6 +12,7 @@ ApplicationWindow {
     property string pageUrl: page.url.toString()
     property bool pageLoading: page.loading
     property string jsResult: ""
+    property int childDepth: 1
     property bool lockOnInspect: false
     property string inspectKind: "new"
     property bool manualButtonVisible: false
@@ -27,14 +28,18 @@ ApplicationWindow {
     }
     function evaluateChild(expression, world) {
         jsResult = ""
-        var frames = page.mainFrame.children
-        if (!frames.length) {
-            jsResult = JSON.stringify({
-                error: "missing child frame"
-            })
-            return
+        var frame = page.mainFrame
+        for (var depth = 0; depth < childDepth; ++depth) {
+            var frames = frame.children
+            if (!frames.length) {
+                jsResult = JSON.stringify({
+                    error: "missing child frame"
+                })
+                return
+            }
+            frame = frames[0]
         }
-        frames[0].runJavaScript(expression, world, function (result) {
+        frame.runJavaScript(expression, world, function (result) {
             harness.jsResult = JSON.stringify({
                 value: result
             })
@@ -167,6 +172,7 @@ ApplicationWindow {
             }
             onUrlChanged: offer.urlChanged()
             onNavigationRequested: function (request) {
+                fixtureDriver.navigation(request.navigationType, request.isMainFrame, request.hasFormData)
                 offer.beforeNavigation(request)
             }
             onLoadingChanged: function (info) {
@@ -182,7 +188,8 @@ ApplicationWindow {
             onCertificateError: function (error) {
                 // This ephemeral test server alone uses a self-signed certificate.
                 // The application certificate policy is not loaded or changed.
-                if (fixtureApp.originForUrl(error.url.toString()) === fixtureOrigin)
+                const origin = fixtureApp.originForUrl(error.url.toString())
+                if (origin === fixtureOrigin || origin === fixtureOtherOrigin)
                     error.acceptCertificate()
                 else
                     error.rejectCertificate()

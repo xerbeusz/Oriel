@@ -340,6 +340,7 @@
   "Pobrane pliki": "Downloads",
   "Pobrany plik": "Downloaded file",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Wait for the vault operation to finish before quitting the application.",
+  "Podaj login konta, dla którego zapisać hasło.": "Enter the username for this password.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "The preview is outdated. Choose the image again.",
   "Podgląd skali  ·  ": "Scale preview  ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Panel divider. Use the arrow keys to change the width.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "URL field",
   "Pomniejsz (⌘−)": "Zoom out (⌘−)",
   "Poprzedni wynik": "Previous result",
+  "Potwierdź login": "Confirm username",
   "Powiększ (⌘+)": "Zoom in (⌘+)",
   "Powiększ tekst": "Increase text size",
   "Powiększenie": "Zoom",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Choose a sign-in certificate",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "This website requests a certificate to verify your identity.",
+  "Wystawca: ": "Issuer: ",
+  "Ważny do: ": "Valid until: ",
+  "Użyj tego certyfikatu": "Use this certificate"
 }

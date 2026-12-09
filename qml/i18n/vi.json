@@ -340,6 +340,7 @@
   "Pobrane pliki": "Tải về",
   "Pobrany plik": "Tập tin đã tải về",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Chờ cho đến khi thao tác kho hoàn tất trước khi thoát khỏi ứng dụng.",
+  "Podaj login konta, dla którego zapisać hasło.": "Nhập tên người dùng cho mật khẩu này.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Xem thử đã lỗi thời. Hãy chọn lại hình ảnh.",
   "Podgląd skali  ·  ": "Xem thử  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Bộ chia bảng. Dùng phím mũi tên để thay đổi độ rộng.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "Địa chỉ URL",
   "Pomniejsz (⌘−)": "Thu nhỏ (⌘−)",
   "Poprzedni wynik": "Kết quả trước",
+  "Potwierdź login": "Xác nhận tên người dùng",
   "Powiększ (⌘+)": "Phóng to (⌘+)",
   "Powiększ tekst": "Tăng kích thước văn bản",
   "Powiększenie": "Phóng to",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Chọn chứng chỉ để đăng nhập",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Trang web này yêu cầu chứng chỉ để xác minh danh tính của bạn.",
+  "Wystawca: ": "Nhà phát hành: ",
+  "Ważny do: ": "Có hiệu lực đến: ",
+  "Użyj tego certyfikatu": "Dùng chứng chỉ này"
 }

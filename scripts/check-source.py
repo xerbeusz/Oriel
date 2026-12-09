@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""Check tracked first-party sources without rewriting them."""
+"""Check first-party sources from a checkout or unchanged source archive."""
 
 import argparse
 from pathlib import Path
 import subprocess
 import tokenize
 
+from source_inventory import SourceInventoryError, source_files as inventory_files
+
 ROOT = Path(__file__).resolve().parents[1]
 CPP_SUFFIXES = {".cpp", ".h", ".mm"}
 
 
 def source_files():
-    names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
     return [
         ROOT / name
-        for name in names.decode("utf-8").split("\0")
-        if name and not name.startswith(("assets/translation/vendor/", "legal/"))
+        for name in inventory_files(ROOT)
+        if not name.startswith(("assets/translation/vendor/", "legal/"))
     ]
 
 
@@ -124,4 +125,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SourceInventoryError as error:
+        raise SystemExit(str(error)) from None

@@ -126,11 +126,16 @@ ApplicationWindow {
         id: orielPackageSmokeLoader
         active: Qt.application.arguments.indexOf("--oriel-package-smoke-test") >= 0 && browserBackend.ready
         visible: false
-        sourceComponent: Component {
-            PackageSmoke {
-                app: root
-            }
+        property bool selected: false
+        function selectDriver() {
+            if (!active || selected)
+                return
+            selected = true
+            const performance = Qt.application.arguments.indexOf("--oriel-performance-check") >= 0
+            setSource(Qt.resolvedUrl(performance ? "PerformanceSmoke.qml" : "PackageSmoke.qml"), {app: root})
         }
+        onActiveChanged: selectDriver()
+        Component.onCompleted: selectDriver()
     }
     header: Item {
         id: frameHeader
@@ -618,6 +623,9 @@ ApplicationWindow {
             split_ratio: 0.5
         })
     property var tabViews: ({})
+    // Browser-owned opener bindings. Restored or ordinary tabs never inherit
+    // script-close authority, even when Chromium permits window.close().
+    property var scriptWindows: ({})
     // At most four page surfaces are presented; resize only those surfaces.
     property var presentedPaneIds: []
     property int tabBarActiveIndex: -1
@@ -660,9 +668,7 @@ ApplicationWindow {
         }
     }
     readonly property bool sidebarCollapsedByChoice: !!state.settings.sidebar_collapsed
-    readonly property var activeTab: (state.tabs || []).find(function (t) {
-        return t.id === state.active_id
-    }) || ({})
+    readonly property var activeTab: activeSurface ? activeSurface.tabState : ({})
     readonly property var activeSurface: tabViews[state.active_id] || null
     readonly property var activeWebView: activeSurface && !activeSurface.homeShown && !activeSurface.inPictureInPicture && !activeSurface.readerActive ? activeSurface.webView : null
 
@@ -693,7 +699,7 @@ ApplicationWindow {
     }
     BrowserBackend {
         id: browserBackend
-        onStateJsonChanged: root.applySnapshot(stateJson)
+        onStateJsonChanged: root.applyPublication()
         onReadyChanged: if (ready) {
             root.applySnapshot(stateJson)
             root.orielMigrateWallpaper()
@@ -751,11 +757,114 @@ ApplicationWindow {
             return null
         }
     }
-    function applySnapshot(raw, parsed) {
-        if (!raw || raw === lastApplied)
+    function updatePage(payload) {
+        if (!browserBackend.ready)
+            return
+        try {
+            var failure = browserBackend.updatePage(JSON.stringify(payload))
+            if (failure)
+                toast(UiText.error(JSON.parse(failure).error) || qsTranslate("OrielUI", "Nie udało się wykonać polecenia."))
+        } catch (error) {
+            toast(qsTranslate("OrielUI", "Nie udało się wykonać polecenia: ") + error)
+        }
+    }
+    function applyPublication() {
+        if (applying || snapshotPending) {
+            requestSnapshot()
+            return
+        }
+        var patch = browserBackend.latestPageUpdate()
+        if (patch)
+            applyPageUpdate(patch)
+        else
+            applySnapshot(browserBackend.stateJson)
+    }
+    function requestSnapshot() {
+        if (snapshotPending)
+            return
+        snapshotPending = true
+        if (!applying)
+            Qt.callLater(root.resyncSnapshot)
+    }
+    function resyncSnapshot() {
+        if (applying || !snapshotPending)
+            return
+        snapshotPending = false
+        applySnapshot(browserBackend.stateJson, null, true)
+    }
+    function finishApplying() {
+        applying = false
+        if (snapshotPending)
+            Qt.callLater(root.resyncSnapshot)
+    }
+    function applyPageUpdate(raw) {
+        if (applying || snapshotPending) {
+            requestSnapshot()
+            return
+        }
+        applying = true
+        try {
+            var patch = JSON.parse(raw)
+            if (!patch || !Number.isSafeInteger(patch.baseRevision) || patch.baseRevision < 0
+                    || !Number.isSafeInteger(patch.revision) || patch.baseRevision !== state.revision
+                    || patch.revision !== patch.baseRevision + 1 || !patch.activeProfile
+                    || patch.activeProfile !== state.active_profile) {
+                requestSnapshot()
+                return
+            }
+            lastApplied = ""
+            if ("tab" in patch && !applyTabMetadata(patch.tab)) {
+                requestSnapshot()
+                return
+            }
+            state.revision = patch.revision
+        } catch (_) {
+            requestSnapshot()
+        } finally {
+            finishApplying()
+        }
+    }
+    function applyTabMetadata(update) {
+        if (!update || typeof update.id !== "string" || !update.id || typeof update.title !== "string"
+                || typeof update.url !== "string" || typeof update.loading !== "boolean")
+            return false
+        var record = state.tabs.find(function (tab) { return tab.id === update.id })
+        var surface = tabViews[update.id]
+        if (!record || record.profile_id !== state.active_profile || !surface)
+            return false
+        var rowIndex = -1
+        if (record.space_id === state.active_space) {
+            for (var i = 0; i < tabList.count; ++i) {
+                var row = tabList.get(i)
+                if (row.tabId === update.id && !row.closingTab) {
+                    rowIndex = i
+                    break
+                }
+            }
+            if (rowIndex < 0)
+                return false
+        }
+        record.title = update.title
+        record.url = update.url
+        record.loading = update.loading
+        surface.tabState = Object.assign({}, record)
+        if (rowIndex >= 0) {
+            var current = tabList.get(rowIndex)
+            var title = UiText.tabTitle(record)
+            if (current.tabTitle !== title)
+                tabList.setProperty(rowIndex, "tabTitle", title)
+            if (current.tabUrl !== record.url)
+                tabList.setProperty(rowIndex, "tabUrl", record.url)
+            if (current.loadingTab !== record.loading)
+                tabList.setProperty(rowIndex, "loadingTab", record.loading)
+        }
+        return true
+    }
+    function applySnapshot(raw, parsed, force) {
+        if (!raw || (!force && raw === lastApplied))
             return
         if (applying) {
-            snapshotPending = true
+            requestSnapshot()
             return
         }
         applying = true
@@ -784,6 +893,7 @@ ApplicationWindow {
             Object.keys(registry).forEach(function (id) {
                 var surface = registry[id]
                 if (surface.tabState.profile_id === next.active_profile && !ids[id]) {
+                    delete scriptWindows[id]
                     surface.destroy()
                     delete registry[id]
                     registryChanged = true
@@ -796,6 +906,8 @@ ApplicationWindow {
                 next.spaces = previous.spaces
             state = next
             next.tabs.forEach(function (tab) {
+                if (scriptWindows[tab.id] && !windowContextMatches(tab, scriptWindows[tab.id]))
+                    delete scriptWindows[tab.id]
                 var surface = registry[tab.id]
                 if (surface) {
                     if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab))
@@ -811,7 +923,7 @@ ApplicationWindow {
             })
             if (registryChanged)
                 tabViews = Object.assign({}, registry)
-            if (registryChanged || SnapshotPolicy.tabStripPresentationChanged(previous, next))
+            if (force || registryChanged || SnapshotPolicy.tabStripPresentationChanged(previous, next))
                 syncTabList(previous)
             if (previous.active_profile !== next.active_profile || previous.settings.download_directory !== next.settings.download_directory) {
                 Object.keys(profiles).forEach(function (key) {
@@ -827,13 +939,7 @@ ApplicationWindow {
         } catch (error) {
             toast(qsTranslate("OrielUI", "Błąd aktualizacji interfejsu: ") + error)
         } finally {
-            applying = false
-            if (snapshotPending) {
-                snapshotPending = false
-                Qt.callLater(function () {
-                    root.applySnapshot(browserBackend.stateJson)
-                })
-            }
+            finishApplying()
         }
     }
     // The closing row is presentation-only: Rust and the page surface are
@@ -1063,29 +1169,79 @@ ApplicationWindow {
         }))
             presentedPaneIds = ids.slice()
     }
+    function windowContextMatches(tab, binding) {
+        return !!tab && tab.profile_id === binding.profile && tab.container_id === binding.container && tab.private === binding.privateTab
+    }
     function openWindowRequest(source, request) {
         if (!request.userInitiated) {
             toast(qsTranslate("OrielUI", "Zablokowano automatyczne wyskakujące okno."))
             return
         }
+        if (!source || tabViews[source.tabId] !== source)
+            return
+        var opener = state.tabs.find(function (tab) { return tab.id === source.tabId })
+        if (!opener || opener.profile_id !== state.active_profile)
+            return
+        var binding = {
+            openerId: opener.id,
+            profile: opener.profile_id,
+            container: opener.container_id,
+            privateTab: opener.private
+        }
+        if (!windowContextMatches(source.tabState, binding))
+            return
         var previous = state.active_id
+        var previousTabs = state.tabs
         var next = act("new_tab", {
             source_id: source.tabId,
             url: "about:blank"
         })
-        if (!next)
+        if (!next || next.active_profile !== binding.profile || previousTabs.some(function (tab) { return tab.id === next.active_id }))
             return
         var destination = tabViews[next.active_id]
-        if (!destination)
+        var child = next.tabs.find(function (tab) { return tab.id === next.active_id })
+        if (!destination || !windowContextMatches(child, binding) || !windowContextMatches(destination.tabState, binding))
             return
         destination.ensureLoaded(true)
+        var view = destination.webView
+        if (!view)
+            return
         destination.nativeBlank = true
         destination.acceptingPageEvents = true
-        destination.webView.acceptAsNewWindow(request)
-        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab)
+        binding.surface = destination
+        binding.view = view
+        scriptWindows[child.id] = binding
+        try {
+            view.acceptAsNewWindow(request)
+        } catch (_) {
+            delete scriptWindows[child.id]
+            return
+        }
+        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab && state.active_profile === binding.profile && state.tabs.some(function (tab) { return tab.id === previous }))
             act("activate", {
                 id: previous
             })
+    }
+    function closeWindowRequest(surface, view) {
+        if (!surface)
+            return false
+        var binding = scriptWindows[surface.tabId]
+        var tab = state.tabs.find(function (item) { return item.id === surface.tabId })
+        if (!binding || binding.surface !== surface || tabViews[surface.tabId] !== surface || !view || binding.view !== view || surface.webView !== view || state.active_profile !== binding.profile || !windowContextMatches(tab, binding) || !windowContextMatches(surface.tabState, binding))
+            return false
+        var restoreOpener = state.active_id === surface.tabId
+        // Consume before dispatch: close destroys the surface and can emit
+        // further Qt callbacks. No credentials or save candidates are moved.
+        delete scriptWindows[surface.tabId]
+        var next = act("close", { id: surface.tabId })
+        if (!next)
+            return false
+        if (restoreOpener && next.active_profile === binding.profile) {
+            var opener = next.tabs.find(function (item) { return item.id === binding.openerId })
+            if (windowContextMatches(opener, binding) && opener.space_id === next.active_space)
+                act("activate", { id: opener.id })
+        }
+        return true
     }
     function isHome(url) {
         return !url || url === "oriel://newtab" || url === "oriel://home" || url === "glass://newtab" || url === "about:blank"

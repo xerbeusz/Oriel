@@ -1,7 +1,7 @@
 """Build and exercise the complete Oriel application against an isolated HTTPS fixture.
 
 Requires the project's supported C++ Qt SDK, Rust and OpenSSL. Run from a Git
-checkout with the same QMAKE/build environment as the desktop application:
+checkout or an unchanged source archive with the desktop QMAKE/build environment:
     python3 scripts/full_app_auth_qt_test.py --work-dir /absolute/new/test-directory
 
 Only PackageSmoke.qml is replaced in a temporary source copy, with an in-process
@@ -28,12 +28,15 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 import uuid
 
+from source_inventory import SourceInventoryError, copy_source_files
+
 
 ROOT = Path(__file__).resolve().parents[1]
 USER = "fixtureuser"
 PASSWORD = "fixturepassword"
 MASTER = "Oriel full flow master password 2026"
 MARKER = "ORIEL_FULL_AUTH_OK_v1"
+POPUP_MARKER = "ORIEL_FULL_AUTH_POPUP_OK_v1"
 
 
 class FixturePage(http.server.BaseHTTPRequestHandler):
@@ -66,6 +69,41 @@ class FixturePage(http.server.BaseHTTPRequestHandler):
                 <button id=go>Sign in</button></form>""")
         elif path == "/done":
             self.page("<!doctype html><meta charset=utf-8><h1>Signed in</h1>")
+        elif path == "/popup-opener":
+            self.server.popup_opener_count += 1
+            self.page("""<!doctype html><meta charset=utf-8><title>Oriel popup opener fixture</title>
+                <style>body{margin:30px}button{display:block;width:260px;height:40px;margin-bottom:20px}</style>
+                <button id=open-popup>Open identity window</button>
+                <button id=close-ordinary>Try closing this ordinary tab</button>
+                <output id=popup-result>waiting</output>
+                <script>
+                document.querySelector('#open-popup').addEventListener('click', event => {
+                    window.__popupTrusted = event.isTrusted;
+                    window.__popup = window.open('/popup-child', '_blank', 'popup,width=420,height=280');
+                });
+                window.addEventListener('message', event => {
+                    if (event.origin === location.origin && event.source === window.__popup
+                            && event.data === 'fixture-popup-finished')
+                        document.querySelector('#popup-result').textContent = 'finished';
+                });
+                document.querySelector('#close-ordinary').addEventListener('click', event => {
+                    window.__ordinaryCloseTrusted = event.isTrusted;
+                    window.close();
+                });
+                </script>""")
+        elif path == "/popup-child":
+            self.server.popup_child_count += 1
+            self.page("""<!doctype html><meta charset=utf-8><title>Oriel identity window fixture</title>
+                <style>body{margin:30px}button{width:260px;height:40px}</style>
+                <button id=finish-popup>Finish identity flow</button>
+                <script>
+                document.querySelector('#finish-popup').addEventListener('click', event => {
+                    if (event.isTrusted && window.opener) {
+                        window.opener.postMessage('fixture-popup-finished', location.origin);
+                        window.close();
+                    }
+                });
+                </script>""")
         elif path == "/favicon.ico":
             self.page("", status=204)
         else:
@@ -171,23 +209,11 @@ def make_certificates(work: Path):
 
 
 def copy_sources(destination: Path):
-    """Copy tracked working files, excluding generated targets and user state."""
-    names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for name in filter(None, names):
-        relative = Path(name)
-        if relative.is_absolute() or ".." in relative.parts:
-            raise RuntimeError("Invalid source path in Git index")
-        source, target = ROOT / relative, destination / relative
-        if not source.is_file() and not source.is_symlink():
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_symlink():
-            target.symlink_to(os.readlink(source))
-        else:
-            shutil.copy2(source, target)
-    shutil.copy2(
-        ROOT / "scripts/fixtures/FullAppAuthSmoke.qml", destination / "qml/PackageSmoke.qml"
-    )
+    """Copy the source inventory before substituting the test-only QML driver."""
+    driver = "scripts/fixtures/FullAppAuthSmoke.qml"
+    package_smoke = "qml/PackageSmoke.qml"
+    copy_source_files(ROOT, destination, required=(driver, package_smoke))
+    shutil.copy2(destination / driver, destination / package_smoke)
 
 
 def run(work: Path, binary: Path | None, timeout: int):
@@ -251,6 +277,7 @@ def run(work: Path, binary: Path | None, timeout: int):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixturePage) as server:
         server.daemon_threads = True
         server.post_count = server.success_count = 0
+        server.popup_opener_count = server.popup_child_count = 0
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert, key)
         server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -285,12 +312,14 @@ def run(work: Path, binary: Path | None, timeout: int):
             server.shutdown()
             thread.join(timeout=5)
     output = log_path.read_text(errors="replace")
-    if status != 0 or MARKER not in output:
+    if status != 0 or MARKER not in output or POPUP_MARKER not in output:
         raise RuntimeError(
             f"Full application authentication test failed (exit {status}); inspect {log_path}"
         )
     if server.post_count != 1 or server.success_count != 1:
         raise RuntimeError("Unexpected form submissions: filling must never submit automatically")
+    if server.popup_opener_count != 1 or server.popup_child_count != 1:
+        raise RuntimeError("The complete native popup lifecycle did not reach both HTTPS documents")
     files = list(data.rglob("password-vault.json")) + list(data.rglob("password-vault.json.bak"))
     if len(files) != 2:
         raise RuntimeError("The real application did not persist both encrypted vault copies")
@@ -302,7 +331,8 @@ def run(work: Path, binary: Path | None, timeout: int):
             raise RuntimeError("Invalid persisted vault envelope")
     print(
         "PASS: full Main/TabSurface/CXX-Qt/worker/vault authentication flow, one trusted HTTPS POST, "
-        "native Save, lock/unlock, stored-credential fill and encrypted primary/backup files.",
+        "native Save, lock/unlock, stored-credential fill, encrypted primary/backup files, "
+        "trusted popup creation/close and ordinary-tab close protection.",
         flush=True,
     )
     print(f"Test diagnostics: {log_path}", flush=True)
@@ -330,4 +360,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SourceInventoryError as error:
+        raise SystemExit(str(error)) from None

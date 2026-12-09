@@ -340,6 +340,7 @@
   "Pobrane pliki": "下載",
   "Pobrany plik": "已下載文件",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "在退出應用程序之前,等待庫操作完成。",
+  "Podaj login konta, dla którego zapisać hasło.": "請輸入此密碼對應的用戶名稱。",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "預覽已過時。 請再次選擇圖像。",
   "Podgląd skali  ·  ": "比例預覽 ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "面板分隔器。 使用箭頭鍵更改寬度。",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "URL 字段",
   "Pomniejsz (⌘−)": "縮放 ( )⌘−)",
   "Poprzedni wynik": "以前的結果",
+  "Potwierdź login": "確認用戶名稱",
   "Powiększ (⌘+)": "放大 (⌘+)",
   "Powiększ tekst": "增加文本大小",
   "Powiększenie": "縮放",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "選擇登入憑證",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "此網站要求使用憑證驗證您的身分。",
+  "Wystawca: ": "簽發者：",
+  "Ważny do: ": "有效期限：",
+  "Użyj tego certyfikatu": "使用此憑證"
 }

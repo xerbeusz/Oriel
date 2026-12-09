@@ -340,6 +340,7 @@
   "Pobrane pliki": "Загрузок",
   "Pobrany plik": "Загруженный файл",
   "Poczekaj na zakończenie operacji sejfu przed zamknięciem aplikacji.": "Перед завершением работы с приложением подождите завершения операции с хранилищем.",
+  "Podaj login konta, dla którego zapisać hasło.": "Введите имя пользователя для этого пароля.",
   "Podgląd jest nieaktualny. Wybierz obraz ponownie.": "Предварительный просмотр устарел. Выберите изображение снова.",
   "Podgląd skali  ·  ": "Предварительный просмотр ·  ",
   "Podział paneli. Użyj strzałek, aby zmienić szerokość.": "Разделитель панели. Используйте клавиши со стрелками для изменения ширины.",
@@ -353,6 +354,7 @@
   "Pole adresu URL": "Поле URL",
   "Pomniejsz (⌘−)": "Уменьшить масштаб (⌘−)",
   "Poprzedni wynik": "Предыдущий результат",
+  "Potwierdź login": "Подтвердить имя пользователя",
   "Powiększ (⌘+)": "Увеличить (⌘+)",
   "Powiększ tekst": "Увеличить размер текста",
   "Powiększenie": "Увеличение",
@@ -635,5 +637,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Выберите сертификат для входа",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Этот сайт запрашивает сертификат для подтверждения вашей личности.",
+  "Wystawca: ": "Издатель: ",
+  "Ważny do: ": "Действителен до: ",
+  "Użyj tego certyfikatu": "Использовать этот сертификат"
 }

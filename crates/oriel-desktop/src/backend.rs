@@ -13,7 +13,7 @@ pub mod ffi {
     extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[qproperty(QString, state_json, cxx_name = "stateJson")]
+        #[qproperty(QString, state_json, cxx_name = "stateJson", READ = read_state_json, NOTIFY)]
         #[qproperty(QString, error_message, cxx_name = "errorMessage")]
         #[qproperty(QString, storage_root, cxx_name = "storageRoot")]
         #[qproperty(bool, ready)]
@@ -28,6 +28,17 @@ pub mod ffi {
         #[qinvokable]
         fn dispatch(self: Pin<&mut BrowserBackend>, action: &QString, payload: &QString)
             -> QString;
+
+        #[cxx_name = "readStateJson"]
+        fn read_state_json(self: &BrowserBackend) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "latestPageUpdate"]
+        fn latest_page_update(self: &BrowserBackend) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "updatePage"]
+        fn update_page(self: Pin<&mut BrowserBackend>, payload: &QString) -> QString;
 
         #[qinvokable]
         fn shutdown(self: Pin<&mut BrowserBackend>) -> bool;
@@ -96,9 +107,10 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use directories::ProjectDirs;
 use document::same_page_url;
-use oriel_core::Core;
+use oriel_core::{Core, PageUpdate};
 use oriel_translation::TranslationService;
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{
@@ -107,7 +119,9 @@ use std::sync::{
 };
 
 pub struct BrowserBackendRust {
-    state_json: QString,
+    full_state: OnceCell<QString>,
+    page_patch: QString,
+    publication: u64,
     published_notice: String,
     error_message: QString,
     storage_root: QString,
@@ -130,9 +144,11 @@ pub struct BrowserBackendRust {
 impl Default for BrowserBackendRust {
     fn default() -> Self {
         Self {
-            state_json: QString::from(
+            full_state: OnceCell::from(QString::from(
                 r#"{"revision":0,"tabs":[],"panes":[],"profiles":[],"spaces":[],"bookmarks":[],"history":[],"settings":{},"route":"browser","mode":"single","active_id":"","active_profile":"","active_space":"","notice":""}"#,
-            ),
+            )),
+            page_patch: QString::default(),
+            publication: 0,
             published_notice: String::new(),
             error_message: QString::default(),
             storage_root: QString::default(),
@@ -209,13 +225,8 @@ impl ffi::BrowserBackend {
                     match loaded {
                         Ok(core) => {
                             let snapshot = core.snapshot();
-                            let state = snapshot.to_string();
-                            backend.as_mut().rust_mut().active_profile =
-                                snapshot["active_profile"].as_str().unwrap_or("").to_owned();
-                            backend.as_mut().rust_mut().published_notice =
-                                snapshot["notice"].as_str().unwrap_or("").to_owned();
                             backend.as_mut().rust_mut().core = Some(core);
-                            backend.as_mut().set_state_json(QString::from(state));
+                            backend.as_mut().publish_full(snapshot);
                             backend.as_mut().set_ready(true);
                         }
                         Err(message) => {
@@ -232,13 +243,42 @@ impl ffi::BrowserBackend {
         }
     }
 
-    pub fn dispatch(mut self: Pin<&mut Self>, action: &QString, payload: &QString) -> QString {
+    pub fn read_state_json(&self) -> QString {
+        let backend = self.rust();
+        backend
+            .full_state
+            .get_or_init(|| {
+                let core = backend
+                    .core
+                    .as_ref()
+                    .expect("patch requires an initialized Core");
+                QString::from(
+                    core.snapshot_with_notice(&backend.published_notice)
+                        .to_string(),
+                )
+            })
+            .clone()
+    }
+
+    pub fn latest_page_update(&self) -> QString {
+        self.rust().page_patch.clone()
+    }
+
+    pub fn dispatch(self: Pin<&mut Self>, action: &QString, payload: &QString) -> QString {
+        self.run_command(Some(&action.to_string()), payload)
+    }
+
+    pub fn update_page(self: Pin<&mut Self>, payload: &QString) -> QString {
+        self.run_command(None, payload)
+    }
+
+    // Only the dedicated page callback consumes local publications.
+    fn run_command(mut self: Pin<&mut Self>, action: Option<&str>, payload: &QString) -> QString {
         if !*self.ready() || *self.closing() {
             return failure("Profil nie jest jeszcze gotowy.");
         }
-        let action = action.to_string();
         let payload = payload.to_string();
-        if payload.len() > 2 * 1024 * 1024 || action.len() > 80 {
+        if payload.len() > 2 * 1024 * 1024 || action.is_some_and(|a| a.len() > 80) {
             return failure("Przekroczono dozwolony rozmiar polecenia.");
         }
         let value: Value = match serde_json::from_str(&payload) {
@@ -251,36 +291,64 @@ impl ffi::BrowserBackend {
             let Some(core) = &mut backend.core else {
                 return failure("Profil jest niedostępny.");
             };
-            core.dispatch_if_changed(&action, value, &backend.published_notice)
-        };
-        let state = match result {
-            Ok(Some(state)) => state,
-            Ok(None) => return self.state_json().clone(),
-            Err(message) => {
-                self.as_mut().set_error_message(QString::from(&message));
-                return failure(&message);
+            match action {
+                Some(action) => core
+                    .dispatch_if_changed(action, value, &backend.published_notice)
+                    .map(|state| state.map_or(PageUpdate::Unchanged, PageUpdate::Full)),
+                None => core.dispatch_page_update(value, &backend.published_notice),
             }
         };
-
-        let encoded = QString::from(state.to_string());
-        let profile = state["active_profile"].as_str().unwrap_or("");
-        let profile_changed = profile != self.rust().active_profile;
-        let state_changed = self.state_json() != &encoded;
-        // Vault invalidation can emit a synchronous signal before stateJsonChanged.
-        // Stage both values so a command from either signal sees the published state.
-        self.as_mut().rust_mut().published_notice =
-            state["notice"].as_str().unwrap_or("").to_owned();
-        if state_changed {
-            self.as_mut().rust_mut().state_json = encoded.clone();
+        match result {
+            Ok(PageUpdate::Unchanged) if action.is_some() => self.read_state_json(),
+            Ok(PageUpdate::Unchanged) => QString::default(),
+            Ok(PageUpdate::Local(patch)) => {
+                let backend = self.as_mut().rust_mut().get_mut();
+                backend.full_state.take();
+                backend.page_patch = QString::from(patch.to_string());
+                backend.publication = backend.publication.wrapping_add(1);
+                self.as_mut().state_json_changed();
+                QString::default()
+            }
+            Ok(PageUpdate::Full(state)) => {
+                let encoded = self.as_mut().publish_full(state);
+                if action.is_some() {
+                    encoded
+                } else {
+                    QString::default()
+                }
+            }
+            Err(message) => {
+                self.as_mut().set_error_message(QString::from(&message));
+                failure(&message)
+            }
         }
+    }
+
+    fn publish_full(mut self: Pin<&mut Self>, state: Value) -> QString {
+        let encoded = QString::from(state.to_string());
+        let profile = state["active_profile"].as_str().expect("snapshot profile");
+        let backend = self.as_mut().rust_mut().get_mut();
+        // The initial load publishes state before ready; vault startup follows ready.
+        let profile_changed =
+            !backend.active_profile.is_empty() && profile != backend.active_profile;
+        let state_changed = backend.full_state.get() != Some(&encoded);
+        backend.published_notice = state["notice"]
+            .as_str()
+            .expect("snapshot notice")
+            .to_owned();
+        backend.active_profile = profile.to_owned();
+        backend.full_state = OnceCell::from(encoded.clone());
+        backend.page_patch = QString::default();
+        backend.publication = backend.publication.wrapping_add(1);
+        let publication = backend.publication;
         if profile_changed {
-            self.as_mut().rust_mut().active_profile = profile.to_owned();
             self.rust()
                 .translation_cancel
                 .store(true, Ordering::Release);
             self.as_mut().invalidate_vault(profile);
         }
-        if state_changed && self.state_json() == &encoded {
+        // Vault invalidation may synchronously publish a newer full state or patch.
+        if state_changed && self.rust().publication == publication {
             self.as_mut().state_json_changed();
         }
         if profile_changed
@@ -290,7 +358,6 @@ impl ffi::BrowserBackend {
             self.as_mut()
                 .vault_command(&QString::from("status"), &QString::from("{}"));
         }
-        // A reentrant command may have replaced stateJson since this command ran.
         encoded
     }
 

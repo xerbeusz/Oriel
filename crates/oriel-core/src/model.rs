@@ -159,14 +159,14 @@ pub(crate) struct Profile {
     pub settings: Settings,
     pub spaces: Vec<Space>,
     pub active_space: String,
-    pub tabs: Vec<Tab>,
+    pub tabs: Vec<Arc<Tab>>,
     pub active_id: String,
     pub panes: Vec<String>,
     pub mode: Mode,
     pub split_ratio: f64,
-    pub bookmarks: Arc<Vec<Bookmark>>,
-    pub history: Arc<Vec<Visit>>,
-    pub closed_tabs: Vec<Tab>,
+    pub bookmarks: Arc<Vec<Arc<Bookmark>>>,
+    pub history: Arc<Vec<Arc<Visit>>>,
+    pub closed_tabs: Vec<Arc<Tab>>,
 }
 
 impl Profile {
@@ -188,7 +188,7 @@ impl Profile {
             spaces: vec![space],
             active_id: tab.id.clone(),
             panes: vec![tab.id.clone()],
-            tabs: vec![tab],
+            tabs: vec![Arc::new(tab)],
             mode: Mode::Single,
             split_ratio: 0.5,
             bookmarks: Arc::new(Vec::new()),
@@ -206,7 +206,7 @@ impl Profile {
                 NEW_TAB.into(),
                 false,
             );
-            self.tabs.push(tab);
+            self.tabs.push(Arc::new(tab));
         }
         if !self
             .tabs
@@ -264,7 +264,7 @@ pub(crate) struct Document {
     pub schema_version: u32,
     pub revision: u64,
     pub active_profile: String,
-    pub profiles: Vec<Profile>,
+    pub profiles: Vec<Arc<Profile>>,
 }
 
 impl Document {
@@ -274,13 +274,13 @@ impl Document {
             schema_version: SCHEMA_VERSION,
             revision: 0,
             active_profile: profile.id.clone(),
-            profiles: vec![profile],
+            profiles: vec![Arc::new(profile)],
         }
     }
 
-    pub fn persistent(&self) -> Self {
-        let mut data = self.clone();
-        for profile in &mut data.profiles {
+    pub fn into_persistent_bytes(mut self) -> Result<Vec<u8>, serde_json::Error> {
+        for profile in &mut self.profiles {
+            let profile = Arc::make_mut(profile);
             profile
                 .tabs
                 .retain(|tab| !tab.private && profile.settings.restore_session);
@@ -294,6 +294,6 @@ impl Document {
             // Ephemeral private active IDs and pane membership must never reach disk.
             profile.ensure_active();
         }
-        data
+        serde_json::to_vec(&self)
     }
 }

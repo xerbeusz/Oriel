@@ -238,14 +238,14 @@ class BergamotTranslatorWorker {
      * @return {Promise<BergamotTranslator>}
      */
     loadModule() {
-        return new Promise(async (resolve, reject) => {
+        return new Promise((resolve, reject) => {
             try {
-                const response = await self.fetch(new URL('./bergamot-translator-worker.wasm', self.location));
-
                 Object.assign(Module, {
                     instantiateWasm: (info, accept) => {
                         try {
-                            WebAssembly.instantiateStreaming(response, {
+                            // Oriel: fetch WASM only after the synchronous glue import
+                            // has loaded, so neither response blocks the other.
+                            WebAssembly.instantiateStreaming(self.fetch(new URL('./bergamot-translator-worker.wasm', self.location)), {
                                 ...info,
                                 'wasm_gemm': this.options.useNativeIntGemm
                                     ? this.linkNativeIntGemm(info)
