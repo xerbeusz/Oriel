@@ -167,6 +167,7 @@ ApplicationWindow {
             }
             onUrlChanged: offer.urlChanged()
             onNavigationRequested: function (request) {
+                fixtureDriver.navigation(request.navigationType, request.isMainFrame, request.hasFormData)
                 offer.beforeNavigation(request)
             }
             onLoadingChanged: function (info) {
@@ -182,7 +183,8 @@ ApplicationWindow {
             onCertificateError: function (error) {
                 // This ephemeral test server alone uses a self-signed certificate.
                 // The application certificate policy is not loaded or changed.
-                if (fixtureApp.originForUrl(error.url.toString()) === fixtureOrigin)
+                const origin = fixtureApp.originForUrl(error.url.toString())
+                if (origin === fixtureOrigin || origin === fixtureOtherOrigin)
                     error.acceptCertificate()
                 else
                     error.rejectCertificate()

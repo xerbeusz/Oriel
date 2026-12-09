@@ -516,7 +516,7 @@ def verify_and_publish(root, logs, qt_root, languages, arch, qml_files, modules,
         gate = json.loads(gate_bytes)
         phases = {p["name"]: p["status"] for p in gate["phases"]}
         if (gate["schemaVersion"] != 1 or gate["result"] != "passed" or gate["observationSeconds"] != 180
-                or phases != dict.fromkeys(("identity", "core", "fixtures", "native"), "passed")
+                or phases != dict.fromkeys(validate_rebuild.PHASES, "passed")
                 or gate["identity"]["binary"] != str((output_bundle / "Contents/MacOS/oriel-browser").resolve())
                 or gate["identity"].get("app") != str(output_bundle.resolve())):
             raise RuntimeError("Advanced rebuild did not verify this candidate")

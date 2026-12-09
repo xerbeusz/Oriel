@@ -19,7 +19,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QUrl, Qt, Slot, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
@@ -31,6 +31,7 @@ from PySide6.QtWebEngineQuick import QtWebEngineQuick
 ROOT = Path(__file__).resolve().parents[1]
 USER = "fixtureuser"
 PASSWORD = "fixturepassword"
+NEW_PASSWORD = "newfixturepassword"
 LOGS = []
 
 
@@ -45,6 +46,7 @@ class Driver(QObject):
         super().__init__()
         self.calls = []
         self.events = []
+        self.navigations = []
 
     @Slot(str, result=str)
     def originForUrl(self, url):
@@ -62,6 +64,10 @@ class Driver(QObject):
     @Slot(str)
     def event(self, event):
         self.events.append(event)
+
+    @Slot(int, bool, bool)
+    def navigation(self, kind, main, form_data):
+        self.navigations.append({"type": kind, "main": main, "hasFormData": form_data})
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -87,18 +93,55 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def return_form(self, destination, method="post"):
+        self.send(f'''<!doctype html><meta charset=utf-8>
+            <form id=return method="{method}" action="{destination}">
+            <input type=hidden name=response value=opaque-fixture-response></form>
+            <script>document.getElementById('return').submit()</script>''')
+
     def do_GET(self):
-        if self.path.startswith("/login"):
+        if self.path.startswith("/new-password"):
+            query = urlsplit(self.path).query
+            options = parse_qs(query)
+            mode = options.get("mode", ["register"])[0]
+            label = {"register": "Create account", "reset": "Reset password", "change": "Change password"}[mode]
+            current = ('<input id=old name=old type=password autocomplete=current-password>'
+                       if mode == "change" else "")
+            confirmation = ('' if "single" in options else
+                            '<input id=confirm name=confirmation type=password autocomplete=new-password>')
+            reveal_confirmation = ('' if "single" in options else
+                                   '''<button id=reveal-confirm type=button
+                                   onclick="this.form.elements.confirmation.type='text'">Show confirmation</button>''')
+            hold = ' onsubmit="event.preventDefault()"' if "hold" in options else ""
+            self.send(f'''<!doctype html><meta charset=utf-8>
+                <style>body{{margin:30px}}input,button{{display:block;width:240px;height:40px;margin-bottom:20px}}</style>
+                <form method=post{hold} action="/new-password-session?{query}">
+                <input id=u name=username autocomplete=username>{current}
+                <input id=p name=password type=password autocomplete=new-password>{confirmation}
+                <button id=reveal-all type=button
+                onclick="this.form.querySelectorAll('input[type=password]').forEach(field=>field.type='text')">Show passwords</button>
+                {reveal_confirmation}
+                <button id=go>{label}</button></form>''')
+        elif self.path.startswith("/login"):
             query = urlsplit(self.path).query
             action = "/session" + ("?" + query if query else "")
+            target = ' target="_top"' if "target_top=1" in query else ""
+            hold = ' onsubmit="event.preventDefault()"' if "hold=1" in query else ""
+            leave = (f'<a id=leave href="{self.server.other_origin}/done?explicit=1">Leave sign in</a>'
+                     if hold else "")
             username_attrs = f'value="{USER}" readonly' if "readonly" in query else ""
+            password_attrs = ('name=challenge type=password aria-label="Security code"'
+                              if "masked_otp=1" in query else
+                              'name=password type=password autocomplete=current-password')
             auxiliary = '<iframe src="/slow-frame"></iframe>' if "slow" in query else ""
             self.send(f'''<!doctype html><meta charset=utf-8>
                 <style>body{{margin:30px}}input,button{{display:block;width:240px;height:40px;margin-bottom:20px}}</style>
-                <form method=post action="{action}"><input id=u name=username autocomplete=username {username_attrs}>
-                <input id=p name=password type=password autocomplete=current-password>
-                <button id=go>Sign in</button></form>{auxiliary}''')
+                <form method=post{target}{hold} action="{action}"><input id=u name=username autocomplete=username {username_attrs}>
+                <input id=p {password_attrs}>
+                <button id=go>Sign in</button></form>{auxiliary}{leave}''')
         elif self.path.startswith("/done"):
+            if parse_qs(urlsplit(self.path).query).get("response") == ["opaque-fixture-response"]:
+                self.server.authentication_responses.append({"method": "GET", "path": "/done"})
             frames = (
                 "".join(
                     f'<iframe src="/blank?frame={i}" width=80 height=40></iframe>'
@@ -107,7 +150,18 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 if "frames" in self.path
                 else ""
             )
-            self.send("<!doctype html><h1>Signed in</h1>" + frames)
+            state = parse_qs(urlsplit(self.path).query).get("state", [""])[0]
+            challenge = {
+                "login": '<input id=remaining-password type=password autocomplete=current-password>',
+                "otp": '<label>Verification code<input id=otp autocomplete=one-time-code></label>',
+                "error": '<p role=alert>Incorrect password. Try again.</p>',
+            }.get(state, "")
+            self.send("<!doctype html><h1>Session result</h1>" + frames + challenge)
+        elif self.path == "/handoff?chain_return=1":
+            self.server.handoffs += 1
+            self.send("", 303, self.server.primary_origin + "/done?chain_return=1")
+        elif self.path == "/relay?form_post_chain=1":
+            self.return_form(self.server.primary_origin + "/consume?form_post_chain=1")
         elif self.path == "/identifier":
             self.send("""<!doctype html><style>body{margin:30px}input,button{display:block;width:240px;height:40px;margin-bottom:20px}</style>
                 <form method=post action=/identity-session><input id=u name=username autocomplete=username>
@@ -131,13 +185,44 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        self.server.submissions.append(parse_qs(data.decode()))
+        values = parse_qs(data.decode())
+        if self.path in {"/done?form_post=1", "/consume?form_post_chain=1"}:
+            self.server.authentication_responses.append({"method": "POST", "path": self.path, "fields": values})
+            if values != {"response": ["opaque-fixture-response"]}:
+                self.send("Invalid response", 400)
+            elif self.path.startswith("/consume"):
+                self.send("", 303, self.server.other_origin + "/done?form_post_chain=1")
+            else:
+                self.send("<!doctype html><h1>Signed in</h1>")
+            return
+        self.server.submissions.append(values)
+        if self.path.startswith("/new-password-session?"):
+            query = urlsplit(self.path).query
+            destination = "/new-password" if "rejected=1" in query else "/done"
+            self.send("", 303, destination + "?" + query)
+            return
         if self.path == "/identity-session":
             self.send("", 303, "/password")
             return
         query = urlsplit(self.path).query
+        if "form_post=1" in query:
+            self.return_form(self.server.other_origin + "/done?form_post=1")
+            return
+        if "form_post_chain=1" in query:
+            self.send("", 303, self.server.other_origin + "/relay?form_post_chain=1")
+            return
+        if "form_get=1" in query:
+            self.return_form(self.server.other_origin + "/done", "get")
+            return
         destination = "/login" if "rejected" in query else "/done"
-        self.send("", 303, destination + ("?" + query if query else ""))
+        destination += "?" + query if query else ""
+        if "cross=1" in query:
+            destination = self.server.other_origin + destination
+        elif "chain_return=1" in query:
+            destination = self.server.other_origin + "/handoff?chain_return=1"
+        elif "downgrade=1" in query:
+            destination = self.server.http_origin + destination
+        self.send("", 303, destination)
 
 
 class NativeOfferTests(unittest.TestCase):
@@ -179,14 +264,28 @@ class NativeOfferTests(unittest.TestCase):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), cls.SERVER_HANDLER)
         cls.server.daemon_threads = True
         cls.server.submissions = []
+        cls.server.authentication_responses = []
         cls.server.slow_frame_release = threading.Event()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
         cls.server.socket = context.wrap_socket(cls.server.socket, server_side=True)
         cls.origin = f"https://127.0.0.1:{cls.server.server_port}"
+        cls.other_origin = f"https://localhost:{cls.server.server_port}"
+        cls.server.primary_origin = cls.origin
+        cls.server.other_origin = cls.other_origin
+        cls.server.handoffs = 0
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.addClassCleanup(cls.server.shutdown)
         cls.addClassCleanup(cls.server.server_close)
+        # A separate plaintext fixture verifies that a successful HTTP landing
+        # page cannot inherit a pending HTTPS credential offer.
+        http_server = ThreadingHTTPServer(("127.0.0.1", 0), cls.SERVER_HANDLER)
+        http_server.daemon_threads = True
+        cls.http_origin = f"http://127.0.0.1:{http_server.server_port}"
+        cls.server.http_origin = cls.http_origin
+        threading.Thread(target=http_server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(http_server.shutdown)
+        cls.addClassCleanup(http_server.server_close)
 
     def setUp(self):
         LOGS.clear()
@@ -194,6 +293,7 @@ class NativeOfferTests(unittest.TestCase):
         self.driver = Driver()
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("fixtureOrigin", self.origin)
+        self.engine.rootContext().setContextProperty("fixtureOtherOrigin", self.other_origin)
         self.engine.rootContext().setContextProperty("fixtureDriver", self.driver)
         self.engine.rootContext().setContextProperty(
             "fixtureWebAuthGuardEnabled", getattr(self, "WEB_AUTH_GUARD", True)
@@ -307,6 +407,40 @@ class NativeOfferTests(unittest.TestCase):
         ]
         return any(obj.property("visible") for obj in popups)
 
+    def reveal_password_fields(self, confirmation_only=False):
+        self.click("#reveal-confirm" if confirmation_only else "#reveal-all")
+        if confirmation_only:
+            self.assertEqual(self.evaluate("[document.querySelector('#p').type,document.querySelector('#confirm').type]"),
+                             ["password", "text"])
+        else:
+            self.assertTrue(self.evaluate(
+                "Array.from(document.querySelectorAll('input[autocomplete$=password]')).every(field=>field.type==='text')"))
+
+    def submit_new_password(self, mode="register", single=False, password=NEW_PASSWORD,
+                            confirmation=None, rejected=False, reveal=""):
+        options = {"mode": mode}
+        if single:
+            options["single"] = "1"
+        if rejected:
+            options["rejected"] = "1"
+        query = urlencode(options)
+        self.load("/new-password?" + query)
+        self.type("#u", USER)
+        if mode == "change":
+            self.type("#old", PASSWORD)
+        self.type("#p", password)
+        if not single:
+            self.type("#confirm", password if confirmation is None else confirmation)
+        if reveal:
+            self.reveal_password_fields(confirmation_only=reveal == "confirmation")
+        previous = len(self.server.submissions)
+        self.click("#go")
+        destination = "/new-password" if rejected else "/done"
+        self.wait(lambda: len(self.server.submissions) > previous
+                  and str(self.window.property("pageUrl")).endswith(destination + "?" + query)
+                  and not self.window.property("pageLoading"), "Actual new-password POST completes")
+        self.assertEqual(self.server.submissions[-1]["password"], [password])
+
     def expect_offer(self, classification="new"):
         self.wait(
             lambda: self.offer.property("classification") == classification,
@@ -314,15 +448,7 @@ class NativeOfferTests(unittest.TestCase):
         )
         self.assertTrue(self.popup_visible(), "Native password popup must be visible")
 
-    def test_real_post_navigation_shows_native_offer(self):
-        self.login()
-        self.expect_offer()
-        self.assertEqual([operation for operation, _ in self.driver.calls], ["frame_login_inspect"])
-        record = self.driver.calls[0][1]["record"]
-        self.assertEqual(record["origin"], self.origin)
-        self.assertEqual(record["username"], USER)
-        self.assertEqual(record["password"], PASSWORD)
-
+    def save_offer(self):
         buttons = [
             obj
             for obj in self.offer.findChildren(QQuickItem)
@@ -340,12 +466,166 @@ class NativeOfferTests(unittest.TestCase):
             lambda: any(operation == "frame_login_save" for operation, _ in self.driver.calls),
             "Explicit native Save sends vault request",
         )
-        self.assertEqual(self.driver.calls[-1][1]["record"], record)
         self.wait(lambda: not self.popup_visible(), "Successful save closes native popup")
+        return self.driver.calls[-1][1]
+
+    def test_real_post_navigation_shows_native_offer(self):
+        self.login()
+        self.expect_offer()
+        self.assertEqual([operation for operation, _ in self.driver.calls], ["frame_login_inspect"])
+        record = self.driver.calls[0][1]["record"]
+        self.assertEqual(record["origin"], self.origin)
+        self.assertEqual(record["username"], USER)
+        self.assertEqual(record["password"], PASSWORD)
+        self.assertEqual(self.save_offer()["record"], record)
 
     def test_auxiliary_frame_limit_does_not_hide_main_offer(self):
         self.login("frames=30")
         self.expect_offer()
+
+    def test_main_document_top_target_post_shows_native_offer(self):
+        self.login("target_top=1")
+        self.expect_offer()
+        self.assertEqual([operation for operation, _ in self.driver.calls], ["frame_login_inspect"])
+        self.assertEqual(self.driver.calls[0][1]["record"]["origin"], self.origin)
+
+    def expect_saved_origin(self, destination):
+        self.expect_offer()
+        self.assertEqual([operation for operation, _ in self.driver.calls], ["frame_login_inspect"])
+        inspected = self.driver.calls[0][1]
+        self.assertEqual(inspected["record"]["origin"], self.origin)
+        self.assertEqual(inspected["top_origin"], destination)
+        saved = self.save_offer()
+        self.assertEqual(saved["record"], inspected["record"])
+        self.assertEqual(saved["top_origin"], destination)
+
+    def test_cross_origin_redirect_saves_for_original_login_origin(self):
+        self.login("cross=1")
+        self.assertTrue(str(self.window.property("pageUrl")).startswith(self.other_origin + "/"))
+        self.expect_saved_origin(self.other_origin)
+
+    def test_two_redirects_back_to_source_preserve_original_login(self):
+        handoffs = self.server.handoffs
+        self.login("chain_return=1")
+        self.assertEqual(self.server.handoffs, handoffs + 1)
+        self.assertTrue(str(self.window.property("pageUrl")).startswith(self.origin + "/"))
+        self.expect_saved_origin(self.origin)
+
+    def assert_response_post(self, start, path):
+        self.assertEqual(self.server.authentication_responses[start:], [
+            {"method": "POST", "path": path, "fields": {"response": ["opaque-fixture-response"]}}
+        ])
+        forms = [n for n in self.driver.navigations
+                 if n["main"] and n["type"] in (2, 5) and n["hasFormData"]]
+        self.assertGreaterEqual(len(forms), 2, "Initial password POST and native response form")
+
+    def test_auto_submit_https_response_post_preserves_original_login(self):
+        start = len(self.server.authentication_responses)
+        self.login("form_post=1")
+        self.assert_response_post(start, "/done?form_post=1")
+        self.expect_saved_origin(self.other_origin)
+
+    def test_redirect_post_redirect_preserves_original_login(self):
+        start = len(self.server.authentication_responses)
+        self.login("form_post_chain=1")
+        self.assert_response_post(start, "/consume?form_post_chain=1")
+        self.expect_saved_origin(self.other_origin)
+
+    def test_native_get_return_preserves_only_the_previously_captured_login(self):
+        # Qt reports form metadata for GET and POST alike. This candidate came
+        # from a trusted password POST; the GET carries only a fixture response.
+        start = len(self.server.authentication_responses)
+        self.load("/login?form_get=1")
+        self.type("#u", USER)
+        self.type("#p", PASSWORD)
+        self.click("#go")
+        self.wait(lambda: str(self.window.property("pageUrl")).startswith(self.other_origin + "/done?")
+                  and not self.window.property("pageLoading"), "Native GET form completion")
+        self.assertEqual(self.server.authentication_responses[start:], [{"method": "GET", "path": "/done"}])
+        forms = [n for n in self.driver.navigations
+                 if n["main"] and n["type"] in (2, 5) and n["hasFormData"]]
+        self.assertGreaterEqual(len(forms), 2)
+        self.expect_saved_origin(self.other_origin)
+
+    def test_masked_security_code_does_not_offer_password_save(self):
+        self.load("/login?masked_otp=1")
+        self.type("#u", USER)
+        self.type("#p", "123456")
+        self.click("#go")
+        self.wait(lambda: str(self.window.property("pageUrl")).endswith("/done?masked_otp=1")
+                  and not self.window.property("pageLoading"), "Masked challenge submit completes")
+        self.assertEqual(self.server.submissions[-1], {"username": [USER], "challenge": ["123456"]})
+        QTest.qWait(4000)
+        self.assertFalse(self.popup_visible())
+        self.assertEqual(self.driver.calls, [])
+
+    def test_registration_and_single_field_reset_offer_the_new_password(self):
+        for mode, single in (("register", False), ("reset", True)):
+            with self.subTest(mode=mode):
+                self.submit_new_password(mode=mode, single=single)
+                self.expect_offer()
+                saved = self.save_offer()
+                self.assertEqual(saved["record"]["password"], NEW_PASSWORD)
+                self.assertEqual(saved["record"]["username"], USER)
+                self.assertEqual(saved["record"]["origin"], self.origin)
+
+    def test_new_password_mismatch_and_failed_result_do_not_offer_save(self):
+        for mismatch, rejected, reveal in ((True, False, ""), (True, False, "confirmation"), (False, True, "")):
+            with self.subTest(mismatch=mismatch, rejected=rejected, reveal=reveal):
+                # The mismatch fixture deliberately returns a success document;
+                # a remaining form must not mask accidental candidate capture.
+                self.submit_new_password(confirmation="differentfixture" if mismatch else None,
+                                         rejected=rejected, reveal=reveal)
+                QTest.qWait(4000)
+                self.assertFalse(self.popup_visible())
+                self.assertEqual(self.driver.calls, [])
+
+    def test_revealed_new_password_form_remaining_visible_does_not_offer_save(self):
+        path = "/new-password?mode=register&hold=1"
+        self.load(path)
+        self.type("#u", USER)
+        self.type("#p", NEW_PASSWORD)
+        self.type("#confirm", NEW_PASSWORD)
+        self.reveal_password_fields()
+        prior = len(self.server.submissions)
+        self.click("#go")
+        self.wait(lambda: any("candidate-accepted" in message for message in LOGS),
+                  "Trusted new-password submission reaches native controller")
+        QTest.qWait(4000)
+        self.assertTrue(str(self.window.property("pageUrl")).endswith(path))
+        self.assertEqual(len(self.server.submissions), prior, "Fixture keeps the submitted form visible")
+        self.assertEqual(self.evaluate("document.querySelector('#p').value"), NEW_PASSWORD)
+        self.assertFalse(self.popup_visible())
+        self.assertEqual(self.driver.calls, [], "Visible authored password fields still block success")
+
+    def test_cross_origin_login_otp_and_error_do_not_offer_to_save(self):
+        for state in ("login", "otp", "error"):
+            with self.subTest(state=state):
+                self.login("cross=1&state=" + state)
+                self.assertTrue(str(self.window.property("pageUrl")).startswith(self.other_origin + "/"))
+                QTest.qWait(4000)
+                self.assertFalse(self.popup_visible())
+                self.assertEqual(self.driver.calls, [])
+
+    def test_http_redirect_does_not_offer_to_save(self):
+        self.login("downgrade=1")
+        self.assertTrue(str(self.window.property("pageUrl")).startswith(self.http_origin + "/"))
+        QTest.qWait(4000)
+        self.assertFalse(self.popup_visible())
+        self.assertEqual(self.driver.calls, [])
+
+    def test_explicit_cross_origin_link_clears_pending_offer(self):
+        self.load("/login?hold=1")
+        self.type("#u", USER)
+        self.type("#p", PASSWORD)
+        self.click("#go")
+        self.wait(lambda: "ORIEL_AUTH candidate-accepted" in LOGS, "Trusted submission is captured")
+        self.click("#leave")
+        self.wait(lambda: str(self.window.property("pageUrl")).startswith(self.other_origin + "/")
+                  and not self.window.property("pageLoading"), "Explicit navigation completes")
+        QTest.qWait(4000)
+        self.assertFalse(self.popup_visible())
+        self.assertEqual(self.driver.calls, [])
 
     def test_locked_vault_still_shows_native_offer(self):
         self.window.setVaultLocked(True)
@@ -480,6 +760,12 @@ class NativeOfferTests(unittest.TestCase):
 
     def test_rejected_login_does_not_offer_to_save(self):
         self.login("rejected=1")
+        QTest.qWait(4000)
+        self.assertFalse(self.popup_visible())
+        self.assertEqual(self.driver.calls, [])
+
+    def test_rejected_top_target_login_does_not_offer_to_save(self):
+        self.login("target_top=1&rejected=1")
         QTest.qWait(4000)
         self.assertFalse(self.popup_visible())
         self.assertEqual(self.driver.calls, [])

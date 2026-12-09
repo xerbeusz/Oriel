@@ -635,5 +635,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "로그인 인증서 선택",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "이 웹사이트에서 신원 확인을 위해 인증서를 요청합니다.",
+  "Wystawca: ": "발급자: ",
+  "Ważny do: ": "유효 기간: ",
+  "Użyj tego certyfikatu": "이 인증서 사용"
 }

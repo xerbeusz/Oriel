@@ -635,5 +635,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.",
   "Konto bez nazwy": "Konto bez nazwy",
   "Powtórz nowy PIN": "Powtórz nowy PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "Wpis nie pasuje do witryny lub kontenera aktywnej karty."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "Wpis nie pasuje do witryny lub kontenera aktywnej karty.",
+  "Wybierz certyfikat do logowania": "Wybierz certyfikat do logowania",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.",
+  "Wystawca: ": "Wystawca: ",
+  "Ważny do: ": "Ważny do: ",
+  "Użyj tego certyfikatu": "Użyj tego certyfikatu"
 }

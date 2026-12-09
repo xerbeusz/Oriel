@@ -15,12 +15,13 @@ import zipfile
 
 import macos_bundle as bundle
 from pdf_render_fixture import PDFJS_HASHES
+from validate_rebuild import AUTH_TESTS
 
 SCRIPTS = Path(__file__).resolve().parent
 
 
-@unittest.skipUnless(sys.version_info >= (3, 11) and shutil.which("cargo"),
-                     "publication integration launches the Python 3.11+ gate and ordinary cargo")
+@unittest.skipUnless(sys.version_info >= (3, 11) and shutil.which("cargo") and shutil.which("node"),
+                     "publication integration launches the Python 3.11+ gate, ordinary Cargo and Node")
 class PublicationTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="oriel publish ")
@@ -63,6 +64,16 @@ class PublicationTests(unittest.TestCase):
             (crate / "src/lib.rs").write_text(f"#[test] fn public_fixture() {{ {body} }}\n")
             lock += f'[[package]]\nname = "{name}"\nversion = "0.1.0"\n'
         (src / "Cargo.lock").write_text(lock)
+        # Exercise the real Node child and its exit status with tiny local
+        # regressions. Production authentication behavior has separate suites.
+        for name in AUTH_TESTS:
+            (scripts / name).write_text(
+                "const test = require('node:test');\n"
+                "const assert = require('node:assert/strict');\n"
+                "test('publication fixture', () => {\n"
+                "  assert.notEqual(process.env.ORIEL_PUBLICATION_TEST_MODE, 'authentication');\n"
+                "});\n"
+            )
         cache = root / "cache"
         cache.mkdir(mode=0o700)
         tar = root / "pdf.tgz"
@@ -156,16 +167,21 @@ class PublicationTests(unittest.TestCase):
             self.assertFalse(archive.with_suffix(".build.json").exists())
             self.assertNotIn("PASS — standalone candidate", stdout.getvalue())
             self.assertIn(str(logs), stderr.getvalue())
-            self.assertEqual(checks, ["clean launch"] if mode in ("native", "translation")
+            self.assertEqual(checks, ["clean launch"] if mode in ("native", "translation", "authentication")
                              else ["clean launch","codesign"])
             result = json.loads(report.read_bytes())
-            self.assertEqual(result["result"], "failed" if mode in ("native", "translation") else "passed")
+            self.assertEqual(result["result"], "failed" if mode in ("native", "translation", "authentication") else "passed")
             if mode == "translation":
                 self.assertEqual([phase["status"] for phase in result["phases"]],
-                                 ["passed", "failed", "pending", "pending"])
+                                 ["passed", "failed", "pending", "pending", "pending"])
                 self.assertIn("oriel-translation", (logs / "rebuild/core.log").read_text())
+            elif mode == "authentication":
+                self.assertEqual([phase["status"] for phase in result["phases"]],
+                                 ["passed", "passed", "failed", "pending", "pending"])
+                self.assertNotEqual(result["phases"][2]["exitCode"], 0)
+                self.assertIn("publication fixture", (logs / "rebuild/authentication.log").read_text())
 
     def test_publish_only_after_workload_and_final_verification(self):
-        for mode in ("success","translation","native","codesign","digest"):
+        for mode in ("success","translation","authentication","native","codesign","digest"):
             with self.subTest(mode=mode):
                 self.exercise(mode)

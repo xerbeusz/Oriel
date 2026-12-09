@@ -30,7 +30,7 @@ I'm starting with Apple Silicon Macs. The first Apple Silicon build on GitHub Ac
 
 ### Build it yourself
 
-You'll need the Apple command-line developer tools, Rust (via rustup), Python 3.11+ and Node.js for the JavaScript tests.
+You'll need the Apple command-line developer tools, Rust (via rustup), Python 3.11+ and Node.js 18+ for the mandatory authentication regression tests.
 
 From the root of the checkout or extracted source archive:
 

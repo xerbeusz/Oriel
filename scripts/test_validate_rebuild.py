@@ -64,6 +64,11 @@ class GateTests(unittest.TestCase):
         elif name == "core":
             self.assertEqual(command, ["cargo", "test", "--locked", "-p", "oriel-core", "-p", "oriel-translation",
                                        "--", "--nocapture"])
+        elif name == "authentication":
+            self.assertEqual(command[:2], ["node", "--test"])
+            self.assertEqual(command[2:], [gate.ROOT / "scripts" / name for name in gate.AUTH_TESTS])
+            self.assertIn(gate.ROOT / "scripts/test_password_agent.js", command)
+            self.assertIn(gate.ROOT / "scripts/test_login_offer.js", command)
         gate.run_child([sys.executable, "-c", code], log, 5, check, env, phase)
 
     def validate(self, output):
@@ -73,16 +78,16 @@ class GateTests(unittest.TestCase):
     def test_valid_and_reject_nonempty_before_launch(self):
         out = self.root / "run"
         report = self.validate(out)
-        self.assertEqual(self.calls, ["core", "fixtures", "native"])
+        self.assertEqual(self.calls, ["core", "authentication", "fixtures", "native"])
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["native"]["captures"], 18)
-        self.assertEqual([p["exitCode"] for p in report["phases"]], [None, 0, 0, 0])
+        self.assertEqual([p["exitCode"] for p in report["phases"]], [None, 0, 0, 0, 0])
         with self.assertRaisesRegex(ValueError, "new or empty"):
             self.validate(out)
-        self.assertEqual(self.calls, ["core", "fixtures", "native"])
+        self.assertEqual(self.calls, ["core", "authentication", "fixtures", "native"])
 
     def test_distinguish_child_failure_and_rejected_summary(self):
-        for mode in ("core-error", "fixtures-error", "native-error", "missing", "malformed", "failed", "stale",
+        for mode in ("core-error", "authentication-error", "fixtures-error", "native-error", "missing", "malformed", "failed", "stale",
                      "wrongsha", "wrongsource", "partial", "duration", "mode", "exit", "false-exit",
                      "skip", "missing-phase", "capture"):
             self.mode = mode
@@ -184,7 +189,7 @@ class GateTests(unittest.TestCase):
                 report = json.loads((output / "rebuild.json").read_bytes())
                 state = "interrupted" if signum is not None else "failed"
                 self.assertEqual(report["result"], state)
-                self.assertEqual([p["status"] for p in report["phases"]], [state, "pending", "pending", "pending"])
+                self.assertEqual([p["status"] for p in report["phases"]], [state, "pending", "pending", "pending", "pending"])
                 self.assertIn(signum.name if signum is not None else "provenance deadline", report["reason"])
 
     def test_signal_propagation_to_disposable_process_group(self):

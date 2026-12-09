@@ -635,5 +635,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Pilih sijil untuk log masuk",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Laman web ini meminta sijil untuk mengesahkan identiti anda.",
+  "Wystawca: ": "Pengeluar: ",
+  "Ważny do: ": "Sah sehingga: ",
+  "Użyj tego certyfikatu": "Gunakan sijil ini"
 }

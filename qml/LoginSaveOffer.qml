@@ -31,6 +31,7 @@ Item {
     property var configuredView: null
     property string scopeToken: ""
     property string topOrigin: ""
+    property string pendingRedirectOrigin: ""
     property int serial: 0
     property int scanSerial: 0
     property bool scanning: false
@@ -215,7 +216,7 @@ Item {
     }
     function receiveUsername(item, value) {
         var age = Date.now() - value.submitted
-        if (!captureEnabled || !contextAllowed || !scopeToken || !item.main || item.token !== scopeToken || item.top !== topOrigin || item.origin !== topOrigin || currentOrigin() !== topOrigin || pageSurface.tabState.profile_id !== app.state.active_profile || value.origin !== item.origin || value.documentId !== item.documentId || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || !Number.isFinite(value.submitted) || age < 0 || age > 10000 || busy || saving || prompt.visible || (usernameStage && value.submitted <= usernameStage.submitted) || (candidate && value.submitted <= candidate.submitted))
+        if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || !item.main || item.token !== scopeToken || item.top !== topOrigin || item.origin !== topOrigin || currentOrigin() !== topOrigin || pageSurface.tabState.profile_id !== app.state.active_profile || value.origin !== item.origin || value.documentId !== item.documentId || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || !Number.isFinite(value.submitted) || age < 0 || age > 10000 || busy || saving || prompt.visible || (usernameStage && value.submitted <= usernameStage.submitted) || (candidate && value.submitted <= candidate.submitted))
             return
         forgetUsername()
         usernameStage = {
@@ -266,14 +267,8 @@ Item {
         // Renew the 3.5-second renderer lease promptly after a 3-second timeout.
         Qt.callLater(arm)
     }
-    function clear() {
-        if (!initialized || clearing)
-            return
-        clearing = true;
-        ++serial
+    function retireDocuments() {
         cancelScan()
-        scopeToken = ""
-        topOrigin = ""
         forgetHandoff()
         forgetUsername()
         lastAgentTrace = ""
@@ -298,6 +293,16 @@ Item {
         manualTimeout.stop()
         if (chooser.visible)
             chooser.close()
+    }
+    function clear() {
+        if (!initialized || clearing)
+            return
+        clearing = true;
+        ++serial
+        scopeToken = ""
+        topOrigin = ""
+        pendingRedirectOrigin = ""
+        retireDocuments()
         wipeCandidate()
         formNavigation = false
         fullLoadStarted = false
@@ -325,6 +330,15 @@ Item {
             if (scopeToken)
                 clear()
             return
+        }
+        if (pendingRedirectOrigin) {
+            if (origin !== pendingRedirectOrigin) {
+                if (origin !== topOrigin)
+                    clear()
+                return
+            }
+            if (!commitRedirect(origin))
+                return
         }
         if (scopeToken && topOrigin !== origin)
             clear()
@@ -398,10 +412,10 @@ Item {
         // A parsed form may be usable while an unrelated resource is loading.
         // Capture scans can renew then; stored credentials still require the
         // completed-page check at every native fill boundary.
-        return contextAllowed && !!scopeToken && !!view && (captureOnly || !view.loading) && currentOrigin() === topOrigin && item.top === topOrigin && item.origin === frameOrigin(item.frame) && item.token === scopeToken
+        return !pendingRedirectOrigin && contextAllowed && !!scopeToken && !!view && (captureOnly || !view.loading) && currentOrigin() === topOrigin && item.top === topOrigin && item.origin === frameOrigin(item.frame) && item.token === scopeToken
     }
     function scan() {
-        if (!contextAllowed || !scopeToken || scanning || !view || prompt.visible)
+        if (pendingRedirectOrigin || !contextAllowed || !scopeToken || scanning || !view || prompt.visible)
             return
         var collection = collectFrames()
         if (!collection.frames.length)
@@ -539,7 +553,7 @@ Item {
     }
     function receive(item, value) {
         var age = Date.now() - value.submitted
-        if (!captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
+        if (pendingRedirectOrigin || !captureEnabled || !contextAllowed || !scopeToken || item.token !== scopeToken || item.top !== topOrigin || currentOrigin() !== topOrigin || value.origin !== item.origin || value.documentId !== item.documentId || (!item.main && frameOrigin(item.frame) !== item.origin) || typeof value.username !== "string" || !value.username.trim() || value.username.length > 512 || typeof value.password !== "string" || !value.password || value.password.length > 8192 || !Number.isFinite(value.submitted) || age < 0 || age > 10000) {
             trace("candidate-rejected")
             return
         }
@@ -556,6 +570,7 @@ Item {
         candidate = {
             origin: item.origin,
             top: topOrigin,
+            completionTop: topOrigin,
             documentId: item.documentId,
             main: item.main,
             username: value.username,
@@ -577,8 +592,27 @@ Item {
         choice = null
         trace("candidate-accepted")
     }
+    function candidateContextMatches() {
+        return !!candidate && captureEnabled && contextAllowed && candidate.expires > Date.now() && candidate.profile === app.state.active_profile && candidate.profile === pageSurface.tabState.profile_id && candidate.container === pageSurface.tabState.container_id && candidate.tab === pageSurface.tabId
+    }
     function matches() {
-        return !!candidate && captureEnabled && contextAllowed && candidate.expires > Date.now() && candidate.profile === app.state.active_profile && candidate.profile === pageSurface.tabState.profile_id && candidate.container === pageSurface.tabState.container_id && candidate.tab === pageSurface.tabId && candidate.top === currentOrigin()
+        return candidateContextMatches() && !pendingRedirectOrigin && !!scopeToken && candidate.completionTop === topOrigin && topOrigin === currentOrigin()
+    }
+    function commitRedirect(origin) {
+        if (!candidateContextMatches()) {
+            clear()
+            return false
+        }
+        // A provisional URL change may precede the new native main frame.
+        // Neither old document authority nor its username hint crosses origins.
+        if (!pendingRedirectOrigin || origin !== pendingRedirectOrigin || frameOrigin(view.mainFrame) !== origin)
+            return false
+        topOrigin = origin
+        candidate.completionTop = origin
+        scopeToken = pageSurface.tabId + ":" + (++serial) + ":" + Date.now()
+        pendingRedirectOrigin = ""
+        trace("redirect-committed")
+        return true
     }
     function beforeNavigation(request) {
         if (!request.isMainFrame)
@@ -586,11 +620,35 @@ Item {
         if (manualFillRequest)
             finishManualFill(false, false)
         var next = app.originForUrl(request.url.toString())
-        if (!scopeToken || !contextAllowed || next !== topOrigin || prompt.visible) {
+        if (!scopeToken || !contextAllowed || prompt.visible) {
             clear()
             return
         }
         var type = request.navigationType
+        if (pendingRedirectOrigin || next !== topOrigin) {
+            // Federation can complete through a redirect or a native form.
+            // Qt's hasFormData means IsFormSubmission, including GET; it does
+            // not expose the HTTP method. Only an already accepted main-frame
+            // credential is retained with its original origin and expiry.
+            // No protocol tokens are inspected or credentials sent onward.
+            var formSubmission = request.hasFormData === true && (type === WebEngineNavigationRequest.FormSubmittedNavigation || type === WebEngineNavigationRequest.OtherNavigation)
+            var completion = type === WebEngineNavigationRequest.RedirectNavigation || formSubmission
+            var current = currentOrigin()
+            if (!completion || !next.startsWith("https://") || !candidateContextMatches() || !candidate.main || candidate.origin !== candidate.top || candidate.completionTop !== topOrigin || !formNavigation || busy || saving || (current !== topOrigin && current !== pendingRedirectOrigin && current !== next)) {
+                clear()
+                return
+            }
+            if (!pendingRedirectOrigin) {
+                ++serial
+                retireDocuments()
+            }
+            pendingRedirectOrigin = next
+            successfulLoad = false
+            positiveSince = 0
+            positiveProbes = 0
+            trace("redirect-pending")
+            return
+        }
         // Retain a same-origin form submission during native navigation, but
         // never mistake ordinary link/back/reload/typed navigation for login.
         if (type === WebEngineNavigationRequest.FormSubmittedNavigation || request.hasFormData === true || ((formNavigation || handoffMain) && type === WebEngineNavigationRequest.RedirectNavigation) || (((candidate && Date.now() - candidate.submitted < 10000) || (usernameStageMatches() && Date.now() - usernameStage.submitted < 10000)) && type === WebEngineNavigationRequest.OtherNavigation)) {
@@ -614,7 +672,12 @@ Item {
     function urlChanged() {
         if (manualFillRequest && !manualFillMatches())
             finishManualFill(false, false)
-        if (scopeToken && currentOrigin() !== topOrigin)
+        var origin = currentOrigin()
+        if (pendingRedirectOrigin && origin === pendingRedirectOrigin) {
+            commitRedirect(origin)
+            return
+        }
+        if (scopeToken && origin !== topOrigin)
             clear()
     }
     function loadingStarted() {
@@ -654,6 +717,8 @@ Item {
         Qt.callLater(arm)
     }
     function checkSuccess(found, complete) {
+        if (pendingRedirectOrigin)
+            return
         if (!matches()) {
             clear()
             return
@@ -666,7 +731,7 @@ Item {
             return d.documentId === candidate.documentId
         })
         var matching = found.filter(function (d) {
-            return d.origin === candidate.origin
+            return d.origin === candidate.origin || (candidate.main && d.origin === candidate.completionTop)
         })
         // A live password/OTP/validation error blocks the offer. If an iframe
         // has detached, require a complete scan of the current native tree.
@@ -678,7 +743,7 @@ Item {
             // A successful main-document transition must have a verified new
             // main-frame result, but unrelated frame failures cannot veto it.
             var main = matching.find(function (d) {
-                return d.main
+                return d.main && d.origin === candidate.completionTop
             })
             positive = successfulLoad && !!main && main.state === "gone" && matching.every(function (d) {
                 return d.state === "gone"
@@ -735,7 +800,7 @@ Item {
         var ticket = serial
         app.vaultCall("frame_login_inspect", {
             tab_id: candidate.tab,
-            top_origin: candidate.top,
+            top_origin: candidate.completionTop,
             record: record()
         }, function (result) {
             if (ticket !== offer.serial || !offer.matches())
@@ -801,7 +866,7 @@ Item {
         saving = true
         app.vaultCall("frame_login_save", {
             tab_id: candidate.tab,
-            top_origin: candidate.top,
+            top_origin: candidate.completionTop,
             record: record(),
             kind: classification,
             revision: revision

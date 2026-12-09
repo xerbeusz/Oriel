@@ -8,6 +8,7 @@ fi
 
 oriel_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$oriel_root"
+bash "$oriel_root/scripts/check-node.sh"
 oriel_python_request="${ORIEL_PYTHON:-python3}"
 if ! oriel_python="$(command -v "$oriel_python_request" 2>/dev/null)" ||
     ! oriel_python_supported="$("$oriel_python" -c 'import sys; print(sys.version_info >= (3, 11))' 2>/dev/null)" ||

@@ -623,6 +623,9 @@ ApplicationWindow {
             split_ratio: 0.5
         })
     property var tabViews: ({})
+    // Browser-owned opener bindings. Restored or ordinary tabs never inherit
+    // script-close authority, even when Chromium permits window.close().
+    property var scriptWindows: ({})
     // At most four page surfaces are presented; resize only those surfaces.
     property var presentedPaneIds: []
     property int tabBarActiveIndex: -1
@@ -890,6 +893,7 @@ ApplicationWindow {
             Object.keys(registry).forEach(function (id) {
                 var surface = registry[id]
                 if (surface.tabState.profile_id === next.active_profile && !ids[id]) {
+                    delete scriptWindows[id]
                     surface.destroy()
                     delete registry[id]
                     registryChanged = true
@@ -902,6 +906,8 @@ ApplicationWindow {
                 next.spaces = previous.spaces
             state = next
             next.tabs.forEach(function (tab) {
+                if (scriptWindows[tab.id] && !windowContextMatches(tab, scriptWindows[tab.id]))
+                    delete scriptWindows[tab.id]
                 var surface = registry[tab.id]
                 if (surface) {
                     if (!SnapshotPolicy.sameFlatRecord(surface.tabState, tab))
@@ -1163,29 +1169,79 @@ ApplicationWindow {
         }))
             presentedPaneIds = ids.slice()
     }
+    function windowContextMatches(tab, binding) {
+        return !!tab && tab.profile_id === binding.profile && tab.container_id === binding.container && tab.private === binding.privateTab
+    }
     function openWindowRequest(source, request) {
         if (!request.userInitiated) {
             toast(qsTranslate("OrielUI", "Zablokowano automatyczne wyskakujące okno."))
             return
         }
+        if (!source || tabViews[source.tabId] !== source)
+            return
+        var opener = state.tabs.find(function (tab) { return tab.id === source.tabId })
+        if (!opener || opener.profile_id !== state.active_profile)
+            return
+        var binding = {
+            openerId: opener.id,
+            profile: opener.profile_id,
+            container: opener.container_id,
+            privateTab: opener.private
+        }
+        if (!windowContextMatches(source.tabState, binding))
+            return
         var previous = state.active_id
+        var previousTabs = state.tabs
         var next = act("new_tab", {
             source_id: source.tabId,
             url: "about:blank"
         })
-        if (!next)
+        if (!next || next.active_profile !== binding.profile || previousTabs.some(function (tab) { return tab.id === next.active_id }))
             return
         var destination = tabViews[next.active_id]
-        if (!destination)
+        var child = next.tabs.find(function (tab) { return tab.id === next.active_id })
+        if (!destination || !windowContextMatches(child, binding) || !windowContextMatches(destination.tabState, binding))
             return
         destination.ensureLoaded(true)
+        var view = destination.webView
+        if (!view)
+            return
         destination.nativeBlank = true
         destination.acceptingPageEvents = true
-        destination.webView.acceptAsNewWindow(request)
-        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab)
+        binding.surface = destination
+        binding.view = view
+        scriptWindows[child.id] = binding
+        try {
+            view.acceptAsNewWindow(request)
+        } catch (_) {
+            delete scriptWindows[child.id]
+            return
+        }
+        if (request.destination === WebEngineNewWindowRequest.InNewBackgroundTab && state.active_profile === binding.profile && state.tabs.some(function (tab) { return tab.id === previous }))
             act("activate", {
                 id: previous
             })
+    }
+    function closeWindowRequest(surface, view) {
+        if (!surface)
+            return false
+        var binding = scriptWindows[surface.tabId]
+        var tab = state.tabs.find(function (item) { return item.id === surface.tabId })
+        if (!binding || binding.surface !== surface || tabViews[surface.tabId] !== surface || !view || binding.view !== view || surface.webView !== view || state.active_profile !== binding.profile || !windowContextMatches(tab, binding) || !windowContextMatches(surface.tabState, binding))
+            return false
+        var restoreOpener = state.active_id === surface.tabId
+        // Consume before dispatch: close destroys the surface and can emit
+        // further Qt callbacks. No credentials or save candidates are moved.
+        delete scriptWindows[surface.tabId]
+        var next = act("close", { id: surface.tabId })
+        if (!next)
+            return false
+        if (restoreOpener && next.active_profile === binding.profile) {
+            var opener = next.tabs.find(function (item) { return item.id === binding.openerId })
+            if (windowContextMatches(opener, binding) && opener.space_id === next.active_space)
+                act("activate", { id: opener.id })
+        }
+        return true
     }
     function isHome(url) {
         return !url || url === "oriel://newtab" || url === "oriel://home" || url === "glass://newtab" || url === "about:blank"

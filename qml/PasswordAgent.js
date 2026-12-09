@@ -39,7 +39,6 @@
         String(e.autocomplete || '')
             .toLowerCase()
             .split(/\s+/);
-    const excluded = (e) => attrs(e).some((v) => v === 'new-password' || v === 'one-time-code');
     const rendered = (e) => {
         if (
             !input(e) ||
@@ -78,6 +77,30 @@
             .filter(Boolean)
             .join(' ')
             .slice(0, 768);
+    const otpLabelPattern =
+        /(?:^|[^a-z])(?:otp|totp|2fa|mfa)(?:[^a-z]|$)|two.?factor|one.?time.?(?:code|password|passcode)|(?:verification|authentication|security|recovery|backup).?code|kod.?weryfik|kod.?uwierzyteln/i;
+    const passwordLabelPattern =
+        /password|passwd|passphrase|passwort|hasł|contrase|mot de passe|senha/i;
+    function isOtpMetadata(e, tokens = attrs(e)) {
+        if (tokens.includes('one-time-code')) return true;
+        // Explicit password semantics outweigh incidental challenge words in
+        // a label. Without them, masked codes must not become stored passwords.
+        if (tokens.includes('current-password') || tokens.includes('new-password')) return false;
+        return (
+            ['text', 'tel', 'number', 'password'].includes(e.type) &&
+            otpLabelPattern.test(label(e))
+        );
+    }
+    const excluded = (e) => {
+        const tokens = attrs(e);
+        return tokens.includes('new-password') || isOtpMetadata(e, tokens);
+    };
+    // Metadata may veto an account identity or keep a login pending. It never
+    // authorizes filling an arbitrary text input with a stored password.
+    const passwordMetadata = (e) =>
+        e.type === 'password' ||
+        attrs(e).some((v) => v === 'current-password' || v === 'new-password') ||
+        (e.type === 'text' && passwordLabelPattern.test(label(e)));
     const userScore = (e) =>
         attrs(e).includes('username')
             ? 4
@@ -90,11 +113,29 @@
                 : 1;
     const userMetadata = (e) =>
         !excluded(e) &&
+        !passwordMetadata(e) &&
         ['text', 'email', 'tel'].includes(e.type) &&
         !/(?:search|query|captcha|verification|otp|one.?time|kod weryfik)/i.test(label(e));
     const userLike = (e) => visible(e) && userMetadata(e);
     const captureUserLike = (e) => rendered(e) && userMetadata(e);
-    const passwordLike = (e) => visible(e) && e.type === 'password' && !excluded(e);
+    const passwordLike = (e) =>
+        visible(e) &&
+        (e.type === 'password' ||
+            (e.type === 'text' && attrs(e).includes('current-password'))) &&
+        !excluded(e);
+    // Show password may reveal an explicitly authored new password as text.
+    const newPasswordLike = (e) => {
+        if (e.type !== 'password' && e.type !== 'text') return false;
+        const tokens = attrs(e);
+        return (
+            tokens.includes('new-password') &&
+            !tokens.includes('current-password') &&
+            !isOtpMetadata(e, tokens) &&
+            !e.readOnly &&
+            rendered(e)
+        );
+    };
+    const capturePasswordLike = (e) => passwordLike(e) || newPasswordLike(e);
     const id = (e) => {
         if (!e) return 0;
         if (!fieldIds.has(e)) fieldIds.set(e, ++fieldSeq);
@@ -167,7 +208,7 @@
                         !Array.from(form.elements).some(
                             (e) => e.type === 'submit' || e.type === 'image'
                         ))) &&
-                (!target || target === '_self')
+                (!target || target === '_self' || (target === '_top' && window === window.top))
             );
         } catch (_) {
             return false;
@@ -246,6 +287,48 @@
         const p = pw[0] || null;
         const allowed = (f) =>
             safeForm(f, submitter) || (captureOnly && implicitJsForm(f, submitter));
+        if (captureOnly) {
+            const fresh = all.filter(newPasswordLike);
+            if (fresh.length) {
+                const current = all.filter(
+                    (e) =>
+                        (e.type === 'password' || e.type === 'text') &&
+                        attrs(e).includes('current-password') &&
+                        !excluded(e) &&
+                        rendered(e)
+                );
+                // Explicit new-password semantics authorize capture only.
+                // Never combine fields across forms or infer an account from
+                // an earlier login when setting a new password. Include
+                // scrolled-offscreen fields in confirmation/ambiguity checks.
+                if (
+                    !group ||
+                    fresh.length > 2 ||
+                    !allowed(form) ||
+                    current.length > 1 ||
+                    all.some(
+                        (e) =>
+                            rendered(e) &&
+                            (isOtpMetadata(e) ||
+                                (passwordMetadata(e) &&
+                                    !current.includes(e) &&
+                                    !fresh.includes(e)))
+                    )
+                )
+                    return null;
+                const identity = chooseUser(all, fresh[0], false, scope, captureUserLike);
+                if (!identity?.value?.trim()) return null;
+                return {
+                    p: fresh[0],
+                    confirmation: fresh[1] || null,
+                    u: userLike(identity) ? identity : null,
+                    identity,
+                    form,
+                    scope,
+                    kind: 'new-password'
+                };
+            }
+        }
         if (p) {
             const owner = p.form || form || null;
             if (!allowed(owner)) return null;
@@ -315,13 +398,19 @@
             .filter(Boolean)
             .join(' ')
             .slice(0, 300);
+        if (e.type === 'reset' || /(?:forgot|anuluj|cancel|back|wstecz)/i.test(text))
+            return false;
+        const settingPassword = t?.kind === 'new-password';
         if (
-            /(?:sign.?up|register|create.?account|forgot|reset|recover|zarejestr|utwórz|odzysk|anuluj|cancel|back|wstecz)/i.test(
-                text
-            )
+            !settingPassword &&
+            /(?:sign.?up|register|create.?account|reset|recover|zarejestr|utwórz|odzysk)/i.test(text)
         )
             return false;
         return (
+            (settingPassword &&
+                /(?:sign.?up|register|create.?account|reset|recover|change|update|save|zarejestr|utwórz|odzysk|zmie[nń]|zapisz|aktualiz)/i.test(
+                    text
+                )) ||
             /(?:sign.?in|log.?in|log.?on|continue|next|submit|verify|zaloguj|dalej|kontynuuj|weiter|aanmelden|inloggen|volgende|anmelden|connexion|connecter|continuar|acceder|entrar|accedi|avanti|iniciar sesi[oó]n|下一步|登录|登入|ログイン|次へ|로그인|다음)/i.test(
                 text
             ) ||
@@ -488,6 +577,11 @@
                 return;
             }
             password = t.p.value;
+            if (
+                t.confirmation &&
+                (!edited.has(t.confirmation) || t.confirmation.value !== password)
+            )
+                return;
             if (new TextEncoder().encode(password).length > 8192) return;
         }
         const snapshot = { kind: t.kind, scope: t.scope, username, password };
@@ -591,12 +685,12 @@
         (e) => {
             if (!active() || !e.isTrusted) return;
             const f = fieldFrom(e);
-            if (f && (passwordLike(f) || userLike(f))) {
+            if (f && (capturePasswordLike(f) || userLike(f))) {
                 recentInput = f;
                 edited.add(f);
                 trustedFields.add(f);
                 interacted.set(f, ++interactionSeq);
-                trace = passwordLike(f) ? 'password-edited' : 'username-edited';
+                trace = capturePasswordLike(f) ? 'password-edited' : 'username-edited';
             }
         },
         true
@@ -606,7 +700,7 @@
         (e) => {
             if (!active() || !e.isTrusted) return;
             const f = fieldFrom(e);
-            if (f && (passwordLike(f) || userLike(f))) {
+            if (f && (capturePasswordLike(f) || userLike(f))) {
                 recentInput = f;
                 trustedFields.add(f);
                 interacted.set(f, ++interactionSeq);
@@ -620,7 +714,7 @@
             if (!active() || !e.isTrusted) return;
             const f = fieldFrom(e);
             if (!f) return;
-            if (passwordLike(f) || userLike(f)) {
+            if (capturePasswordLike(f) || userLike(f)) {
                 recentInput = f;
                 trustedFields.add(f);
                 interacted.set(f, ++interactionSeq);
@@ -629,7 +723,7 @@
                 e.key === 'Enter' &&
                 !e.isComposing &&
                 !e.repeat &&
-                (passwordLike(f) || userScore(f) >= 3)
+                (capturePasswordLike(f) || userScore(f) >= 3)
             ) {
                 const t = target(f, null, null, true);
                 if (t) {
@@ -680,14 +774,8 @@
             getComputedStyle(e).visibility === 'visible' &&
             getComputedStyle(e).display !== 'none' &&
             getComputedStyle(e).opacity !== '0';
-        function isOtp(e) {
-            if (!isVisible(e)) return false;
-            if (attrs(e).includes('one-time-code')) return true;
-            if (!['text', 'tel', 'number', 'password'].includes(e.type)) return false;
-            return /(?:^|[^a-z])(?:otp|totp|2fa|mfa)(?:[^a-z]|$)|two.?factor|verification.?code|authentication.?code|security.?code|kod.?weryfik|kod.?uwierzyteln/i.test(
-                label(e)
-            );
-        }
+        const isLoginInput = (e) =>
+            isVisible(e) && (passwordMetadata(e) || isOtpMetadata(e));
         const relevant =
             /password|passwort|hasł|contrase|mot de passe|senha|login|log.?in|sign.?in|credential|incorrect|invalid|try again|zalog|nieprawid|błęd|错误|密码|パスワード|비밀번호/i;
         const cookieNotice = /\bcookies?\b|ciasteczk|pliki cookie|cookies publicitaires/i;
@@ -716,10 +804,7 @@
                 )
             )
                 return 'error';
-            if (
-                Array.from(r.querySelectorAll('input[type="password"]')).some(isVisible) ||
-                Array.from(r.querySelectorAll('input')).some(isOtp)
-            )
+            if (Array.from(r.querySelectorAll('input')).some(isLoginInput))
                 return 'login';
         }
         if (pending && !document.body) return 'login';

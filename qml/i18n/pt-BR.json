@@ -635,5 +635,10 @@
   "Nie udało się potwierdzić tożsamości kluczem bezpieczeństwa.": "Security key verification failed.",
   "Konto bez nazwy": "Unnamed account",
   "Powtórz nowy PIN": "Confirm the new PIN",
-  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container."
+  "Wpis nie pasuje do witryny lub kontenera aktywnej karty.": "The entry does not match the active tab's website or container.",
+  "Wybierz certyfikat do logowania": "Escolher um certificado para iniciar sessão",
+  "Ta witryna prosi o potwierdzenie Twojej tożsamości certyfikatem.": "Este site solicita um certificado para verificar a sua identidade.",
+  "Wystawca: ": "Emissor: ",
+  "Ważny do: ": "Válido até: ",
+  "Użyj tego certyfikatu": "Usar este certificado"
 }

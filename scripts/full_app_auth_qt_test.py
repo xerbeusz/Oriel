@@ -36,6 +36,7 @@ USER = "fixtureuser"
 PASSWORD = "fixturepassword"
 MASTER = "Oriel full flow master password 2026"
 MARKER = "ORIEL_FULL_AUTH_OK_v1"
+POPUP_MARKER = "ORIEL_FULL_AUTH_POPUP_OK_v1"
 
 
 class FixturePage(http.server.BaseHTTPRequestHandler):
@@ -68,6 +69,41 @@ class FixturePage(http.server.BaseHTTPRequestHandler):
                 <button id=go>Sign in</button></form>""")
         elif path == "/done":
             self.page("<!doctype html><meta charset=utf-8><h1>Signed in</h1>")
+        elif path == "/popup-opener":
+            self.server.popup_opener_count += 1
+            self.page("""<!doctype html><meta charset=utf-8><title>Oriel popup opener fixture</title>
+                <style>body{margin:30px}button{display:block;width:260px;height:40px;margin-bottom:20px}</style>
+                <button id=open-popup>Open identity window</button>
+                <button id=close-ordinary>Try closing this ordinary tab</button>
+                <output id=popup-result>waiting</output>
+                <script>
+                document.querySelector('#open-popup').addEventListener('click', event => {
+                    window.__popupTrusted = event.isTrusted;
+                    window.__popup = window.open('/popup-child', '_blank', 'popup,width=420,height=280');
+                });
+                window.addEventListener('message', event => {
+                    if (event.origin === location.origin && event.source === window.__popup
+                            && event.data === 'fixture-popup-finished')
+                        document.querySelector('#popup-result').textContent = 'finished';
+                });
+                document.querySelector('#close-ordinary').addEventListener('click', event => {
+                    window.__ordinaryCloseTrusted = event.isTrusted;
+                    window.close();
+                });
+                </script>""")
+        elif path == "/popup-child":
+            self.server.popup_child_count += 1
+            self.page("""<!doctype html><meta charset=utf-8><title>Oriel identity window fixture</title>
+                <style>body{margin:30px}button{width:260px;height:40px}</style>
+                <button id=finish-popup>Finish identity flow</button>
+                <script>
+                document.querySelector('#finish-popup').addEventListener('click', event => {
+                    if (event.isTrusted && window.opener) {
+                        window.opener.postMessage('fixture-popup-finished', location.origin);
+                        window.close();
+                    }
+                });
+                </script>""")
         elif path == "/favicon.ico":
             self.page("", status=204)
         else:
@@ -241,6 +277,7 @@ def run(work: Path, binary: Path | None, timeout: int):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixturePage) as server:
         server.daemon_threads = True
         server.post_count = server.success_count = 0
+        server.popup_opener_count = server.popup_child_count = 0
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert, key)
         server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -275,12 +312,14 @@ def run(work: Path, binary: Path | None, timeout: int):
             server.shutdown()
             thread.join(timeout=5)
     output = log_path.read_text(errors="replace")
-    if status != 0 or MARKER not in output:
+    if status != 0 or MARKER not in output or POPUP_MARKER not in output:
         raise RuntimeError(
             f"Full application authentication test failed (exit {status}); inspect {log_path}"
         )
     if server.post_count != 1 or server.success_count != 1:
         raise RuntimeError("Unexpected form submissions: filling must never submit automatically")
+    if server.popup_opener_count != 1 or server.popup_child_count != 1:
+        raise RuntimeError("The complete native popup lifecycle did not reach both HTTPS documents")
     files = list(data.rglob("password-vault.json")) + list(data.rglob("password-vault.json.bak"))
     if len(files) != 2:
         raise RuntimeError("The real application did not persist both encrypted vault copies")
@@ -292,7 +331,8 @@ def run(work: Path, binary: Path | None, timeout: int):
             raise RuntimeError("Invalid persisted vault envelope")
     print(
         "PASS: full Main/TabSurface/CXX-Qt/worker/vault authentication flow, one trusted HTTPS POST, "
-        "native Save, lock/unlock, stored-credential fill and encrypted primary/backup files.",
+        "native Save, lock/unlock, stored-credential fill, encrypted primary/backup files, "
+        "trusted popup creation/close and ordinary-tab close protection.",
         flush=True,
     )
     print(f"Test diagnostics: {log_path}", flush=True)

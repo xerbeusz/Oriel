@@ -15,7 +15,7 @@ Przygotowanie Qt dla Oriel Browser na Macu
 Skrypt najpierw szuka kompletnego Qt 6.12.x. Jeśli go nie znajdzie,
 pobiera Qt 6.12.1 i Qt WebEngine 6.140.0 do .build-tools w projekcie.
 Wymaga macOS 14.4+, Python 3.11+ i narzędzi Apple. Nie wymaga sudo.
-Do kompilacji potrzebny jest również Rust, zgodnie z README projektu.
+Do kompilacji potrzebne są również Rust i Node.js 18+, zgodnie z README projektu.
 HELP
         exit 0
         ;;
@@ -35,6 +35,9 @@ fi
 
 oriel_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$oriel_root"
+if [[ "$oriel_build_after_setup" == 1 ]]; then
+    bash "$oriel_root/scripts/check-node.sh"
+fi
 oriel_stage="sprawdzanie narzędzi"
 trap 'oriel_exit=$?; echo "Przerwano: $oriel_stage. Przyczyna jest podana powyżej." >&2; exit "$oriel_exit"' ERR
 

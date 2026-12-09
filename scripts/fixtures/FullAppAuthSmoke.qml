@@ -22,6 +22,7 @@ Item {
     property int completedLoads: 0
     property int certificateErrors: 0
     property int rendererFailures: 0
+    property int nativeCloseRequests: 0
     property var trustedPrototype: null
     property var trustedProfile: null
 
@@ -47,6 +48,9 @@ Item {
         }
         function onRenderProcessTerminated(status, code) {
             ++smoke.rendererFailures
+        }
+        function onWindowCloseRequested() {
+            ++smoke.nativeCloseRequests
         }
     }
 
@@ -196,6 +200,54 @@ Item {
 
         function fieldsEmpty() {
             return evaluate("document.querySelector('#u')?.value === '' && document.querySelector('#p')?.value === ''") === true
+        }
+
+        function checkPopupLifecycle() {
+            const app = smoke.app
+            const originalId = app.state.active_id
+            const originalCount = app.state.tabs.length
+            const openerLoads = smoke.completedLoads
+            const opened = app.act("new_tab", { url: smoke.baseUrl + "popup-opener" })
+            verify(!!opened && opened.active_id !== originalId, "ordinary-popup-fixture-tab")
+            const openerId = opened.active_id
+            tryVerify(function () {
+                return smoke.completedLoads > openerLoads && !!app.activeWebView && !app.activeWebView.loading && app.activeWebView.url.toString() === smoke.baseUrl + "popup-opener"
+            }, 20000, "popup-opener-document-did-not-load")
+            verify(evaluate("history.length === 1 && !!document.querySelector('#open-popup')") === true, "fresh-ordinary-tab-required")
+            const opener = app.activeTab
+            const childLoads = smoke.completedLoads
+            clickDom("#open-popup")
+            tryVerify(function () {
+                return smoke.completedLoads > childLoads && app.state.tabs.length === originalCount + 2 && app.state.active_id !== openerId && !!app.activeWebView && !app.activeWebView.loading && app.activeWebView.url.toString() === smoke.baseUrl + "popup-child"
+            }, 20000, "trusted-popup-did-not-open")
+            const childId = app.state.active_id
+            compare(app.activeTab.profile_id, opener.profile_id)
+            compare(app.activeTab.container_id, opener.container_id)
+            compare(app.activeTab.private, opener.private)
+            verify(app.activeWebView.profile === smoke.trustedProfile, "popup-profile-was-not-inherited")
+            verify(evaluate("window.opener !== null && !!document.querySelector('#finish-popup')") === true, "native-popup-opener-unavailable")
+            clickDom("#finish-popup")
+            tryVerify(function () {
+                return !app.state.tabs.some(tab => tab.id === childId) && app.state.active_id === openerId && app.state.tabs.length === originalCount + 1
+            }, 10000, "native-popup-close-did-not-return-to-opener")
+            tryVerify(function () {
+                return evaluate("window.__popupTrusted === true && document.querySelector('#popup-result')?.textContent === 'finished'") === true
+            }, 5000, "popup-result-or-trusted-click-missing")
+
+            // Chromium permits script-close of a non-DOM-opened window with
+            // history length one. Main must still protect this ordinary tab.
+            const closeRequests = smoke.nativeCloseRequests
+            clickDom("#close-ordinary")
+            tryVerify(function () {
+                return smoke.nativeCloseRequests > closeRequests
+            }, 5000, "ordinary-tab-close-did-not-reach-native-guard")
+            compare(app.state.active_id, openerId)
+            verify(app.state.tabs.some(tab => tab.id === openerId), "ordinary-tab-was-closed-by-page")
+            verify(evaluate("window.__ordinaryCloseTrusted === true") === true, "ordinary-close-click-was-not-trusted")
+            verify(!!app.act("close", { id: openerId }), "popup-fixture-cleanup")
+            verify(!!app.act("activate", { id: originalId }), "original-tab-restoration")
+            compare(app.state.tabs.length, originalCount)
+            console.log("ORIEL_FULL_AUTH_POPUP_OK_v1")
         }
 
         function checkPagePublications() {
@@ -417,6 +469,7 @@ Item {
             loadLogin()
             wait(1000)
             verify(fieldsEmpty(), "locked-vault-filled-a-new-document")
+            checkPopupLifecycle()
             verify(smoke.certificateErrors === 0 && smoke.rendererFailures === 0, "final-native-security-state")
             smoke.passed = true
             console.log("ORIEL_FULL_AUTH_OK_v1")

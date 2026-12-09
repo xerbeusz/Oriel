@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate ordinary builds on Core/translation regressions and the signed candidate's native workload."""
+"""Gate ordinary builds on Core/auth regressions and the signed candidate's native workload."""
 import argparse
 import contextlib
 import json
@@ -14,6 +14,13 @@ import uuid
 
 from performance_smoke import ROOT, digest, expected_workload, provenance, valid_public_capture
 from rebuild_fixtures import default_cache
+
+AUTH_TESTS = (
+    "test_password_agent.js", "test_login_offer.js", "test_login_accounts.js",
+    "test_manual_fill.js", "test_webauth_dialog.js", "test_webauth_capabilities.js",
+    "test_client_certificate.js", "test_window_requests.js",
+)
+PHASES = ("identity", "core", "authentication", "fixtures", "native")
 
 
 class Interrupted(RuntimeError):
@@ -122,7 +129,7 @@ def validate(args, check, child=run_child):
     path = output / "rebuild.json"
     env = dict(os.environ, ORIEL_REBUILD_RUN_ID=uuid.uuid4().hex)
     phases = [{"name": name, "status": "pending", "elapsedSeconds": None, "exitCode": None}
-              for name in ("identity", "core", "fixtures", "native")]
+              for name in PHASES]
     report = {"schemaVersion": 1, "run": env["ORIEL_REBUILD_RUN_ID"], "result": "running",
               "observationSeconds": 180, "phases": phases}
 
@@ -160,6 +167,12 @@ def validate(args, check, child=run_child):
                     command = ["cargo", "test", "--locked", "-p", "oriel-core", "-p", "oriel-translation",
                                "--", "--nocapture"]
                     timeout = 1800
+                elif name == "authentication":
+                    # The same production JS/QML handlers used by this source
+                    # candidate must pass capture, fill, origin and lifecycle
+                    # regressions. Native TLS/GUI coverage is a separate suite.
+                    command = ["node", "--test", *(ROOT / "scripts" / test for test in AUTH_TESTS)]
+                    timeout = 120
                 elif name == "fixtures":
                     command = [sys.executable, ROOT / "scripts/rebuild_fixtures.py", cache, output / "pdfjs"]
                     timeout = 200
