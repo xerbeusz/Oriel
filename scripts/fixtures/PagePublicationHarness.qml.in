@@ -17,6 +17,7 @@ Window {
 
     property var state: ({tabs: [], settings: {}, profiles: [], spaces: [], panes: [], route: "browser"})
     property var tabViews: ({})
+    property var scriptWindows: ({})
     property var profiles: ({})
     property string lastApplied: ""
     property bool applying: false
