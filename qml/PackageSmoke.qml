@@ -192,7 +192,7 @@ Item {
     Loader {
         id: personalizationProbe
         active: smoke.phase >= 10
-        width: 900
+        width: 1024
         height: 600
         opacity: 0
         sourceComponent: Component {
